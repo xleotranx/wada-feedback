@@ -11,31 +11,62 @@
   cursor: pointer;
   white-space: nowrap;
   text-decoration: none !important;
-  transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s,
+    transform 0.06s;
 }
 
+.btn:hover {
+  text-decoration: none;
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* Inline actions in dense rows: still tappable, but never a 40px tower. */
+.sm {
+  min-height: 28px;
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+}
+
+/* Disabled is a real, neutral state — not a washed-out brand color. */
 .btn:disabled {
-  opacity: 0.55;
   cursor: not-allowed;
 }
 
 .primary {
   background: var(--accent);
-  color: var(--accent-text);
+  color: var(--accent-contrast);
 }
 
 .primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 88%, black);
+  background: var(--accent-hover);
+}
+
+.primary:disabled {
+  background: var(--surface-2);
+  color: var(--subtle);
 }
 
 .secondary {
   background: var(--bg);
-  border-color: var(--border);
+  border-color: var(--border-control);
   color: var(--text);
 }
 
 .secondary:hover:not(:disabled) {
   background: var(--surface);
+  border-color: var(--border-hover);
+}
+
+.secondary:disabled {
+  color: var(--subtle);
+  border-color: var(--border);
 }
 
 .ghost {
@@ -46,6 +77,11 @@
 
 .ghost:hover:not(:disabled) {
   color: var(--text);
+  background: var(--surface-2);
+}
+
+.ghost:disabled {
+  color: var(--subtle);
 }
 
 .danger {
@@ -55,7 +91,11 @@
 }
 
 .danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  background: var(--danger-soft);
+}
+
+.danger:disabled {
+  color: var(--subtle);
 }
 
 .block {

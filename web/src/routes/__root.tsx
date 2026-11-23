@@ -21,8 +21,11 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 function Root() {
   return (
     <>
+      <a href="#main" className="skip-link">
+        Skip to content
+      </a>
       <Header />
-      <main className="container">
+      <main id="main" className="container">
         <Outlet />
       </main>
       <ToastHost />

@@ -1,5 +1,5 @@
 .item {
-  padding: var(--sp-3) 0;
+  padding: var(--sp-4) 0;
   border-top: 1px solid var(--border);
 }
 
@@ -10,6 +10,7 @@
   gap: var(--sp-2);
   font-size: var(--fs-sm);
   color: var(--muted);
+  line-height: 1.5;
 }
 
 .author {
@@ -25,10 +26,12 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: var(--accent-soft);
   color: var(--accent);
+  vertical-align: 1px;
 }
 
 .body {
   margin-top: var(--sp-1);
+  color: var(--text);
 }

@@ -1,3 +1,8 @@
+/* A form reads best before it gets too wide to scan. */
+.form {
+  max-width: 560px;
+}
+
 .similar {
   padding: var(--sp-3) var(--sp-4);
   background: var(--surface);
@@ -8,6 +13,7 @@
 
 .heading {
   color: var(--muted);
+  line-height: 1.5;
   margin-bottom: var(--sp-2);
 }
 
@@ -17,20 +23,26 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
 }
 
 .item {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
+  padding: var(--sp-2) 0;
+  border-top: 1px solid var(--border);
+}
+
+.itemMain {
+  min-width: 0;
 }
 
 .votes {
   font-weight: 600;
   color: var(--muted);
   margin-right: var(--sp-2);
+  font-variant-numeric: tabular-nums;
 }
 
 .actions {

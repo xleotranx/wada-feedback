@@ -46,9 +46,9 @@ function Board() {
   return (
     <div>
       <section className={s.hero}>
-        <div>
+        <div className={s.heroCopy}>
           <h1>What should we build next?</h1>
-          <p className="muted">Share an idea or vote on what matters to you. We read every one.</p>
+          <p className="lead">Share an idea or vote on what matters to you. We read every one.</p>
         </div>
         <Link to="/new" className={buttonClass('primary')}>
           Share an idea
@@ -56,19 +56,20 @@ function Board() {
       </section>
 
       <div className={s.toolbar}>
-        <div className={s.tabs} role="group" aria-label="Sort ideas">
+        <div className={s.segmented} role="group" aria-label="Sort ideas">
           <Link
             to="/"
             search={(prev) => ({ ...prev, sort: undefined })}
-            className={`${s.tab} ${sort === 'top' ? s.active : ''}`}
+            className={sort === 'top' ? `${s.segment} ${s.segmentActive}` : s.segment}
+            aria-current={sort === 'top' ? 'true' : undefined}
           >
             Top
           </Link>
-          <span className="muted" aria-hidden="true">·</span>
           <Link
             to="/"
             search={(prev) => ({ ...prev, sort: 'new' })}
-            className={`${s.tab} ${sort === 'new' ? s.active : ''}`}
+            className={sort === 'new' ? `${s.segment} ${s.segmentActive}` : s.segment}
+            aria-current={sort === 'new' ? 'true' : undefined}
           >
             New
           </Link>
@@ -102,7 +103,7 @@ function Board() {
             id="board-search"
             type="search"
             className={s.search}
-            placeholder="Search…"
+            placeholder="Search ideas"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
@@ -110,7 +111,7 @@ function Board() {
       </div>
 
       {posts.length === 0 ? (
-        <div style={{ marginTop: 'var(--sp-6)' }}>
+        <div className={s.emptyWrap}>
           <EmptyState
             title={filtered ? 'No matching ideas.' : 'No ideas yet.'}
             body={filtered ? 'Try another search, or share a new idea.' : 'Be the first to share what we should build.'}

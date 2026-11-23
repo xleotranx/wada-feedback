@@ -21,12 +21,12 @@ export function CommentItem({
           <span> · {timeAgo(comment.createdAt)}</span>
         </div>
         {canDelete && (
-          <Button variant="ghost" onClick={onDelete} aria-label="Delete comment">
+          <Button variant="ghost" size="sm" onClick={onDelete} aria-label="Delete comment">
             Delete
           </Button>
         )}
       </div>
-      <p className={`${s.body} prewrap`}>
+      <p className={`${s.body} prose prewrap`}>
         <Linkify text={comment.body} />
       </p>
     </div>

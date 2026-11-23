@@ -2,22 +2,34 @@ import type { ButtonHTMLAttributes } from 'react'
 import s from './Button.module.css'
 
 export type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
+export type Size = 'md' | 'sm'
 
 /** Class names for a button look, so router <Link>s can look like buttons too. */
-export const buttonClass = (variant: Variant = 'primary', block = false) =>
-  [s.btn, s[variant], block && s.block].filter(Boolean).join(' ')
+export const buttonClass = (variant: Variant = 'primary', block = false, size: Size = 'md') =>
+  [s.btn, s[variant], size === 'sm' && s.sm, block && s.block].filter(Boolean).join(' ')
 
 interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant
   block?: boolean
+  /** `sm` is for inline actions inside dense rows (edit, delete, cancel). */
+  size?: Size
   loading?: boolean
 }
 
-export function Button({ variant = 'primary', block, loading, disabled, className, children, ...rest }: Props) {
+export function Button({
+  variant = 'primary',
+  block,
+  size = 'md',
+  loading,
+  disabled,
+  className,
+  children,
+  ...rest
+}: Props) {
   return (
     <button
       type="button"
-      className={[buttonClass(variant, block), className].filter(Boolean).join(' ')}
+      className={[buttonClass(variant, block, size), className].filter(Boolean).join(' ')}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       {...rest}

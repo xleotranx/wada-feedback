@@ -13,8 +13,10 @@
 
 .brand {
   color: var(--text);
+  font-size: 1.0625rem;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
 }
 
 .brand:hover {
@@ -26,11 +28,16 @@
   align-items: center;
   gap: var(--sp-4);
   font-size: var(--fs-sm);
+  min-width: 0;
 }
 
 .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
   color: var(--muted);
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .link:hover,
@@ -39,6 +46,47 @@
   text-decoration: none;
 }
 
-.user {
-  color: var(--muted);
+.link[data-status='active'] {
+  font-weight: 600;
+}
+
+/* Display names can be long; the nav must never push the page sideways. */
+.userLabel {
+  display: inline-block;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+@media (max-width: 560px) {
+  .inner {
+    flex-wrap: wrap;
+    gap: var(--sp-1) var(--sp-4);
+    padding-block: var(--sp-2);
+    min-height: 56px;
+  }
+
+  .brand {
+    font-size: var(--fs-md);
+  }
+
+  .nav {
+    gap: var(--sp-2);
+    font-size: 0.8125rem;
+    margin-left: auto;
+  }
+
+  /* Keep "Sign out" at the same optical size as its siblings. */
+  .nav button {
+    font-size: inherit;
+  }
+
+  .link {
+    min-height: 36px;
+  }
+
+  .userLabel {
+    max-width: 4.5rem;
+  }
 }

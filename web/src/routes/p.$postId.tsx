@@ -85,62 +85,69 @@ function PostDetail() {
               <h1>{post.title}</h1>
               <div className={s.meta}>
                 <StatusBadge status={post.status} />
-                <span>·</span>
+                <span className={s.dot} aria-hidden="true">
+                  ·
+                </span>
                 <span>by {post.author.name}</span>
-                <span>·</span>
+                <span className={s.dot} aria-hidden="true">
+                  ·
+                </span>
                 <span>{timeAgo(post.createdAt)}</span>
-                {canEdit && (
-                  <>
-                    <span>·</span>
-                    <Button variant="ghost" onClick={() => setEditing(true)}>
-                      Edit
-                    </Button>
-                  </>
-                )}
-                {canDelete && !confirmDelete && (
-                  <Button variant="danger" onClick={() => setConfirmDelete(true)}>
-                    Delete
-                  </Button>
-                )}
-                {confirmDelete && (
-                  <span>
-                    Delete this idea?{' '}
-                    <Button
-                      variant="danger"
-                      loading={delPost.isPending}
-                      onClick={() =>
-                        delPost.mutate(post.id, {
-                          onSuccess: () => {
-                            toast.info('Idea deleted.')
-                            navigate({ to: '/' })
-                          },
-                          onError: (err) => toast.error(err.message),
-                        })
-                      }
-                    >
-                      Yes, delete
-                    </Button>
-                    <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
-                      Cancel
-                    </Button>
+                {(canEdit || canDelete) && (
+                  <span className={s.metaActions}>
+                    {canEdit && (
+                      <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+                        Edit
+                      </Button>
+                    )}
+                    {canDelete && !confirmDelete && (
+                      <Button variant="danger" size="sm" onClick={() => setConfirmDelete(true)}>
+                        Delete
+                      </Button>
+                    )}
                   </span>
                 )}
               </div>
             </div>
           </div>
 
+          {confirmDelete && (
+            <div className={s.confirm}>
+              <p className={s.confirmText}>
+                Delete this idea? Comments and votes will go with it.
+              </p>
+              <Button
+                variant="danger"
+                size="sm"
+                loading={delPost.isPending}
+                onClick={() =>
+                  delPost.mutate(post.id, {
+                    onSuccess: () => {
+                      toast.info('Idea deleted.')
+                      navigate({ to: '/' })
+                    },
+                    onError: (err) => toast.error(err.message),
+                  })
+                }
+              >
+                Yes, delete
+              </Button>
+              <Button variant="ghost" size="sm" autoFocus onClick={() => setConfirmDelete(false)}>
+                Cancel
+              </Button>
+            </div>
+          )}
+
           {post.body && (
-            <p className={`${s.body} prewrap`}>
+            <p className={`${s.body} prose prewrap`}>
               <Linkify text={post.body} />
             </p>
           )}
 
           {post.response && (
             <aside className={s.response} aria-label="Official response">
-              <p className={s.responseHead}>
-                Official response — {post.responseBy || `${me.siteName} team`}
-              </p>
-              <p className="prewrap">
+              <p className={s.responseHead}>Official response — {post.responseBy || `${me.siteName} team`}</p>
+              <p className="prose prewrap">
                 <Linkify text={post.response} />
               </p>
             </aside>
@@ -187,7 +194,7 @@ function PostDetail() {
                 onChange={(e) => setCommentBody(e.target.value)}
                 maxLength={2000}
                 counter
-                style={{ minHeight: 84 }}
+                style={{ minHeight: 96 }}
               />
               <div className={s.actions}>
                 <Button type="submit" loading={createComment.isPending} disabled={!commentBody.trim()}>
@@ -222,7 +229,16 @@ function EditForm({ post, onDone }: { post: Post; onDone: () => void }) {
 
   return (
     <form className="stack" onSubmit={onSubmit}>
-      <Input label="Title" value={title} onChange={(e) => setTitle(e.target.value)} minLength={5} maxLength={120} counter required />
+      <Input
+        label="Title"
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        minLength={5}
+        maxLength={120}
+        counter
+        required
+        autoFocus
+      />
       <Textarea label="Details" value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} counter />
       {update.error && <p className="error-text">{update.error.message}</p>}
       <div className={s.actions}>

@@ -9,13 +9,15 @@
 .body {
   min-width: 0;
   flex: 1;
+  padding-top: var(--sp-1);
 }
 
 .title {
   display: inline-block;
   color: var(--text);
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.4;
+  text-wrap: pretty;
 }
 
 .title:hover {
@@ -27,7 +29,18 @@
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  margin-top: var(--sp-1);
+  margin-top: 2px;
   font-size: var(--fs-sm);
   color: var(--muted);
+  line-height: 1.5;
+}
+
+.dot {
+  color: var(--subtle);
+}
+
+@media (max-width: 480px) {
+  .row {
+    gap: var(--sp-3);
+  }
 }

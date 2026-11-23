@@ -45,15 +45,17 @@ function NewIdea() {
       <Link to="/" className="back">
         ← All ideas
       </Link>
-      <h1>Share an idea</h1>
-      <p className="muted" style={{ marginTop: 'var(--sp-1)', marginBottom: 'var(--sp-6)' }}>
-        Thanks! We read every idea.
-      </p>
 
-      <form className="stack" onSubmit={onSubmit}>
+      <header className="page-head">
+        <h1>Share an idea</h1>
+        <p className="lead">Thanks! We read every idea.</p>
+      </header>
+
+      <form className={`stack ${s.form}`} onSubmit={onSubmit}>
         <Input
           label="Title"
-          placeholder="Short, clear summary (e.g. Export reports to Excel)"
+          placeholder="Short, clear summary"
+          hint="e.g. Export reports to Excel"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           minLength={5}
@@ -69,7 +71,7 @@ function NewIdea() {
             <ul className={s.list}>
               {similar.map((p) => (
                 <li key={p.id} className={s.item}>
-                  <div>
+                  <div className={s.itemMain}>
                     <span className={s.votes}>▲ {p.votes}</span>
                     <Link to="/p/$postId" params={{ postId: postParam(p) }}>
                       {p.title}

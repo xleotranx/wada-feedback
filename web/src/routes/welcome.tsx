@@ -31,11 +31,11 @@ function Welcome() {
   }
 
   return (
-    <div style={{ maxWidth: 420 }}>
-      <h1>What should we call you?</h1>
-      <p className="muted" style={{ marginTop: 'var(--sp-1)', marginBottom: 'var(--sp-6)' }}>
-        This is shown next to your ideas and comments. Totally optional.
-      </p>
+    <div className="narrow">
+      <header className="page-head">
+        <h1>What should we call you?</h1>
+        <p className="lead">This is shown next to your ideas and comments. Totally optional.</p>
+      </header>
 
       <form className="stack" onSubmit={onSubmit}>
         <Input
@@ -47,7 +47,7 @@ function Welcome() {
           error={update.error?.message}
           autoFocus
         />
-        <div className="row" style={{ justifyContent: 'flex-end' }}>
+        <div className="actions-end">
           <Button variant="ghost" onClick={go}>
             Skip
           </Button>

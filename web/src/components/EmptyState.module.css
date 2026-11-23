@@ -1,8 +1,8 @@
 .empty {
-  padding: var(--sp-8) var(--sp-4);
+  padding: var(--sp-12) var(--sp-4);
   text-align: center;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
   color: var(--muted);
 }
 
@@ -12,6 +12,11 @@
   margin-bottom: var(--sp-1);
 }
 
+.body {
+  max-width: 42ch;
+  margin-inline: auto;
+}
+
 .action {
-  margin-top: var(--sp-4);
+  margin-top: var(--sp-5);
 }

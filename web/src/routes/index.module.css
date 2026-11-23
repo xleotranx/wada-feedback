@@ -2,9 +2,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-4);
+  gap: var(--sp-4) var(--sp-6);
   flex-wrap: wrap;
   margin-bottom: var(--sp-8);
+}
+
+.heroCopy {
+  min-width: 0;
 }
 
 .toolbar {
@@ -17,25 +21,36 @@
   border-bottom: 1px solid var(--border);
 }
 
-.tabs {
-  display: flex;
+/* Two mutually exclusive views, one control — reads as a toggle, not as links. */
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.segment {
+  display: inline-flex;
   align-items: center;
-  gap: var(--sp-3);
-}
-
-.tab {
-  color: var(--muted);
+  min-height: 30px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
   font-weight: 500;
+  color: var(--muted);
 }
 
-.tab:hover {
+.segment:hover {
+  color: var(--text);
   text-decoration: none;
-  color: var(--text);
 }
 
-.active {
+.segmentActive {
+  background: var(--bg);
   color: var(--text);
-  font-weight: 700;
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
 }
 
 .controls {
@@ -44,25 +59,61 @@
   gap: var(--sp-2);
   flex: 1;
   justify-content: flex-end;
-  min-width: 220px;
+  min-width: 0;
 }
 
 .select,
 .search {
   min-height: 36px;
-  padding: 0 var(--sp-3);
   font-size: var(--fs-sm);
   background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  transition: border-color 0.15s;
+}
+
+.select:hover,
+.search:hover {
+  border-color: var(--border-hover);
+}
+
+.select {
+  padding: 0 var(--sp-2) 0 var(--sp-3);
 }
 
 .search {
-  width: 190px;
-  max-width: 100%;
+  width: 200px;
+  padding: 0 var(--sp-3);
+}
+
+.search::placeholder {
+  color: var(--subtle);
+  opacity: 1;
+}
+
+.emptyWrap {
+  margin-top: var(--sp-6);
 }
 
 .more {
   margin-top: var(--sp-6);
   text-align: center;
+}
+
+@media (max-width: 560px) {
+  .hero {
+    margin-bottom: var(--sp-6);
+  }
+
+  /* The status filter and search get their own row, so neither is squeezed. */
+  .controls {
+    flex-basis: 100%;
+    justify-content: stretch;
+  }
+
+  .search {
+    width: auto;
+    flex: 1;
+    min-width: 0;
+  }
 }

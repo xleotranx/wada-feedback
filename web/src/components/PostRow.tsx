@@ -15,8 +15,14 @@ export function PostRow({ post }: { post: Post }) {
         </Link>
         <div className={s.meta}>
           <StatusBadge status={post.status} />
-          <span aria-hidden="true">·</span>
-          <span>{post.comments === 1 ? '1 comment' : `${post.comments} comments`}</span>
+          {post.comments > 0 && (
+            <>
+              <span className={s.dot} aria-hidden="true">
+                ·
+              </span>
+              <span>{post.comments === 1 ? '1 comment' : `${post.comments} comments`}</span>
+            </>
+          )}
         </div>
       </div>
     </article>

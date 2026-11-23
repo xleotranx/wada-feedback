@@ -29,20 +29,20 @@ function SignIn() {
   }
 
   return (
-    <div style={{ maxWidth: 420 }}>
+    <div className="narrow">
       <Link to="/" className="back">
         ← All ideas
       </Link>
-      <h1>Sign in</h1>
-      <p className="muted" style={{ marginTop: 'var(--sp-1)', marginBottom: 'var(--sp-6)' }}>
-        No password needed — we&apos;ll email you a sign-in link.
-      </p>
 
-      {error === 'invalid_link' && (
-        <p className="error-text" role="alert" style={{ marginBottom: 'var(--sp-4)' }}>
-          That sign-in link has already been used or expired. Request a fresh one below.
-        </p>
-      )}
+      <header className="page-head">
+        <h1>Sign in</h1>
+        <p className="lead">No password needed — we&apos;ll email you a sign-in link.</p>
+        {error === 'invalid_link' && (
+          <p className="error-text error-note" role="alert">
+            That sign-in link has already been used or expired. Request a fresh one below.
+          </p>
+        )}
+      </header>
 
       <form className="stack" onSubmit={onSubmit}>
         <Input

@@ -24,9 +24,9 @@ export function Header() {
           {user ? (
             <>
               <Link to="/welcome" className={s.link} title={user.email}>
-                {user.name || user.email}
+                <span className={s.userLabel}>{user.name || user.email}</span>
               </Link>
-              <Button variant="ghost" onClick={() => logout.mutate()}>
+              <Button variant="ghost" size="sm" onClick={() => logout.mutate()}>
                 Sign out
               </Button>
             </>

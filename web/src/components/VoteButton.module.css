@@ -3,36 +3,54 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: 48px;
-  min-height: 54px;
+  gap: 2px;
+  min-width: 52px;
+  min-height: 56px;
   padding: var(--sp-1) var(--sp-2);
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius);
   font-weight: 600;
-  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
   cursor: pointer;
   flex-shrink: 0;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s;
 }
 
 .vote:hover:not(:disabled) {
   border-color: var(--accent);
+  color: var(--accent);
+}
+
+.vote:active:not(:disabled) {
+  background: var(--accent-soft);
 }
 
 .vote:disabled {
   cursor: default;
-  opacity: 0.7;
-}
-
-.arrow {
-  font-size: 0.75rem;
+  border-color: var(--border);
+  background: var(--surface);
   color: var(--muted);
 }
 
-.voted {
+.arrow {
+  font-size: 0.6875rem;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.vote:hover:not(:disabled) .arrow {
+  color: var(--accent);
+}
+
+.voted,
+.voted:disabled {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  background: var(--accent-soft);
   color: var(--accent);
 }
 

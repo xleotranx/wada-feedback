@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { roadmapQuery } from '../api/queries'
-import type { Post, Status } from '../api/types'
+import { STATUS_LABEL, type Post, type Status } from '../api/types'
 import { StatusBadge } from '../components/StatusBadge'
 import { postParam } from '../components/text'
 import s from './roadmap.module.css'
@@ -19,29 +19,29 @@ function RoadmapPage() {
     { status: 'done', posts: data.done },
   ]
   return (
-    <div>
-      <h1>Roadmap</h1>
-      <p className="muted" style={{ marginTop: 'var(--sp-1)' }}>
-        What we&apos;ve planned, what we&apos;re working on, and what recently shipped.
-      </p>
+    <div className="wide">
+      <header className="page-head">
+        <h1>Roadmap</h1>
+        <p className="lead">What we&apos;ve planned, what we&apos;re working on, and what recently shipped.</p>
+      </header>
 
       <div className={s.grid}>
         {columns.map((col) => (
-          <section key={col.status} className={s.col} aria-label={col.status}>
+          <section key={col.status} className={s.col} aria-label={STATUS_LABEL[col.status]}>
             <div className={s.colHead}>
               <StatusBadge status={col.status} />
               <span className={s.count}>{col.posts.length}</span>
             </div>
             {col.posts.length === 0 ? (
-              <p className="muted small">Nothing here right now.</p>
+              <p className={`${s.empty} small`}>Nothing here right now.</p>
             ) : (
               col.posts.map((p) => (
-                <div key={p.id} className={s.card}>
-                  <span className={s.votes}>▲ {p.votes}</span>
-                  <Link to="/p/$postId" params={{ postId: postParam(p) }} className={s.title}>
-                    {p.title}
-                  </Link>
-                </div>
+                <Link key={p.id} to="/p/$postId" params={{ postId: postParam(p) }} className={s.card}>
+                  <span className={s.votes}>
+                    <span aria-hidden="true">▲</span> {p.votes}
+                  </span>
+                  <span className={s.title}>{p.title}</span>
+                </Link>
               ))
             )}
           </section>

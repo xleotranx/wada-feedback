@@ -5,7 +5,7 @@ export function EmptyState({ title, body, action }: { title: string; body?: stri
   return (
     <div className={s.empty}>
       <p className={s.title}>{title}</p>
-      {body && <p className="small">{body}</p>}
+      {body && <p className={`${s.body} small`}>{body}</p>}
       {action && <div className={s.action}>{action}</div>}
     </div>
   )

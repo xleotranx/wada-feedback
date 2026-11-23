@@ -4,8 +4,12 @@
   gap: var(--sp-2);
 }
 
+/* Labels support the value; they never compete with it. */
 .label {
+  font-size: var(--fs-sm);
   font-weight: 500;
+  color: var(--muted);
+  line-height: 1.4;
 }
 
 .control {
@@ -13,29 +17,33 @@
   padding: var(--sp-2) var(--sp-3);
   min-height: 44px;
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius);
-  transition: border-color 0.15s;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
 
 .control:hover {
-  border-color: color-mix(in srgb, var(--muted) 50%, var(--border));
+  border-color: var(--border-hover);
 }
 
 .control:focus-visible {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+  box-shadow: var(--ring);
 }
 
 .control::placeholder {
-  color: var(--muted);
+  color: var(--subtle);
+  opacity: 1;
 }
 
 textarea.control {
-  min-height: 120px;
+  min-height: 128px;
   resize: vertical;
-  line-height: 1.5;
+  line-height: var(--lh-body);
+  padding-block: var(--sp-3);
 }
 
 .meta {
@@ -46,6 +54,12 @@ textarea.control {
   color: var(--muted);
 }
 
-.invalid {
+.invalid,
+.invalid:hover {
   border-color: var(--danger);
+}
+
+.invalid:focus-visible {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 20%, transparent);
 }

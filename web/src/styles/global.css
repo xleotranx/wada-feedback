@@ -1,56 +1,133 @@
-/* The whole design system: tokens + a few base rules. Components use CSS Modules. */
-:root {
-  /* color: neutral scale + ONE accent */
-  --bg: #ffffff;
-  --surface: #fafafa;
-  --border: #ececec;
-  --text: #111111;
-  --muted: #6b6b6b;
-  --accent: #2f6bff; /* brand color: the only "loud" color */
-  --accent-text: #ffffff;
-  --danger: #dc2626;
+/* ============================================================================
+   The design system: tokens + base rules. Components use CSS Modules and only
+   ever reference these tokens — no one-off colors, sizes or shadows.
 
-  /* status colors: soft, used only on badges */
-  --s-open: #6b6b6b;
-  --s-planned: #7c5cff;
+   Scales
+   ------
+   neutral  50–900 (cool tint), accent one family, 5 status colors
+   type     12 / 14 / 16 / 20 / 30
+   space    4 / 8 / 12 / 16 / 20 / 24 / 32 / 40 / 48 / 64
+   radius   6 / 8 / 12
+   shadow   xs (raised) → lg (floating)
+   ========================================================================== */
+:root {
+  color-scheme: light;
+
+  /* Neutral scale — a touch of blue keeps white from feeling sterile. */
+  --gray-50: #f7f8fa;
+  --gray-100: #eff1f4;
+  --gray-200: #e4e7eb;
+  --gray-300: #cfd5dc;
+  --gray-400: #a6afba;
+  --gray-500: #8993a0;
+  --gray-600: #5f6772;
+  --gray-700: #434b55;
+  --gray-800: #262b31;
+  --gray-900: #131619;
+
+  /* Surfaces */
+  --bg: #ffffff;
+  --surface: var(--gray-50);
+  --surface-2: var(--gray-100);
+  --border: var(--gray-200); /* dividers, decorative edges */
+  --border-strong: var(--gray-300); /* empty states, decorative emphasis */
+  --border-control: var(--gray-500); /* inputs & buttons — 3:1 on --bg */
+  --border-hover: #6f7985;
+
+  /* Text */
+  --text: var(--gray-900);
+  --muted: var(--gray-600);
+  --subtle: var(--gray-400); /* placeholders, disabled labels */
+
+  /* Brand: one accent, with a label color that always passes AA on it. */
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-contrast: #ffffff;
+  --accent-soft: #eef3ff;
+
+  --danger: #d42020;
+  --danger-soft: #fdf0f0;
+
+  /* Status: badges only, each ≥4.5:1 on --bg and --surface. */
+  --s-open: var(--gray-600);
+  --s-planned: #6d4ae8;
   --s-progress: #b45309;
   --s-done: #15803d;
   --s-declined: #dc2626;
 
-  /* type: one family, system stack */
+  /* Type: one family, one modular scale. */
   --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Inter, sans-serif;
+  --fs-xs: 0.75rem;
   --fs-sm: 0.875rem;
   --fs-md: 1rem;
   --fs-lg: 1.25rem;
-  --fs-xl: 1.75rem;
+  --fs-xl: 1.875rem;
+  --lh-tight: 1.2;
+  --lh-body: 1.6;
 
-  /* spacing: 4px scale */
+  /* Spacing: 4px base. */
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
+  --sp-5: 20px;
   --sp-6: 24px;
   --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
 
+  /* Radius */
+  --radius-sm: 6px;
   --radius: 8px;
+  --radius-lg: 12px;
+
+  /* Shadow: transparent-black, two-part (crisp edge + atmosphere). */
+  --shadow-xs: 0 1px 2px rgba(19, 22, 25, 0.06);
+  --shadow-sm: 0 1px 2px rgba(19, 22, 25, 0.06), 0 2px 8px rgba(19, 22, 25, 0.05);
+  --shadow-lg: 0 4px 8px rgba(19, 22, 25, 0.06), 0 16px 32px rgba(19, 22, 25, 0.14);
+  --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+
+  /* Layout */
   --content: 680px;
+  --content-wide: 960px;
 }
 
 @media (prefers-color-scheme: dark) {
-  /* override neutrals only */
+  /* Override the semantics, not the scale: surfaces rise with lightness and
+     the accent gets lighter, so labels on it must go dark (not white). */
   :root {
+    color-scheme: dark;
+
     --bg: #111214;
-    --surface: #18191c;
-    --border: #2a2c30;
-    --text: #ededed;
-    --muted: #9a9a9a;
-    --accent: #5a8bff;
-    --s-open: #9a9a9a;
+    --surface: #191b1e;
+    --surface-2: #23262b;
+    --border: #2c2f35;
+    --border-strong: #3f444b;
+    --border-control: #666d76;
+    --border-hover: #7d858f;
+
+    --text: #ededee;
+    --muted: #a2a9b2;
+    --subtle: #6b727b;
+
+    --accent: #74a0ff;
+    --accent-hover: #8fb3ff;
+    --accent-contrast: #0b1220;
+    --accent-soft: #1b2436;
+
+    --danger: #f87171;
+    --danger-soft: #2a1618;
+
+    --s-open: #a2a9b2;
     --s-planned: #a08bff;
     --s-progress: #f59e0b;
     --s-done: #22c55e;
     --s-declined: #f87171;
-    --danger: #f87171;
+
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 8px rgba(0, 0, 0, 0.3);
+    --shadow-lg: 0 4px 8px rgba(0, 0, 0, 0.4), 0 16px 32px rgba(0, 0, 0, 0.55);
   }
 }
 
@@ -70,31 +147,39 @@ body {
   color: var(--text);
   font-family: var(--font);
   font-size: var(--fs-md);
-  line-height: 1.5;
+  line-height: var(--lh-body);
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 h1,
 h2,
 h3,
-p {
+p,
+figure {
   margin: 0;
 }
 
 h1 {
   font-size: var(--fs-xl);
-  line-height: 1.25;
-  letter-spacing: -0.01em;
+  line-height: var(--lh-tight);
+  letter-spacing: -0.022em;
+  font-weight: 700;
+  text-wrap: balance;
 }
 
 h2 {
   font-size: var(--fs-lg);
   line-height: 1.3;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+  text-wrap: balance;
 }
 
 a {
   color: var(--accent);
   text-decoration: none;
+  text-underline-offset: 2px;
 }
 
 a:hover {
@@ -109,26 +194,38 @@ select {
   color: inherit;
 }
 
-/* Visible focus ring for keyboard users everywhere. */
+/* Visible focus ring for keyboard users everywhere. Never reset the element's
+   own radius here — `outline` already follows it. */
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 4px;
 }
 
 ::selection {
   background: color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
+/* ---- Layout primitives ------------------------------------------------ */
+
 .container {
   max-width: var(--content);
-  margin: 0 auto;
-  padding: 0 var(--sp-4);
+  margin-inline: auto;
+  padding-inline: var(--sp-4);
+}
+
+/* The roadmap needs a wider canvas than reading pages. The header follows the
+   page width so the brand and the page title keep sharing one left edge. */
+.container:has(> .wide),
+body:has(main .wide) header .container {
+  max-width: var(--content-wide);
 }
 
 main.container {
-  padding-top: var(--sp-8);
-  padding-bottom: var(--sp-8);
+  padding-block: var(--sp-10) var(--sp-12);
+}
+
+.narrow {
+  max-width: 420px;
 }
 
 .stack {
@@ -144,12 +241,34 @@ main.container {
   flex-wrap: wrap;
 }
 
+/* ---- Type helpers ------------------------------------------------------ */
+
 .muted {
   color: var(--muted);
 }
 
 .small {
   font-size: var(--fs-sm);
+}
+
+/* Intro line under a page h1. */
+.lead {
+  margin-top: var(--sp-2);
+  color: var(--muted);
+  max-width: 62ch;
+  text-wrap: pretty;
+}
+
+/* h1 + lead block, with consistent breathing room below. */
+.page-head {
+  margin-bottom: var(--sp-6);
+}
+
+/* Long-form copy (post bodies, comments, official responses). */
+.prose {
+  max-width: 68ch;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 .prewrap {
@@ -164,12 +283,17 @@ main.container {
   margin-bottom: var(--sp-6);
 }
 
+.back:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
 .visually-hidden {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
@@ -178,9 +302,40 @@ main.container {
   font-size: var(--fs-sm);
 }
 
+.error-note {
+  margin-top: var(--sp-3);
+}
+
+.actions-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+/* Keyboard users can jump past the header nav. */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--bg);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.skip-link:focus {
+  left: var(--sp-4);
+  top: var(--sp-2);
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
     animation: none !important;
+    scroll-behavior: auto !important;
   }
 }
