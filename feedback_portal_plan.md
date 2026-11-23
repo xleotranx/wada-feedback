@@ -106,28 +106,22 @@ open ──▶ planned ──▶ in_progress ──▶ done
 - **Accessible by default**: semantic HTML, visible focus ring, 4.5:1 contrast, works with keyboard only.
 
 ### 4.2 Design tokens (the whole design system)
-```css
-:root {
-  /* color: neutral scale + ONE accent */
-  --bg: #ffffff;   --surface: #fafafa;  --border: #ececec;
-  --text: #111111; --muted: #6b6b6b;
-  --accent: #2f6bff;                     /* brand color: the only "loud" color */
-  /* status colors: soft, used only on badges */
-  --s-open: #6b6b6b; --s-planned: #7c5cff; --s-progress: #f59e0b;
-  --s-done: #16a34a; --s-declined: #dc2626;
+Implemented in `web/src/styles/global.css`; components reference tokens only.
 
-  /* type: one family, system stack */
-  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Inter, sans-serif;
-  --fs-sm: 0.875rem; --fs-md: 1rem; --fs-lg: 1.25rem; --fs-xl: 1.75rem;
+| Group | Scale |
+|---|---|
+| Neutral | `--gray-50 … --gray-900` (cool tint; `--text` is `gray-900`, not black) |
+| Surfaces | `--bg`, `--surface`, `--surface-2`, and three border tiers: `--border` (dividers), `--border-strong` (empty states), `--border-control` (inputs/buttons, ≥3:1) |
+| Brand | `--accent` (#2563eb / #74a0ff) with `--accent-contrast` so button labels pass AA in **both** themes |
+| Status | `--s-open/planned/progress/done/declined`, each ≥4.5:1 on `--bg` and `--surface` |
+| Type | 12 / 14 / 16 / 20 / 30 px, line-height 1.2 (display) / 1.6 (body) |
+| Space | 4 / 8 / 12 / 16 / 20 / 24 / 32 / 40 / 48 / 64 |
+| Radius | 6 / 8 / 12 |
+| Shadow | `--shadow-xs` (raised) → `--shadow-lg` (floating), transparent black, used only for the toast |
 
-  /* spacing: 4px scale */
-  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-6: 24px; --sp-8: 32px;
-
-  --radius: 8px;
-}
-@media (prefers-color-scheme: dark) { /* override neutrals only */ }
-```
-Dark mode is free: only the neutral tokens are overridden.
+Dark mode overrides semantics, not the scale: surfaces rise with lightness, muted text
+lightens, and the lighter accent takes a **dark** label (`--accent-contrast: #0b1220`) —
+white on a light blue would have been 3.2:1.
 
 ### 4.3 Components (complete list, around 10)
 `Button` · `Input` · `Textarea` · `VoteButton` · `StatusBadge` · `PostRow` · `CommentItem` · `EmptyState` · `Header` · `Toast`
