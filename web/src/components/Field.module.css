@@ -1,0 +1,51 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.label {
+  font-weight: 500;
+}
+
+.control {
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  min-height: 44px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition: border-color 0.15s;
+}
+
+.control:hover {
+  border-color: color-mix(in srgb, var(--muted) 50%, var(--border));
+}
+
+.control:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.control::placeholder {
+  color: var(--muted);
+}
+
+textarea.control {
+  min-height: 120px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.meta {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.invalid {
+  border-color: var(--danger);
+}

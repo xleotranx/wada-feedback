@@ -1,0 +1,206 @@
+package service
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"net/mail"
+	"net/url"
+	"strings"
+	"time"
+
+	mailer "wada-feedback/internal/mail"
+	"wada-feedback/internal/store/db"
+)
+
+const (
+	LoginTokenTTL     = 15 * time.Minute
+	SessionTTL        = 30 * 24 * time.Hour
+	sessionRefreshAge = 24 * time.Hour // extend the sliding session at most once a day
+	maxLinksPerEmail  = 3              // per LoginTokenTTL window
+	maxNameLen        = 50
+)
+
+// newToken returns a random URL-safe token (32 bytes of entropy).
+func newToken() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic(err) // crypto/rand never fails on supported platforms
+	}
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// hashToken stores only a keyed hash of tokens, never the raw value.
+func (s *Service) hashToken(token string) string {
+	m := hmac.New(sha256.New, []byte(s.opts.SessionSecret))
+	m.Write([]byte(token))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+func normalizeEmail(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	addr, err := mail.ParseAddress(raw)
+	if err != nil || addr.Address != raw || len(raw) > 254 || !strings.Contains(raw[strings.LastIndex(raw, "@"):], ".") {
+		return "", invalid("invalid_email", "Please enter a valid email address.")
+	}
+	return strings.ToLower(raw), nil
+}
+
+// SafeRedirect only allows same-site relative paths like "/p/42".
+func SafeRedirect(p string) string {
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.HasPrefix(p, "/\\") || strings.HasPrefix(p, "/api/") {
+		return "/"
+	}
+	return p
+}
+
+// RequestLink emails a one-time sign-in link. It deliberately returns nil for
+// throttled requests so the response never reveals anything about the address.
+func (s *Service) RequestLink(ctx context.Context, rawEmail, redirect string) error {
+	email, err := normalizeEmail(rawEmail)
+	if err != nil {
+		return err
+	}
+	now := s.Now()
+	n, err := s.store.CountRecentLoginTokens(ctx, db.CountRecentLoginTokensParams{
+		Email: email, Since: now.Add(-LoginTokenTTL).Unix(),
+	})
+	if err != nil {
+		return err
+	}
+	if n >= maxLinksPerEmail {
+		s.log.Warn("magic link throttled", "email", email)
+		return nil
+	}
+	token := newToken()
+	if err := s.store.CreateLoginToken(ctx, db.CreateLoginTokenParams{
+		TokenHash: s.hashToken(token), Email: email, ExpiresAt: now.Add(LoginTokenTTL).Unix(),
+	}); err != nil {
+		return err
+	}
+	q := url.Values{"token": {token}}
+	if r := SafeRedirect(redirect); r != "/" {
+		q.Set("redirect", r)
+	}
+	link := s.opts.BaseURL + "/api/auth/verify?" + q.Encode()
+	return s.mail.Send(ctx, mailer.Message{
+		To:      email,
+		Subject: "Your sign-in link for " + s.opts.SiteName,
+		Body: fmt.Sprintf("Hi!\n\nClick the link below to sign in to %s:\n\n%s\n\n"+
+			"The link works once and expires in 15 minutes.\n"+
+			"If you didn't ask for it, you can safely ignore this email.\n",
+			s.opts.SiteName, link),
+	})
+}
+
+// VerifyLink consumes a magic-link token and starts a session.
+// It returns the raw session token (for the cookie) and whether the user is new.
+func (s *Service) VerifyLink(ctx context.Context, token string) (sessionToken string, user *User, isNew bool, err error) {
+	if token == "" {
+		return "", nil, false, ErrInvalidLink
+	}
+	now := s.Now()
+	err = s.store.Tx(ctx, func(q *db.Queries) error {
+		email, err := q.UseLoginToken(ctx, db.UseLoginTokenParams{
+			TokenHash: s.hashToken(token), Now: nullInt(now.Unix()),
+		})
+		if isNoRows(err) {
+			return ErrInvalidLink
+		}
+		if err != nil {
+			return err
+		}
+		isAdminEmail := s.opts.AdminEmail != "" && strings.EqualFold(email, s.opts.AdminEmail)
+		u, err := q.GetUserByEmail(ctx, email)
+		switch {
+		case isNoRows(err):
+			role := "member"
+			if isAdminEmail {
+				role = "admin"
+			}
+			if u, err = q.CreateUser(ctx, db.CreateUserParams{Email: email, Role: role}); err != nil {
+				return err
+			}
+			isNew = true
+		case err != nil:
+			return err
+		case isAdminEmail && u.Role != "admin":
+			if err := q.SetUserRole(ctx, db.SetUserRoleParams{Role: "admin", ID: u.ID}); err != nil {
+				return err
+			}
+			u.Role = "admin"
+		}
+		sessionToken = newToken()
+		user = toUser(u)
+		return q.CreateSession(ctx, db.CreateSessionParams{
+			TokenHash: s.hashToken(sessionToken), UserID: u.ID, ExpiresAt: now.Add(SessionTTL).Unix(),
+		})
+	})
+	if err != nil {
+		return "", nil, false, err
+	}
+	return sessionToken, user, isNew, nil
+}
+
+// SessionUser resolves a session cookie. refreshed=true means the session was
+// extended and the cookie should be re-sent with a new expiry.
+func (s *Service) SessionUser(ctx context.Context, token string) (user *User, refreshed bool, err error) {
+	if token == "" {
+		return nil, false, nil
+	}
+	now := s.Now()
+	hash := s.hashToken(token)
+	row, err := s.store.GetSessionUser(ctx, db.GetSessionUserParams{TokenHash: hash, Now: now.Unix()})
+	if isNoRows(err) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	u := &User{ID: row.ID, Email: row.Email, Name: row.Name, IsAdmin: row.Role == "admin"}
+	if time.Unix(row.SessionExpiresAt, 0).Sub(now) < SessionTTL-sessionRefreshAge {
+		if err := s.store.ExtendSession(ctx, db.ExtendSessionParams{
+			ExpiresAt: now.Add(SessionTTL).Unix(), TokenHash: hash,
+		}); err != nil {
+			return nil, false, err
+		}
+		refreshed = true
+	}
+	return u, refreshed, nil
+}
+
+func (s *Service) Logout(ctx context.Context, token string) error {
+	if token == "" {
+		return nil
+	}
+	return s.store.DeleteSession(ctx, s.hashToken(token))
+}
+
+func (s *Service) UpdateName(ctx context.Context, u *User, name string) (*User, error) {
+	name = cleanLine(name)
+	if runeLen(name) > maxNameLen {
+		return nil, invalid("invalid_name", fmt.Sprintf("Please keep your name under %d characters.", maxNameLen))
+	}
+	row, err := s.store.UpdateUserName(ctx, db.UpdateUserNameParams{Name: name, ID: u.ID})
+	if err != nil {
+		return nil, err
+	}
+	return toUser(row), nil
+}
+
+// Cleanup removes expired sessions and login tokens. Call periodically.
+func (s *Service) Cleanup(ctx context.Context) error {
+	now := s.Now().Unix()
+	if err := s.store.DeleteExpiredSessions(ctx, now); err != nil {
+		return err
+	}
+	return s.store.DeleteOldLoginTokens(ctx, now-int64(24*time.Hour/time.Second))
+}
+
+func toUser(u db.User) *User {
+	return &User{ID: u.ID, Email: u.Email, Name: u.Name, IsAdmin: u.Role == "admin"}
+}

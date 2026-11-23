@@ -1,0 +1,50 @@
+// Tiny fetch wrapper: JSON in/out, cookies included, errors as ApiError.
+
+export class ApiError extends Error {
+  status: number
+  code: string
+  constructor(status: number, code: string, message: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+type Params = Record<string, string | number | undefined>
+
+async function request<T>(method: string, path: string, body?: unknown, params?: Params): Promise<T> {
+  let url = '/api' + path
+  if (params) {
+    const qs = new URLSearchParams()
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') qs.set(k, String(v))
+    const s = qs.toString()
+    if (s) url += '?' + s
+  }
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      // Every request declares JSON: the server's CSRF guard requires it on mutations.
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
+    })
+  } catch {
+    throw new ApiError(0, 'network', "We couldn't reach the server. Check your connection and try again.")
+  }
+  if (res.status === 204) return undefined as T
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    const e = data?.error
+    throw new ApiError(res.status, e?.code ?? 'unknown', e?.message ?? 'Something went wrong. Please try again.')
+  }
+  return data as T
+}
+
+export const api = {
+  get: <T>(path: string, params?: Params) => request<T>('GET', path, undefined, params),
+  post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
+  put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
+  patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, body),
+  del: <T>(path: string) => request<T>('DELETE', path),
+}

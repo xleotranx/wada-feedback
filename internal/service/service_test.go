@@ -1,0 +1,208 @@
+package service_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/url"
+	"regexp"
+	"testing"
+	"time"
+
+	"wada-feedback/internal/mail"
+	"wada-feedback/internal/service"
+	"wada-feedback/internal/store"
+)
+
+type fakeMail struct{ sent []mail.Message }
+
+func (f *fakeMail) Send(_ context.Context, m mail.Message) error {
+	f.sent = append(f.sent, m)
+	return nil
+}
+
+var linkRe = regexp.MustCompile(`https?://\S+/api/auth/verify\?(\S+)`)
+
+func (f *fakeMail) lastToken(t *testing.T) string {
+	t.Helper()
+	if len(f.sent) == 0 {
+		t.Fatal("expected an email to be sent")
+	}
+	m := linkRe.FindStringSubmatch(f.sent[len(f.sent)-1].Body)
+	if len(m) < 2 {
+		t.Fatalf("no verify link in body: %s", f.sent[len(f.sent)-1].Body)
+	}
+	q, err := url.ParseQuery(m[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q.Get("token")
+}
+
+func newTestService(t *testing.T) (*service.Service, *fakeMail) {
+	t.Helper()
+	st, err := store.Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	fm := &fakeMail{}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	svc := service.New(st, fm, service.Options{
+		BaseURL:       "http://localhost:8080",
+		SiteName:      "Acme Feedback",
+		AdminEmail:    "boss@acme.com",
+		SessionSecret: "test-secret-0123456789abcdef0123456789abcdef",
+	}, log)
+	return svc, fm
+}
+
+func signIn(t *testing.T, svc *service.Service, fm *fakeMail, email string) *service.User {
+	t.Helper()
+	ctx := context.Background()
+	if err := svc.RequestLink(ctx, email, "/"); err != nil {
+		t.Fatal(err)
+	}
+	_, u, _, err := svc.VerifyLink(ctx, fm.lastToken(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+func assertCode(t *testing.T, err error, code string) {
+	t.Helper()
+	var se *service.Error
+	if !errors.As(err, &se) || se.Code != code {
+		t.Fatalf("got err %v, want service error %q", err, code)
+	}
+}
+
+func TestMagicLinkAndRoles(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+
+	// Admin email automatically gets the admin role.
+	admin := signIn(t, svc, fm, "BOSS@acme.com")
+	if !admin.IsAdmin {
+		t.Fatal("ADMIN_EMAIL user should be admin")
+	}
+
+	// Regular user is a member; link works only once.
+	if err := svc.RequestLink(ctx, "lan@example.com", "/new"); err != nil {
+		t.Fatal(err)
+	}
+	tok := fm.lastToken(t)
+	sess, u, isNew, err := svc.VerifyLink(ctx, tok)
+	if err != nil || !isNew || u.IsAdmin {
+		t.Fatalf("verify: isNew=%v admin=%v err=%v", isNew, u.IsAdmin, err)
+	}
+	// Replaying the same token fails.
+	_, _, _, err = svc.VerifyLink(ctx, tok)
+	assertCode(t, err, "invalid_link")
+
+	// Session resolves and can be logged out.
+	got, _, err := svc.SessionUser(ctx, sess)
+	if err != nil || got == nil || got.ID != u.ID {
+		t.Fatalf("session user: %+v err=%v", got, err)
+	}
+	if err := svc.Logout(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := svc.SessionUser(ctx, sess); got != nil {
+		t.Fatal("session should be gone after logout")
+	}
+
+	// Expired link is rejected.
+	if err := svc.RequestLink(ctx, "lan@example.com", "/"); err != nil {
+		t.Fatal(err)
+	}
+	tok = fm.lastToken(t)
+	svc.Now = func() time.Time { return time.Now().Add(20 * time.Minute) }
+	_, _, _, err = svc.VerifyLink(ctx, tok)
+	assertCode(t, err, "invalid_link")
+}
+
+func TestPostLifecycleAndRules(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	lan := signIn(t, svc, fm, "lan@example.com")
+	minh := signIn(t, svc, fm, "minh@example.com")
+	admin := signIn(t, svc, fm, "boss@acme.com")
+
+	// Validation: too-short title rejected.
+	_, err := svc.CreatePost(ctx, lan, "hi", "")
+	assertCode(t, err, "invalid_title")
+
+	// Creating a post auto-votes for the author (votes = 1, voted = true).
+	p, err := svc.CreatePost(ctx, lan, "Dark mode for the mobile app", "Bright screens hurt at night.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Votes != 1 || !p.Voted || p.Status != service.StatusOpen {
+		t.Fatalf("created post: %+v", p)
+	}
+
+	// Similar posts FTS finds it while someone types a related title.
+	sim, err := svc.SimilarPosts(ctx, minh, "Mobile dark theme")
+	if err != nil || len(sim) != 1 || sim[0].ID != p.ID {
+		t.Fatalf("similar: %+v err=%v", sim, err)
+	}
+
+	// Minh votes → 2, votes again → 1.
+	res, err := svc.ToggleVote(ctx, minh, p.ID)
+	if err != nil || !res.Voted || res.Votes != 2 {
+		t.Fatalf("vote on: %+v err=%v", res, err)
+	}
+	res, err = svc.ToggleVote(ctx, minh, p.ID)
+	if err != nil || res.Voted || res.Votes != 1 {
+		t.Fatalf("vote off: %+v err=%v", res, err)
+	}
+	_, _ = svc.ToggleVote(ctx, minh, p.ID) // vote back on so Minh is a subscriber
+
+	// Only the author can edit while open.
+	_, err = svc.UpdatePost(ctx, minh, p.ID, "Hijacked title", "")
+	assertCode(t, err, "post_not_editable")
+	p, err = svc.UpdatePost(ctx, lan, p.ID, "Dark mode for iOS and Android", "Updated details.")
+	if err != nil || p.Title != "Dark mode for iOS and Android" {
+		t.Fatalf("update: %+v err=%v", p, err)
+	}
+
+	// Non-admin cannot change status.
+	_, err = svc.SetStatus(ctx, lan, p.ID, service.StatusPlanned, "sure")
+	assertCode(t, err, "forbidden")
+
+	// Admin moves to planned → author and voter both get an email; author can no longer edit/delete.
+	before := len(fm.sent)
+	p, err = svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Starting in Q1!")
+	if err != nil || p.Status != service.StatusPlanned || p.Response != "Starting in Q1!" {
+		t.Fatalf("set status: %+v err=%v", p, err)
+	}
+	if got := len(fm.sent) - before; got != 2 {
+		t.Fatalf("status change sent %d emails, want 2 (author + voter)", got)
+	}
+	_, err = svc.UpdatePost(ctx, lan, p.ID, "Try edit after planned", "")
+	assertCode(t, err, "post_not_editable")
+	err = svc.DeletePost(ctx, lan, p.ID)
+	assertCode(t, err, "post_not_editable")
+
+	// Closing the post (done/declined) locks voting and member comments.
+	if _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, "Shipped!"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.ToggleVote(ctx, minh, p.ID)
+	assertCode(t, err, "post_closed")
+	_, err = svc.CreateComment(ctx, minh, p.ID, "Too late?")
+	assertCode(t, err, "post_closed")
+	// Admin can still comment on a closed post, and reopen it.
+	if _, err := svc.CreateComment(ctx, admin, p.ID, "Release notes link."); err != nil {
+		t.Fatalf("admin comment on closed post: %v", err)
+	}
+
+	// Roadmap has the post in the Done column.
+	rm, err := svc.Roadmap(ctx, nil)
+	if err != nil || len(rm.Done) != 1 || rm.Done[0].ID != p.ID {
+		t.Fatalf("roadmap: %+v err=%v", rm, err)
+	}
+}

@@ -1,0 +1,33 @@
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  padding: var(--sp-4) 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.body {
+  min-width: 0;
+  flex: 1;
+}
+
+.title {
+  display: inline-block;
+  color: var(--text);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.title:hover {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}

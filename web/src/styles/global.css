@@ -1,0 +1,186 @@
+/* The whole design system: tokens + a few base rules. Components use CSS Modules. */
+:root {
+  /* color: neutral scale + ONE accent */
+  --bg: #ffffff;
+  --surface: #fafafa;
+  --border: #ececec;
+  --text: #111111;
+  --muted: #6b6b6b;
+  --accent: #2f6bff; /* brand color: the only "loud" color */
+  --accent-text: #ffffff;
+  --danger: #dc2626;
+
+  /* status colors: soft, used only on badges */
+  --s-open: #6b6b6b;
+  --s-planned: #7c5cff;
+  --s-progress: #b45309;
+  --s-done: #15803d;
+  --s-declined: #dc2626;
+
+  /* type: one family, system stack */
+  --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Inter, sans-serif;
+  --fs-sm: 0.875rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.25rem;
+  --fs-xl: 1.75rem;
+
+  /* spacing: 4px scale */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  --radius: 8px;
+  --content: 680px;
+}
+
+@media (prefers-color-scheme: dark) {
+  /* override neutrals only */
+  :root {
+    --bg: #111214;
+    --surface: #18191c;
+    --border: #2a2c30;
+    --text: #ededed;
+    --muted: #9a9a9a;
+    --accent: #5a8bff;
+    --s-open: #9a9a9a;
+    --s-planned: #a08bff;
+    --s-progress: #f59e0b;
+    --s-done: #22c55e;
+    --s-declined: #f87171;
+    --danger: #f87171;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: var(--fs-xl);
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  font-size: var(--fs-lg);
+  line-height: 1.3;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+/* Visible focus ring for keyboard users everywhere. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.container {
+  max-width: var(--content);
+  margin: 0 auto;
+  padding: 0 var(--sp-4);
+}
+
+main.container {
+  padding-top: var(--sp-8);
+  padding-bottom: var(--sp-8);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: var(--fs-sm);
+}
+
+.prewrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.back {
+  display: inline-block;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  margin-bottom: var(--sp-6);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.error-text {
+  color: var(--danger);
+  font-size: var(--fs-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

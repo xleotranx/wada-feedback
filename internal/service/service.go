@@ -1,0 +1,183 @@
+// Package service holds the business rules. Handlers call it; it calls the store.
+package service
+
+import (
+	"database/sql"
+	"errors"
+	"log/slog"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"wada-feedback/internal/mail"
+	"wada-feedback/internal/store"
+)
+
+type Options struct {
+	BaseURL       string
+	SiteName      string
+	AdminEmail    string
+	SessionSecret string
+}
+
+type Service struct {
+	store *store.Store
+	mail  mail.Mailer
+	opts  Options
+	log   *slog.Logger
+	Now   func() time.Time // overridable in tests
+}
+
+func New(st *store.Store, m mail.Mailer, opts Options, log *slog.Logger) *Service {
+	if opts.SessionSecret == "" {
+		opts.SessionSecret = "dev-only-insecure-secret"
+	}
+	return &Service{store: st, mail: m, opts: opts, log: log, Now: time.Now}
+}
+
+func (s *Service) SiteName() string { return s.opts.SiteName }
+
+// ---- errors ----
+
+type Kind int
+
+const (
+	KindInvalid Kind = iota + 1
+	KindUnauthorized
+	KindForbidden
+	KindNotFound
+	KindConflict
+	KindRateLimited
+)
+
+// Error is a typed, user-safe error. Handlers map Kind to an HTTP status.
+type Error struct {
+	Kind    Kind
+	Code    string
+	Message string
+}
+
+func (e *Error) Error() string { return e.Code + ": " + e.Message }
+
+func newErr(k Kind, code, msg string) *Error { return &Error{Kind: k, Code: code, Message: msg} }
+
+var (
+	ErrUnauthorized = newErr(KindUnauthorized, "unauthorized", "Please sign in first.")
+	ErrForbidden    = newErr(KindForbidden, "forbidden", "You can't do that.")
+	ErrPostNotFound = newErr(KindNotFound, "post_not_found", "We couldn't find that idea.")
+	ErrCommentGone  = newErr(KindNotFound, "comment_not_found", "We couldn't find that comment.")
+	ErrPostClosed   = newErr(KindConflict, "post_closed", "This idea is closed, so voting and comments are locked.")
+	ErrNotEditable  = newErr(KindForbidden, "post_not_editable", "Ideas can only be changed by their author while they're open.")
+	ErrInvalidLink  = newErr(KindInvalid, "invalid_link", "This sign-in link is invalid or has expired. Please request a new one.")
+	ErrTooManyPosts = newErr(KindRateLimited, "too_many_posts", "You've shared a lot of ideas recently. Please try again later.")
+)
+
+func invalid(code, msg string) *Error { return newErr(KindInvalid, code, msg) }
+
+func isNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }
+
+// ---- shared DTOs (encoded as JSON by the HTTP layer) ----
+
+type Status string
+
+const (
+	StatusOpen       Status = "open"
+	StatusPlanned    Status = "planned"
+	StatusInProgress Status = "in_progress"
+	StatusDone       Status = "done"
+	StatusDeclined   Status = "declined"
+)
+
+func (s Status) Valid() bool {
+	switch s {
+	case StatusOpen, StatusPlanned, StatusInProgress, StatusDone, StatusDeclined:
+		return true
+	}
+	return false
+}
+
+// Closed posts lock voting and commenting.
+func (s Status) Closed() bool { return s == StatusDone || s == StatusDeclined }
+
+func (s Status) Label() string {
+	switch s {
+	case StatusPlanned:
+		return "Planned"
+	case StatusInProgress:
+		return "In progress"
+	case StatusDone:
+		return "Done"
+	case StatusDeclined:
+		return "Declined"
+	}
+	return "Open"
+}
+
+type User struct {
+	ID      int64  `json:"id"`
+	Email   string `json:"email"`
+	Name    string `json:"name"`
+	IsAdmin bool   `json:"isAdmin"`
+}
+
+func (u *User) Admin() bool { return u != nil && u.IsAdmin }
+
+type Author struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	IsAdmin bool   `json:"isAdmin,omitempty"`
+}
+
+// ---- helpers ----
+
+func displayName(name string) string {
+	if name == "" {
+		return "Anonymous"
+	}
+	return name
+}
+
+func unix(t int64) time.Time { return time.Unix(t, 0).UTC() }
+
+// cleanText trims, normalizes newlines and strips control characters (except \n and \t).
+func cleanText(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return r
+		}
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+	return strings.TrimSpace(s)
+}
+
+// cleanLine is cleanText for single-line fields: whitespace runs collapse to one space.
+func cleanLine(s string) string {
+	return strings.Join(strings.Fields(cleanText(s)), " ")
+}
+
+func runeLen(s string) int { return utf8.RuneCountInString(s) }
+
+// Slug makes a cosmetic URL slug from a title ("Dark mode!" -> "dark-mode").
+func Slug(title string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(title) {
+		switch {
+		case r < utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsDigit(r)):
+			b.WriteRune(r)
+			dash = false
+		case !dash && b.Len() > 0:
+			b.WriteByte('-')
+			dash = true
+		}
+		if b.Len() >= 60 {
+			break
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}

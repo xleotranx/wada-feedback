@@ -1,0 +1,34 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--c);
+}
+
+.badge::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.open {
+  --c: var(--s-open);
+}
+.planned {
+  --c: var(--s-planned);
+}
+.in_progress {
+  --c: var(--s-progress);
+}
+.done {
+  --c: var(--s-done);
+}
+.declined {
+  --c: var(--s-declined);
+}

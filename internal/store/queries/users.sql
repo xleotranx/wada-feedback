@@ -1,0 +1,48 @@
+-- name: GetUserByID :one
+SELECT * FROM users WHERE id = ?;
+
+-- name: GetUserByEmail :one
+SELECT * FROM users WHERE email = ?;
+
+-- name: CreateUser :one
+INSERT INTO users (email, role) VALUES (?, ?)
+RETURNING *;
+
+-- name: UpdateUserName :one
+UPDATE users SET name = ? WHERE id = ?
+RETURNING *;
+
+-- name: SetUserRole :exec
+UPDATE users SET role = ? WHERE id = ?;
+
+-- name: CreateSession :exec
+INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?);
+
+-- name: GetSessionUser :one
+SELECT u.*, s.expires_at AS session_expires_at
+FROM sessions s
+JOIN users u ON u.id = s.user_id
+WHERE s.token_hash = @token_hash AND s.expires_at > @now;
+
+-- name: ExtendSession :exec
+UPDATE sessions SET expires_at = ? WHERE token_hash = ?;
+
+-- name: DeleteSession :exec
+DELETE FROM sessions WHERE token_hash = ?;
+
+-- name: DeleteExpiredSessions :exec
+DELETE FROM sessions WHERE expires_at <= ?;
+
+-- name: CreateLoginToken :exec
+INSERT INTO login_tokens (token_hash, email, expires_at) VALUES (?, ?, ?);
+
+-- name: CountRecentLoginTokens :one
+SELECT COUNT(*) FROM login_tokens WHERE email = @email AND created_at > @since;
+
+-- name: UseLoginToken :one
+UPDATE login_tokens SET used_at = @now
+WHERE token_hash = @token_hash AND used_at IS NULL AND expires_at > @now
+RETURNING email;
+
+-- name: DeleteOldLoginTokens :exec
+DELETE FROM login_tokens WHERE expires_at <= ?;

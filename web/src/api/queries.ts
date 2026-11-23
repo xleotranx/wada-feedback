@@ -1,0 +1,189 @@
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  useMutation,
+  useQueryClient,
+  type InfiniteData,
+  type QueryClient,
+} from '@tanstack/react-query'
+import { api } from './client'
+import type { BoardSearch, Comment, Me, Post, PostPage, Roadmap, Status, VoteResult } from './types'
+
+// ---- queries (shared by route loaders and components) ----
+
+export const meQuery = queryOptions({
+  queryKey: ['me'],
+  queryFn: () => api.get<Me>('/me'),
+  staleTime: 5 * 60_000,
+})
+
+export const postsQuery = (s: BoardSearch) =>
+  infiniteQueryOptions({
+    queryKey: ['posts', s],
+    queryFn: ({ pageParam }) => api.get<PostPage>('/posts', { ...s, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor,
+  })
+
+export const postQuery = (id: number) =>
+  queryOptions({
+    queryKey: ['post', id],
+    queryFn: () => api.get<Post>(`/posts/${id}`),
+  })
+
+export const commentsQuery = (postId: number) =>
+  queryOptions({
+    queryKey: ['comments', postId],
+    queryFn: () => api.get<{ comments: Comment[] }>(`/posts/${postId}/comments`).then((r) => r.comments),
+  })
+
+export const similarQuery = (q: string) =>
+  queryOptions({
+    queryKey: ['similar', q],
+    queryFn: () => api.get<{ posts: Post[] }>('/posts/similar', { q }).then((r) => r.posts),
+    enabled: q.trim().length > 3,
+    staleTime: 30_000,
+  })
+
+export const roadmapQuery = queryOptions({
+  queryKey: ['roadmap'],
+  queryFn: () => api.get<Roadmap>('/roadmap'),
+})
+
+// ---- voting (optimistic) ----
+
+/** The optimistic change a vote toggle makes to a post. Pure, so it's unit-tested. */
+export function toggleVoted<P extends Pick<Post, 'voted' | 'votes'>>(p: P): P {
+  return { ...p, voted: !p.voted, votes: p.votes + (p.voted ? -1 : 1) }
+}
+
+type Snapshot = Array<[readonly unknown[], unknown]>
+
+/** Applies fn to post `id` in every cache that holds it (detail, board pages, roadmap, similar). */
+function patchPost(qc: QueryClient, id: number, fn: (p: Post) => Post) {
+  const map = (p: Post) => (p.id === id ? fn(p) : p)
+  qc.setQueryData<Post>(['post', id], (p) => (p ? fn(p) : p))
+  qc.setQueriesData<InfiniteData<PostPage>>({ queryKey: ['posts'] }, (d) =>
+    d ? { ...d, pages: d.pages.map((pg) => ({ ...pg, posts: pg.posts.map(map) })) } : d,
+  )
+  qc.setQueryData<Roadmap>(['roadmap'], (r) =>
+    r ? { planned: r.planned.map(map), inProgress: r.inProgress.map(map), done: r.done.map(map) } : r,
+  )
+  qc.setQueriesData<Post[]>({ queryKey: ['similar'] }, (ps) => ps?.map(map))
+}
+
+export function useVote() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api.post<VoteResult>(`/posts/${id}/vote`),
+    onMutate: async (id) => {
+      const keys = [['post', id], ['posts'], ['roadmap'], ['similar']]
+      await Promise.all(keys.map((queryKey) => qc.cancelQueries({ queryKey })))
+      const snapshot: Snapshot = keys.flatMap((queryKey) => qc.getQueriesData({ queryKey }))
+      patchPost(qc, id, toggleVoted)
+      return { snapshot }
+    },
+    onError: (_err, _id, ctx) => ctx?.snapshot.forEach(([key, data]) => qc.setQueryData(key, data)),
+    onSuccess: (res, id) => patchPost(qc, id, (p) => ({ ...p, ...res })),
+    onSettled: (_res, _err, id) => {
+      qc.invalidateQueries({ queryKey: ['post', id] })
+      qc.invalidateQueries({ queryKey: ['posts'] })
+    },
+  })
+}
+
+// ---- posts ----
+
+export function useCreatePost() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { title: string; body: string }) => api.post<Post>('/posts', input),
+    onSuccess: (p) => {
+      qc.setQueryData(['post', p.id], p)
+      qc.invalidateQueries({ queryKey: ['posts'] })
+    },
+  })
+}
+
+export function useUpdatePost(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { title: string; body: string }) => api.patch<Post>(`/posts/${id}`, input),
+    onSuccess: (p) => {
+      qc.setQueryData(['post', id], p)
+      qc.invalidateQueries({ queryKey: ['posts'] })
+    },
+  })
+}
+
+export function useDeletePost() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api.del<void>(`/posts/${id}`),
+    onSuccess: (_r, id) => {
+      qc.removeQueries({ queryKey: ['post', id] })
+      qc.invalidateQueries({ queryKey: ['posts'] })
+      qc.invalidateQueries({ queryKey: ['roadmap'] })
+    },
+  })
+}
+
+export function useSetStatus(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { status: Status; response: string }) => api.put<Post>(`/posts/${id}/status`, input),
+    onSuccess: (p) => {
+      qc.setQueryData(['post', id], p)
+      qc.invalidateQueries({ queryKey: ['posts'] })
+      qc.invalidateQueries({ queryKey: ['roadmap'] })
+    },
+  })
+}
+
+// ---- comments ----
+
+export function useCreateComment(postId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: string) => api.post<Comment>(`/posts/${postId}/comments`, { body }),
+    onSuccess: (c) => {
+      qc.setQueryData<Comment[]>(['comments', postId], (cs) => [...(cs ?? []), c])
+      patchPost(qc, postId, (p) => ({ ...p, comments: p.comments + 1 }))
+    },
+  })
+}
+
+export function useDeleteComment(postId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api.del<void>(`/comments/${id}`),
+    onSuccess: (_r, id) => {
+      qc.setQueryData<Comment[]>(['comments', postId], (cs) => cs?.filter((c) => c.id !== id))
+      patchPost(qc, postId, (p) => ({ ...p, comments: Math.max(0, p.comments - 1) }))
+    },
+  })
+}
+
+// ---- auth ----
+
+export function useRequestLink() {
+  return useMutation({
+    mutationFn: (input: { email: string; redirect?: string }) => api.post<{ ok: boolean }>('/auth/magic-link', input),
+  })
+}
+
+export function useUpdateMe() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (name: string) => api.patch<Me>('/me', { name }),
+    onSuccess: (me) => qc.setQueryData(['me'], me),
+  })
+}
+
+export function useLogout() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<{ ok: boolean }>('/auth/logout'),
+    onSuccess: () => qc.clear(), // drop everything personalised (voted flags, etc.)
+  })
+}
