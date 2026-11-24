@@ -270,24 +270,26 @@ func (s *Service) SetStatus(ctx context.Context, admin *User, id int64, status S
 }
 
 func (s *Service) notifyStatusChange(ctx context.Context, admin *User, id int64, title string, status Status, response string) {
-	emails, err := s.store.ListSubscriberEmails(ctx, id)
+	emails, err := s.store.ListSubscribers(ctx, id)
 	if err != nil {
 		s.log.Error("list subscribers", "post", id, "err", err)
 		return
 	}
 	link := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, id, Slug(title))
-	body := fmt.Sprintf("Good news: there's an update on an idea you care about.\n\n"+
-		"\"%s\" is now: %s\n", title, status.Label())
-	if response != "" {
-		body += fmt.Sprintf("\nThe %s team says:\n\n%s\n", s.opts.SiteName, response)
-	}
-	body += fmt.Sprintf("\nSee the idea: %s\n\nThanks for helping us improve!\n", link)
-	for _, e := range emails {
-		if e == admin.Email {
+	for _, sub := range emails {
+		if sub.Email == admin.Email {
 			continue
 		}
+		body := fmt.Sprintf("Good news: there's an update on an idea you care about.\n\n"+
+			"\"%s\" is now: %s\n", title, status.Label())
+		if response != "" {
+			body += fmt.Sprintf("\nThe %s team says:\n\n%s\n", s.opts.SiteName, response)
+		}
+		body += fmt.Sprintf("\nSee the idea: %s\n", link)
+		body += fmt.Sprintf("\nDon't want these emails? Unsubscribe: %s/api/unsubscribe?u=%d&token=%s\n",
+			s.opts.BaseURL, sub.ID, s.UnsubscribeToken(sub.ID))
 		_ = s.mail.Send(ctx, mailer.Message{
-			To:      e,
+			To:      sub.Email,
 			Subject: fmt.Sprintf("Update: \"%s\" is now %s", title, status.Label()),
 			Body:    body,
 		})

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"wada-feedback/internal/service"
 )
@@ -14,18 +15,42 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name string `json:"name"`
+		Name   *string `json:"name"`
+		Notify *bool  `json:"notify"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.error(w, r, err)
 		return
 	}
-	u, err := h.svc.UpdateName(r.Context(), currentUser(r), in.Name)
-	if err != nil {
-		h.error(w, r, err)
-		return
+	u := currentUser(r)
+	if in.Name != nil {
+		nu, err := h.svc.UpdateName(r.Context(), u, *in.Name)
+		if err != nil {
+			h.error(w, r, err)
+			return
+		}
+		u = nu
+	}
+	if in.Notify != nil {
+		nu, err := h.svc.SetNotify(r.Context(), u, *in.Notify)
+		if err != nil {
+			h.error(w, r, err)
+			return
+		}
+		u = nu
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": u, "siteName": h.svc.SiteName()})
+}
+
+// Unsubscribe is opened from an email, so it answers with a redirect, not JSON.
+func (h *Handler) Unsubscribe(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.URL.Query().Get("u"), 10, 64)
+	if err := h.svc.Unsubscribe(r.Context(), id, r.URL.Query().Get("token")); err != nil {
+		h.log.Info("unsubscribe", "err", err)
+		http.Redirect(w, r, "/unsubscribed?ok=0", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/unsubscribed?ok=1", http.StatusSeeOther)
 }
 
 func (h *Handler) RequestLink(w http.ResponseWriter, r *http.Request) {

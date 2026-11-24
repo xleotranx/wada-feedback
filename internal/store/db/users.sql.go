@@ -58,7 +58,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (email, role) VALUES (?, ?)
-RETURNING id, email, name, role, created_at
+RETURNING id, email, name, role, created_at, notify_status
 `
 
 type CreateUserParams struct {
@@ -75,6 +75,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Name,
 		&i.Role,
 		&i.CreatedAt,
+		&i.NotifyStatus,
 	)
 	return i, err
 }
@@ -121,7 +122,7 @@ func (q *Queries) ExtendSession(ctx context.Context, arg ExtendSessionParams) er
 }
 
 const getSessionUser = `-- name: GetSessionUser :one
-SELECT u.id, u.email, u.name, u.role, u.created_at, s.expires_at AS session_expires_at
+SELECT u.id, u.email, u.name, u.role, u.created_at, u.notify_status, s.expires_at AS session_expires_at
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = ?1 AND s.expires_at > ?2
@@ -138,6 +139,7 @@ type GetSessionUserRow struct {
 	Name             string
 	Role             string
 	CreatedAt        int64
+	NotifyStatus     int64
 	SessionExpiresAt int64
 }
 
@@ -150,13 +152,14 @@ func (q *Queries) GetSessionUser(ctx context.Context, arg GetSessionUserParams) 
 		&i.Name,
 		&i.Role,
 		&i.CreatedAt,
+		&i.NotifyStatus,
 		&i.SessionExpiresAt,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, name, role, created_at FROM users WHERE email = ?
+SELECT id, email, name, role, created_at, notify_status FROM users WHERE email = ?
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -168,6 +171,31 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.Name,
 		&i.Role,
 		&i.CreatedAt,
+		&i.NotifyStatus,
+	)
+	return i, err
+}
+
+const setUserNotify = `-- name: SetUserNotify :one
+UPDATE users SET notify_status = ? WHERE id = ?
+RETURNING id, email, name, role, created_at, notify_status
+`
+
+type SetUserNotifyParams struct {
+	NotifyStatus int64
+	ID           int64
+}
+
+func (q *Queries) SetUserNotify(ctx context.Context, arg SetUserNotifyParams) (User, error) {
+	row := q.db.QueryRowContext(ctx, setUserNotify, arg.NotifyStatus, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Role,
+		&i.CreatedAt,
+		&i.NotifyStatus,
 	)
 	return i, err
 }
@@ -188,7 +216,7 @@ func (q *Queries) SetUserRole(ctx context.Context, arg SetUserRoleParams) error 
 
 const updateUserName = `-- name: UpdateUserName :one
 UPDATE users SET name = ? WHERE id = ?
-RETURNING id, email, name, role, created_at
+RETURNING id, email, name, role, created_at, notify_status
 `
 
 type UpdateUserNameParams struct {
@@ -205,6 +233,7 @@ func (q *Queries) UpdateUserName(ctx context.Context, arg UpdateUserNameParams) 
 		&i.Name,
 		&i.Role,
 		&i.CreatedAt,
+		&i.NotifyStatus,
 	)
 	return i, err
 }

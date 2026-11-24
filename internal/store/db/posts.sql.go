@@ -198,26 +198,32 @@ func (q *Queries) InsertVote(ctx context.Context, arg InsertVoteParams) (int64, 
 	return result.RowsAffected()
 }
 
-const listSubscriberEmails = `-- name: ListSubscriberEmails :many
-SELECT DISTINCT u.email
+const listSubscribers = `-- name: ListSubscribers :many
+SELECT DISTINCT u.id, u.email
 FROM users u
-WHERE u.id = (SELECT author_id FROM posts WHERE posts.id = ?1)
-   OR u.id IN (SELECT user_id FROM votes WHERE votes.post_id = ?1)
+WHERE u.notify_status = 1
+  AND (u.id = (SELECT author_id FROM posts WHERE posts.id = ?1)
+       OR u.id IN (SELECT user_id FROM votes WHERE votes.post_id = ?1))
 `
 
-func (q *Queries) ListSubscriberEmails(ctx context.Context, postID int64) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listSubscriberEmails, postID)
+type ListSubscribersRow struct {
+	ID    int64
+	Email string
+}
+
+func (q *Queries) ListSubscribers(ctx context.Context, postID int64) ([]ListSubscribersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSubscribers, postID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListSubscribersRow{}
 	for rows.Next() {
-		var email string
-		if err := rows.Scan(&email); err != nil {
+		var i ListSubscribersRow
+		if err := rows.Scan(&i.ID, &i.Email); err != nil {
 			return nil, err
 		}
-		items = append(items, email)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

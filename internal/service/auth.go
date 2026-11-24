@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/mail"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -161,7 +162,7 @@ func (s *Service) SessionUser(ctx context.Context, token string) (user *User, re
 	if err != nil {
 		return nil, false, err
 	}
-	u := &User{ID: row.ID, Email: row.Email, Name: row.Name, IsAdmin: row.Role == "admin"}
+	u := &User{ID: row.ID, Email: row.Email, Name: row.Name, IsAdmin: row.Role == "admin", Notify: row.NotifyStatus != 0}
 	if time.Unix(row.SessionExpiresAt, 0).Sub(now) < SessionTTL-sessionRefreshAge {
 		if err := s.store.ExtendSession(ctx, db.ExtendSessionParams{
 			ExpiresAt: now.Add(SessionTTL).Unix(), TokenHash: hash,
@@ -178,6 +179,35 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 		return nil
 	}
 	return s.store.DeleteSession(ctx, s.hashToken(token))
+}
+
+func (s *Service) SetNotify(ctx context.Context, u *User, notify bool) (*User, error) {
+	var on int64
+	if notify {
+		on = 1
+	}
+	row, err := s.store.SetUserNotify(ctx, db.SetUserNotifyParams{NotifyStatus: on, ID: u.ID})
+	if err != nil {
+		return nil, err
+	}
+	return toUser(row), nil
+}
+
+// UnsubscribeToken is stable for a user's lifetime, so links in old emails keep working.
+func (s *Service) UnsubscribeToken(id int64) string {
+	return s.hashToken("unsubscribe:" + strconv.FormatInt(id, 10))
+}
+
+// Unsubscribe turns off status emails from a link in one of those emails.
+func (s *Service) Unsubscribe(ctx context.Context, id int64, token string) error {
+	if id <= 0 || !hmac.Equal([]byte(token), []byte(s.UnsubscribeToken(id))) {
+		return ErrInvalidUnsub
+	}
+	_, err := s.store.SetUserNotify(ctx, db.SetUserNotifyParams{NotifyStatus: 0, ID: id})
+	if isNoRows(err) {
+		return ErrInvalidUnsub
+	}
+	return err
 }
 
 func (s *Service) UpdateName(ctx context.Context, u *User, name string) (*User, error) {
@@ -202,5 +232,5 @@ func (s *Service) Cleanup(ctx context.Context) error {
 }
 
 func toUser(u db.User) *User {
-	return &User{ID: u.ID, Email: u.Email, Name: u.Name, IsAdmin: u.Role == "admin"}
+	return &User{ID: u.ID, Email: u.Email, Name: u.Name, IsAdmin: u.Role == "admin", Notify: u.NotifyStatus != 0}
 }

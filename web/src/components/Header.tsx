@@ -73,10 +73,10 @@ export function Header() {
           {user ? (
             <div className={s.userGroup}>
               <Link
-                href="/welcome"
+                href="/settings"
                 className={`${s.link} ${s.userLink}`}
-                data-status={active('/welcome')}
-                title={user.email}
+                data-status={active('/settings')}
+                title={`Your settings — ${user.email}`}
               >
                 <Avatar name={user.name || user.email} size="sm" isAdmin={user.isAdmin} />
                 <span className={s.userLabel}>{user.name || user.email}</span>

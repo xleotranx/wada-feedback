@@ -12,8 +12,10 @@ import { Board } from './routes/index'
 import { NewIdea } from './routes/new'
 import { PostDetail } from './routes/p.$postId'
 import { RoadmapPage } from './routes/roadmap'
+import { Settings } from './routes/settings'
 import { SignIn } from './routes/signin'
 import { CheckInbox } from './routes/signin_.check'
+import { Unsubscribed } from './routes/unsubscribed'
 import { Welcome } from './routes/welcome'
 
 // Scroll position per path, so Back returns to the row you left.
@@ -64,6 +66,8 @@ export function App() {
                   <Route path="/signin" component={SignIn} />
                   <Route path="/signin/check" component={CheckInbox} />
                   <Route path="/welcome" component={Welcome} />
+                  <Route path="/settings" component={Settings} />
+                  <Route path="/unsubscribed" component={Unsubscribed} />
                   <Route component={NotFound} />
                 </Switch>
               </Suspense>

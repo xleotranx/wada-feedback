@@ -25,7 +25,7 @@ export function Welcome() {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
-    update.mutate(name, { onSuccess: go })
+    update.mutate({ name }, { onSuccess: go })
   }
 
   return (

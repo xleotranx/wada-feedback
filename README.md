@@ -18,7 +18,9 @@ file. No Redis, no queue, no external services.
 - **Passwordless sign-in** — email a one-time magic link; no passwords, no OAuth setup.
 - **Light and dark** — follows your system theme; the header toggle overrides it and is remembered.
 - **Close the loop** — admins set status and write an official response inline; the author
-  and everyone who voted get an email when the status changes.
+  and everyone who voted get an email when the status changes, with a one-click
+  unsubscribe link.
+- **Settings** — set your display name and turn status emails on or off (`/settings`).
 - **Guardrails** — closed ideas stop accepting votes (comments are admin-only), plus rate
   limits, security headers, and a 64 KB request-body cap.
 
@@ -140,13 +142,14 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share o
 | `GET` | `/api/me` | public | Current user (or `null`) |
 | `POST` | `/api/auth/magic-link` | public | Send a sign-in link |
 | `GET` | `/api/auth/verify?token=…` | public | Consume link, set session, redirect |
+| `GET` | `/api/unsubscribe?u=…&token=…` | public | Opt out of status emails, redirect |
 | `POST` | `/api/auth/logout` | public | Clear session |
 | `GET` | `/api/posts` | public | List ideas (`sort=top\|new`, `status`, `q`, `cursor`) |
 | `GET` | `/api/posts/similar` | public | Similar ideas by title (`q`) |
 | `GET` | `/api/posts/{id}` | public | Idea detail |
 | `GET` | `/api/posts/{id}/comments` | public | Comments |
 | `GET` | `/api/roadmap` | public | Ideas grouped by roadmap status |
-| `PATCH` | `/api/me` | member | Set display name |
+| `PATCH` | `/api/me` | member | Set display name and/or email preference (`notify`) |
 | `POST` | `/api/posts` | member | Create an idea |
 | `PATCH` | `/api/posts/{id}` | member | Edit own open idea |
 | `DELETE` | `/api/posts/{id}` | member | Delete own open idea (admins: any) |
@@ -158,7 +161,8 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share o
 `GET /healthz` is outside `/api` and reports database health.
 
 Frontend routes: `/` (board), `/new`, `/p/:postId`, `/roadmap`, `/signin`,
-`/signin/check`, `/welcome` (set display name).
+`/signin/check`, `/welcome` (set display name), `/settings` (display name, email
+preference), `/unsubscribed`.
 
 ## Testing
 

@@ -44,8 +44,9 @@ ON CONFLICT DO NOTHING;
 -- name: DeleteVote :execrows
 DELETE FROM votes WHERE post_id = ? AND user_id = ?;
 
--- name: ListSubscriberEmails :many
-SELECT DISTINCT u.email
+-- name: ListSubscribers :many
+SELECT DISTINCT u.id, u.email
 FROM users u
-WHERE u.id = (SELECT author_id FROM posts WHERE posts.id = @post_id)
-   OR u.id IN (SELECT user_id FROM votes WHERE votes.post_id = @post_id);
+WHERE u.notify_status = 1
+  AND (u.id = (SELECT author_id FROM posts WHERE posts.id = @post_id)
+       OR u.id IN (SELECT user_id FROM votes WHERE votes.post_id = @post_id));

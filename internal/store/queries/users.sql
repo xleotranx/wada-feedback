@@ -9,6 +9,10 @@ RETURNING *;
 UPDATE users SET name = ? WHERE id = ?
 RETURNING *;
 
+-- name: SetUserNotify :one
+UPDATE users SET notify_status = ? WHERE id = ?
+RETURNING *;
+
 -- name: SetUserRole :exec
 UPDATE users SET role = ? WHERE id = ?;
 

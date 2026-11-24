@@ -116,6 +116,12 @@ func TestHTTPFlow(t *testing.T) {
 	if res, _ := do("PATCH", "/api/me", map[string]string{"name": "Lan"}); res.StatusCode != 200 {
 		t.Fatalf("patch me: %d", res.StatusCode)
 	}
+	// A notify-only PATCH must not wipe the display name.
+	if res, got := do("PATCH", "/api/me", map[string]any{"notify": false}); res.StatusCode != 200 {
+		t.Fatalf("patch notify: %d", res.StatusCode)
+	} else if u := got["user"].(map[string]any); u["name"] != "Lan" || u["notify"] != false {
+		t.Fatalf("notify-only patch: name=%v notify=%v", u["name"], u["notify"])
+	}
 	res, created := do("POST", "/api/posts", map[string]string{
 		"title": "Export invoices to CSV",
 		"body":  "Monthly accounting export.",

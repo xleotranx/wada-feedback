@@ -70,6 +70,7 @@ var (
 	ErrPostClosed   = newErr(KindConflict, "post_closed", "This idea is closed, so voting and comments are locked.")
 	ErrNotEditable  = newErr(KindForbidden, "post_not_editable", "Ideas can only be changed by their author while they're open.")
 	ErrInvalidLink  = newErr(KindInvalid, "invalid_link", "This sign-in link is invalid or has expired. Please request a new one.")
+	ErrInvalidUnsub = newErr(KindInvalid, "invalid_unsubscribe", "This unsubscribe link is not valid.")
 	ErrTooManyPosts = newErr(KindRateLimited, "too_many_posts", "You've shared a lot of ideas recently. Please try again later.")
 )
 
@@ -119,6 +120,7 @@ type User struct {
 	Email   string `json:"email"`
 	Name    string `json:"name"`
 	IsAdmin bool   `json:"isAdmin"`
+	Notify  bool   `json:"notify"` // receives status-change email
 }
 
 func (u *User) Admin() bool { return u != nil && u.IsAdmin }

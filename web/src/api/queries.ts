@@ -175,7 +175,7 @@ export function useRequestLink() {
 export function useUpdateMe() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (name: string) => api.patch<Me>('/me', { name }),
+    mutationFn: (input: { name: string; notify?: boolean }) => api.patch<Me>('/me', input),
     onSuccess: (me) => qc.setQueryData(['me'], me),
   })
 }

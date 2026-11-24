@@ -50,11 +50,12 @@ type Session struct {
 }
 
 type User struct {
-	ID        int64
-	Email     string
-	Name      string
-	Role      string
-	CreatedAt int64
+	ID           int64
+	Email        string
+	Name         string
+	Role         string
+	CreatedAt    int64
+	NotifyStatus int64
 }
 
 type Vote struct {

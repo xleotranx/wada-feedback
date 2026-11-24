@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"strconv"
 	"testing"
 	"time"
 
@@ -204,5 +205,98 @@ func TestPostLifecycleAndRules(t *testing.T) {
 	rm, err := svc.Roadmap(ctx, nil)
 	if err != nil || len(rm.Done) != 1 || rm.Done[0].ID != p.ID {
 		t.Fatalf("roadmap: %+v err=%v", rm, err)
+	}
+}
+
+func TestNotificationOptOut(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	lan := signIn(t, svc, fm, "lan@example.com")
+	minh := signIn(t, svc, fm, "minh@example.com")
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	if !lan.Notify || !minh.Notify {
+		t.Fatal("new accounts should start subscribed to status emails")
+	}
+
+	p, err := svc.CreatePost(ctx, lan, "Export the roadmap as CSV", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ToggleVote(ctx, minh, p.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Author + voter both get the status email, and it carries an unsubscribe link.
+	before := len(fm.sent)
+	if _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(fm.sent) - before; got != 2 {
+		t.Fatalf("status change sent %d emails, want 2", got)
+	}
+	link := regexp.MustCompile(`/api/unsubscribe\?u=(\d+)&token=([0-9a-f]+)`)
+	m := link.FindStringSubmatch(fm.sent[len(fm.sent)-1].Body)
+	if m == nil {
+		t.Fatalf("no unsubscribe link in body: %s", fm.sent[len(fm.sent)-1].Body)
+	}
+	id, _ := strconv.ParseInt(m[1], 10, 64)
+
+	// A forged token is rejected and changes nothing.
+	if err := svc.Unsubscribe(ctx, id, "deadbeef"); !errors.Is(err, service.ErrInvalidUnsub) {
+		t.Fatalf("forged token: %v", err)
+	}
+	// A token for one user cannot silence another.
+	if err := svc.Unsubscribe(ctx, minh.ID, svc.UnsubscribeToken(lan.ID)); !errors.Is(err, service.ErrInvalidUnsub) {
+		t.Fatalf("token borrowed from another user: %v", err)
+	}
+
+	// The real link works, and only that user stops receiving mail.
+	if err := svc.Unsubscribe(ctx, id, m[2]); err != nil {
+		t.Fatal(err)
+	}
+	before = len(fm.sent)
+	if _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusInProgress, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(fm.sent) - before; got != 1 {
+		t.Fatalf("after unsubscribe sent %d emails, want 1", got)
+	}
+
+	// The signed-in toggle turns it back on.
+	for _, u := range []*service.User{lan, minh} {
+		got, err := svc.SetNotify(ctx, u, true)
+		if err != nil || !got.Notify {
+			t.Fatalf("SetNotify(true): %+v err=%v", got, err)
+		}
+	}
+	before = len(fm.sent)
+	if _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(fm.sent) - before; got != 2 {
+		t.Fatalf("after resubscribe sent %d emails, want 2", got)
+	}
+}
+
+// The settings page reads the flag from the session lookup, not from the sign-in result.
+func TestNotifyFlagComesFromSession(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	signIn(t, svc, fm, "lan@example.com")
+	if err := svc.RequestLink(ctx, "lan@example.com", "/"); err != nil {
+		t.Fatal(err)
+	}
+	sess, _, _, err := svc.VerifyLink(ctx, fm.lastToken(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u, _, err := svc.SessionUser(ctx, sess); err != nil || u == nil || !u.Notify {
+		t.Fatalf("session user: %+v err=%v", u, err)
+	}
+	if err := svc.Unsubscribe(ctx, 1, svc.UnsubscribeToken(1)); err != nil {
+		t.Fatal(err)
+	}
+	if u, _, err := svc.SessionUser(ctx, sess); err != nil || u == nil || u.Notify {
+		t.Fatalf("after unsubscribe: %+v err=%v", u, err)
 	}
 }
