@@ -172,23 +172,6 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 	return i, err
 }
 
-const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, name, role, created_at FROM users WHERE id = ?
-`
-
-func (q *Queries) GetUserByID(ctx context.Context, id int64) (User, error) {
-	row := q.db.QueryRowContext(ctx, getUserByID, id)
-	var i User
-	err := row.Scan(
-		&i.ID,
-		&i.Email,
-		&i.Name,
-		&i.Role,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const setUserRole = `-- name: SetUserRole :exec
 UPDATE users SET role = ? WHERE id = ?
 `

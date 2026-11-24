@@ -157,17 +157,6 @@ func (q *Queries) GetPost(ctx context.Context, arg GetPostParams) (GetPostRow, e
 	return i, err
 }
 
-const getPostAuthorEmail = `-- name: GetPostAuthorEmail :one
-SELECT u.email FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ?
-`
-
-func (q *Queries) GetPostAuthorEmail(ctx context.Context, id int64) (string, error) {
-	row := q.db.QueryRowContext(ctx, getPostAuthorEmail, id)
-	var email string
-	err := row.Scan(&email)
-	return email, err
-}
-
 const getPostMeta = `-- name: GetPostMeta :one
 SELECT id, author_id, status, title FROM posts WHERE id = ?
 `

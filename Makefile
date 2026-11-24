@@ -12,10 +12,9 @@ build:
 	cd web && npm run build
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/feedback ./cmd/server
 
-# Regenerate sqlc queries and the TanStack Router route tree.
+# Regenerate sqlc queries (uses isolated tools/go.mod to keep root go.mod lean).
 gen:
-	go tool sqlc generate
-	cd web && npx tsr generate
+	go tool -modfile=tools/go.mod sqlc generate
 
 # Run backend and frontend test suites.
 test:

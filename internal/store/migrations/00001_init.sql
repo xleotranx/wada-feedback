@@ -1,4 +1,3 @@
--- +goose Up
 CREATE TABLE users (
     id         INTEGER PRIMARY KEY,
     email      TEXT    NOT NULL UNIQUE COLLATE NOCASE,
@@ -65,30 +64,15 @@ CREATE VIRTUAL TABLE posts_fts USING fts5 (
     tokenize = 'porter unicode61 remove_diacritics 2'
 );
 
--- +goose StatementBegin
 CREATE TRIGGER posts_ai AFTER INSERT ON posts BEGIN
     INSERT INTO posts_fts (rowid, title, body) VALUES (new.id, new.title, new.body);
 END;
--- +goose StatementEnd
 
--- +goose StatementBegin
 CREATE TRIGGER posts_ad AFTER DELETE ON posts BEGIN
     INSERT INTO posts_fts (posts_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
 END;
--- +goose StatementEnd
 
--- +goose StatementBegin
 CREATE TRIGGER posts_au AFTER UPDATE OF title, body ON posts BEGIN
     INSERT INTO posts_fts (posts_fts, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);
     INSERT INTO posts_fts (rowid, title, body) VALUES (new.id, new.title, new.body);
 END;
--- +goose StatementEnd
-
--- +goose Down
-DROP TABLE posts_fts;
-DROP TABLE login_tokens;
-DROP TABLE sessions;
-DROP TABLE comments;
-DROP TABLE votes;
-DROP TABLE posts;
-DROP TABLE users;

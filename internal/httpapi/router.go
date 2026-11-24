@@ -30,6 +30,7 @@ type Options struct {
 	SecureCookie bool  // true when served over HTTPS
 	Static       fs.FS // built SPA (web/dist); nil = API only
 	RateLimit    bool  // disable in tests
+	TrustProxy   bool  // trust X-Forwarded-For / X-Real-IP when behind a reverse proxy
 }
 
 // NewRouter is the readable map of the whole API.
@@ -39,11 +40,20 @@ func NewRouter(o Options) http.Handler {
 		if !o.RateLimit {
 			return func(next http.Handler) http.Handler { return next }
 		}
-		return httprate.LimitByIP(n, per)
+		return httprate.Limit(n, per,
+			httprate.WithKeyFuncs(httprate.KeyByIP),
+			httprate.WithLimitHandler(func(w http.ResponseWriter, r *http.Request) {
+				writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many requests. Please wait a moment and try again.")
+			}),
+		)
 	}
 
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.RealIP, requestLogger(o.Log),
+	r.Use(middleware.RequestID)
+	if o.TrustProxy {
+		r.Use(middleware.RealIP)
+	}
+	r.Use(requestLogger(o.Log),
 		middleware.Recoverer, middleware.CleanPath,
 		middleware.Timeout(15*time.Second), securityHeaders)
 

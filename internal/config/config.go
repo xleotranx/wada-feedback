@@ -16,6 +16,7 @@ type Config struct {
 	SMTPURL       string // smtp://user:pass@host:587?from=hello@acme.com ; empty = console mailer
 	SiteName      string
 	Env           string // dev | prod
+	TrustProxy    bool   // trust X-Forwarded-For / X-Real-IP from a reverse proxy
 }
 
 func (c Config) IsDev() bool { return c.Env != "prod" }
@@ -30,6 +31,7 @@ func Load() (Config, error) {
 		SMTPURL:       os.Getenv("SMTP_URL"),
 		SiteName:      env("SITE_NAME", "Feedback"),
 		Env:           env("ENV", "dev"),
+		TrustProxy:    envBool("TRUST_PROXY"),
 	}
 	if !c.IsDev() {
 		if len(c.SessionSecret) < 32 {
@@ -47,4 +49,9 @@ func env(key, def string) string {
 		return v
 	}
 	return def
+}
+
+func envBool(key string) bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	return v == "1" || v == "true" || v == "yes"
 }

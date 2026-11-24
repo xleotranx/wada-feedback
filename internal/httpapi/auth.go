@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 
@@ -49,7 +50,8 @@ func (h *Handler) VerifyLink(w http.ResponseWriter, r *http.Request) {
 	redirect := service.SafeRedirect(r.URL.Query().Get("redirect"))
 	token, user, isNew, err := h.svc.VerifyLink(r.Context(), r.URL.Query().Get("token"))
 	if err != nil {
-		if _, ok := err.(*service.Error); !ok {
+		var se *service.Error
+		if !errors.As(err, &se) {
 			h.log.Error("verify link", "err", err)
 		}
 		http.Redirect(w, r, "/signin?error=invalid_link", http.StatusSeeOther)

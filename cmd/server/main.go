@@ -77,6 +77,7 @@ func run() error {
 		SecureCookie: strings.HasPrefix(cfg.BaseURL, "https://"),
 		Static:       web.Dist(),
 		RateLimit:    true,
+		TrustProxy:   cfg.TrustProxy,
 	})
 
 	srv := &http.Server{

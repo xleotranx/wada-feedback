@@ -49,6 +49,3 @@ SELECT DISTINCT u.email
 FROM users u
 WHERE u.id = (SELECT author_id FROM posts WHERE posts.id = @post_id)
    OR u.id IN (SELECT user_id FROM votes WHERE votes.post_id = @post_id);
-
--- name: GetPostAuthorEmail :one
-SELECT u.email FROM posts p JOIN users u ON u.id = p.author_id WHERE p.id = ?;

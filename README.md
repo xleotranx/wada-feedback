@@ -29,7 +29,7 @@ are closed; admins can reopen and move freely between statuses.
 |---|---|
 | API | Go 1.27, chi v5, `net/http`, `log/slog` |
 | Data | SQLite via `modernc.org/sqlite` (pure Go, no CGO), FTS5, embedded migrations, sqlc |
-| Web | React 19, TanStack Router + Query, TypeScript, plain CSS + CSS Modules, Vite |
+| Web | React 19, wouter, TanStack Query, TypeScript, plain CSS + CSS Modules, Vite |
 | Mail | `net/smtp` in production, console mailer in development |
 | Ship | SPA embedded with `go:embed`, distroless Docker image, one volume |
 
@@ -92,6 +92,7 @@ Everything is configured through environment variables; there is no config file.
 | `SMTP_URL` | _(empty)_ | `smtp://user:pass@host:587?from=Feedback%20<hello@example.com>`; empty = console mailer. **Required** when `ENV=prod` |
 | `SITE_NAME` | `Feedback` | Product name shown in the UI and emails |
 | `ENV` | `dev` | `dev` or `prod`; production enables JSON logs and stricter config checks |
+| `TRUST_PROXY` | `false` | Set `true` when behind a reverse proxy to trust `X-Forwarded-For` / `X-Real-IP` for rate limits & logs |
 
 ## Make targets
 
@@ -99,7 +100,7 @@ Everything is configured through environment variables; there is no config file.
 |---|---|
 | `make dev` | Run the Go API on `:8080` and Vite on `:5173` (with `/api` proxy) |
 | `make seed` | Insert demo users and posts if the database has no posts |
-| `make gen` | Regenerate sqlc queries and the TanStack Router route tree |
+| `make gen` | Regenerate sqlc queries (via isolated `tools/go.mod`) |
 | `make test` | Go tests (`-race`), TypeScript typecheck, and Vitest |
 | `make build` | Build the SPA, embed it, and produce `bin/feedback` |
 | `make clean` | Remove `bin/` and `web/dist` |
