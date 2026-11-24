@@ -16,7 +16,7 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name   *string `json:"name"`
-		Notify *bool  `json:"notify"`
+		Notify *bool   `json:"notify"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.error(w, r, err)
