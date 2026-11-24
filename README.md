@@ -17,10 +17,13 @@ file. No Redis, no queue, no external services.
   between columns in place, with the same status email.
 - **Passwordless sign-in** — email a one-time magic link; no passwords, no OAuth setup.
 - **Light and dark** — follows your system theme; the header toggle overrides it and is remembered.
+- **English and Vietnamese** — the interface follows the browser language; the picker sits in the
+  header and in Settings, is remembered per device, and signed-in users also store it on their
+  account so their emails arrive in it. Ideas and comments are shown as written.
 - **Close the loop** — admins set status and write an official response inline; the author
   and everyone who voted get an email when the status changes, with a one-click
   unsubscribe link.
-- **Settings** — set your display name, theme preference (`System` / `Light` / `Dark`), status emails, and browse ideas you shared or voted on (`/settings`).
+- **Settings** — set your display name, theme and language preferences, status emails, and browse ideas you shared or voted on (`/settings`).
 - **Guardrails** — closed ideas stop accepting votes (comments are admin-only), plus rate
   limits, security headers, and a 64 KB request-body cap.
 
@@ -140,7 +143,7 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share o
 | Method | Path | Access | Purpose |
 |---|---|---|---|
 | `GET` | `/api/me` | public | Current user (or `null`) |
-| `POST` | `/api/auth/magic-link` | public | Send a sign-in link |
+| `POST` | `/api/auth/magic-link` | public | Send a sign-in link (`lang` picks its language) |
 | `GET` | `/api/auth/verify?token=…` | public | Consume link, set session, redirect |
 | `GET` | `/api/unsubscribe?u=…&token=…` | public | Opt out of status emails, redirect |
 | `POST` | `/api/auth/logout` | public | Clear session |
@@ -149,7 +152,7 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share o
 | `GET` | `/api/posts/{id}` | public | Idea detail |
 | `GET` | `/api/posts/{id}/comments` | public | Comments |
 | `GET` | `/api/roadmap` | public | Ideas grouped by roadmap status |
-| `PATCH` | `/api/me` | member | Set display name and/or email preference (`notify`) |
+| `PATCH` | `/api/me` | member | Set display name, email preference (`notify`) and/or `lang` (`en` / `vi`) |
 | `GET` | `/api/me/activity` | member | Ideas submitted and voted on by the current user |
 | `POST` | `/api/posts` | member | Create an idea |
 | `PATCH` | `/api/posts/{id}` | member | Edit own open idea |

@@ -7,7 +7,9 @@ import { Button, buttonClass } from '../components/Button'
 import { Input } from '../components/Field'
 import { ArrowLeftIcon, MonitorIcon, MoonIcon, SunIcon } from '../components/Icons'
 import { PostRow } from '../components/PostRow'
+import { LanguageSwitch } from '../components/LanguageSwitch'
 import { toast } from '../components/Toast'
+import { useT, type MessageKey } from '../i18n'
 import { buildUrl, useDocumentTitle } from '../router'
 import { useTheme, type ThemePreference } from '../theme'
 import s from './settings.module.css'
@@ -17,13 +19,15 @@ type ActivityTab = 'submitted' | 'voted'
 // Keep in sync with activityLimit in internal/service/posts.go.
 const ACTIVITY_LIMIT = 50
 
-const THEME_OPTIONS: Array<{ value: ThemePreference; label: string; icon: ReactNode }> = [
-  { value: 'system', label: 'System', icon: <MonitorIcon size={15} /> },
-  { value: 'light', label: 'Light', icon: <SunIcon size={15} /> },
-  { value: 'dark', label: 'Dark', icon: <MoonIcon size={15} /> },
+const THEME_OPTIONS: Array<{ value: ThemePreference; label: MessageKey; icon: ReactNode }> = [
+  { value: 'system', label: 'settings.themeSystem', icon: <MonitorIcon size={15} /> },
+  { value: 'light', label: 'settings.themeLight', icon: <SunIcon size={15} /> },
+  { value: 'dark', label: 'settings.themeDark', icon: <MoonIcon size={15} /> },
 ]
 
+// Language names stay in their own language, never translated.
 export function Settings() {
+  const t = useT()
   const { data: me } = useSuspenseQuery(meQuery)
   const update = useUpdateMe()
   const { preference, setPreference } = useTheme()
@@ -32,7 +36,7 @@ export function Settings() {
   const [notify, setNotify] = useState(user?.notify ?? true)
   const [tab, setTab] = useState<ActivityTab>('submitted')
   const activity = useQuery({ ...activityQuery, enabled: Boolean(user) })
-  useDocumentTitle('Settings')
+  useDocumentTitle(t('settings.pageTitle'))
 
   if (!user) {
     return <Redirect to={buildUrl('/signin', { redirect: '/settings' })} replace />
@@ -45,19 +49,19 @@ export function Settings() {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
-    update.mutate({ name, notify }, { onSuccess: () => toast.info('Settings saved.') })
+    update.mutate({ name, notify }, { onSuccess: () => toast.info(t('settings.saved')) })
   }
 
   return (
     <div className={s.page}>
       <Link href="/" className="back">
         <ArrowLeftIcon size={14} />
-        All ideas
+        {t('common.allIdeas')}
       </Link>
 
       <header className="page-head">
-        <h1>Settings</h1>
-        <p className="lead">Manage your profile, notifications, appearance, and activity.</p>
+        <h1>{t('settings.pageTitle')}</h1>
+        <p className="lead">{t('settings.lead')}</p>
       </header>
 
       <div className={s.sections}>
@@ -67,9 +71,9 @@ export function Settings() {
             <div className={s.profileMeta}>
               <div className={s.profileNameRow}>
                 <h2 id="settings-profile" className={s.profileName}>
-                  {name.trim() || 'Anonymous'}
+                  {name.trim() || t('settings.anonymous')}
                 </h2>
-                {user.isAdmin && <span className={s.roleBadge}>Admin</span>}
+                {user.isAdmin && <span className={s.roleBadge}>{t('settings.admin')}</span>}
               </div>
               <p className="muted small">{user.email}</p>
             </div>
@@ -77,33 +81,31 @@ export function Settings() {
 
           <form className="stack" onSubmit={onSubmit}>
             <Input
-              label="Display name"
-              placeholder="e.g. Lan"
+              label={t('settings.displayName')}
+              placeholder={t('settings.namePlaceholder')}
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={50}
-              hint="Shown next to your ideas and comments."
+              hint={t('settings.nameHint')}
               error={update.error?.message}
             />
 
             <div className={s.divider} />
 
             <div className={s.subsection}>
-              <h3 className={s.subheading}>Notifications</h3>
+              <h3 className={s.subheading}>{t('settings.notifications')}</h3>
               <label className={s.check}>
                 <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
                 <span>
-                  <span>Email me when an idea I follow changes status</span>
-                  <span className="muted small">
-                    Sent to {user.email}. Turn it off here or from the link in any of those emails.
-                  </span>
+                  <span>{t('settings.notifyLabel')}</span>
+                  <span className="muted small">{t('settings.notifyHint', { email: user.email })}</span>
                 </span>
               </label>
             </div>
 
             <div className="actions-end">
               <Button type="submit" loading={update.isPending}>
-                Save changes
+                {t('common.saveChanges')}
               </Button>
             </div>
           </form>
@@ -113,11 +115,11 @@ export function Settings() {
           <div className={s.cardRow}>
             <div>
               <h2 id="settings-appearance" className={s.sectionTitle}>
-                Appearance
+                {t('settings.appearance')}
               </h2>
-              <p className="muted small">Choose how {me.siteName || 'Feedback'} looks on this device.</p>
+              <p className="muted small">{t('settings.appearanceHint', { site: me.siteName || 'Feedback' })}</p>
             </div>
-            <div className={s.segmented} role="radiogroup" aria-label="Theme">
+            <div className={s.segmented} role="radiogroup" aria-label={t('settings.theme')}>
               {THEME_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
@@ -128,10 +130,22 @@ export function Settings() {
                   onClick={() => setPreference(opt.value)}
                 >
                   {opt.icon}
-                  <span>{opt.label}</span>
+                  <span>{t(opt.label)}</span>
                 </button>
               ))}
             </div>
+          </div>
+        </section>
+
+        <section className={s.card} aria-labelledby="settings-language">
+          <div className={s.cardRow}>
+            <div>
+              <h2 id="settings-language" className={s.sectionTitle}>
+                {t('settings.language')}
+              </h2>
+              <p className="muted small">{t('settings.languageHint')}</p>
+            </div>
+            <LanguageSwitch />
           </div>
         </section>
 
@@ -139,11 +153,11 @@ export function Settings() {
           <div className={s.activityHead}>
             <div>
               <h2 id="settings-activity" className={s.sectionTitle}>
-                Your activity
+                {t('settings.activity')}
               </h2>
-              <p className="muted small">Ideas you shared and ideas you follow by voting.</p>
+              <p className="muted small">{t('settings.activityHint')}</p>
             </div>
-            <div className={s.segmented} role="tablist" aria-label="Activity lists">
+            <div className={s.segmented} role="tablist" aria-label={t('settings.activityTabs')}>
               <button
                 type="button"
                 role="tab"
@@ -151,7 +165,7 @@ export function Settings() {
                 className={`${s.segment} ${tab === 'submitted' ? s.segmentActive : ''}`}
                 onClick={() => setTab('submitted')}
               >
-                <span>Your ideas</span>
+                <span>{t('settings.yourIdeas')}</span>
                 {activity.data && <span className={s.count}>{submitted.length}</span>}
               </button>
               <button
@@ -161,14 +175,14 @@ export function Settings() {
                 className={`${s.segment} ${tab === 'voted' ? s.segmentActive : ''}`}
                 onClick={() => setTab('voted')}
               >
-                <span>Voted</span>
+                <span>{t('settings.voted')}</span>
                 {activity.data && <span className={s.count}>{voted.length}</span>}
               </button>
             </div>
           </div>
 
           {activity.isPending ? (
-            <div className={s.skeleton} aria-busy="true" aria-label="Loading activity">
+            <div className={s.skeleton} aria-busy="true" aria-label={t('settings.loadingActivity')}>
               <div className="skel-bar" style={{ width: '100%', height: 64 }} />
               <div className="skel-bar" style={{ width: '100%', height: 64 }} />
             </div>
@@ -179,12 +193,10 @@ export function Settings() {
           ) : activePosts.length === 0 ? (
             <div className={s.emptyCard}>
               <p className="muted">
-                {tab === 'submitted'
-                  ? "You haven't shared any ideas yet."
-                  : "You haven't voted on any ideas yet."}
+                {tab === 'submitted' ? t('settings.noSubmitted') : t('settings.noVoted')}
               </p>
               <Link href={tab === 'submitted' ? '/new' : '/'} className={buttonClass('secondary')}>
-                {tab === 'submitted' ? 'Share an idea' : 'Browse ideas'}
+                {tab === 'submitted' ? t('board.shareIdea') : t('settings.browseIdeas')}
               </Link>
             </div>
           ) : (
@@ -195,7 +207,7 @@ export function Settings() {
                 ))}
               </div>
               {activePosts.length >= ACTIVITY_LIMIT && (
-                <p className="muted small">Showing the latest {ACTIVITY_LIMIT} only.</p>
+                <p className="muted small">{t('settings.showingLatest', { n: ACTIVITY_LIMIT })}</p>
               )}
             </>
           )}

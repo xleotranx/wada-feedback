@@ -12,7 +12,7 @@ import {
   useSetStatus,
   useUpdatePost,
 } from '../api/queries'
-import { isClosed, STATUSES, STATUS_LABEL, type Post, type Status } from '../api/types'
+import { isClosed, STATUSES, type Post, type Status } from '../api/types'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { CommentItem } from '../components/CommentItem'
@@ -22,6 +22,7 @@ import { StatusBadge } from '../components/StatusBadge'
 import { toast } from '../components/Toast'
 import { VoteButton } from '../components/VoteButton'
 import { Linkify, postParam, timeAgo } from '../components/text'
+import { errorText, useT } from '../i18n'
 import { buildUrl, getReturnLink, useDocumentTitle } from '../router'
 import s from './p.$postId.module.css'
 
@@ -31,12 +32,13 @@ const modKey = /Mac|iP(hone|ad|od)/.test(navigator.userAgent) ? '⌘' : 'Ctrl'
 export function parsePostId(param: string): number {
   const n = Number.parseInt(param, 10)
   if (!Number.isFinite(n) || n <= 0) {
-    throw new ApiError(404, 'not_found', "We couldn't find that idea.")
+    throw new ApiError(404, 'not_found', errorText('post_not_found'))
   }
   return n
 }
 
 export function PostDetail() {
+  const t = useT()
   const { postId = '' } = useParams<{ postId: string }>()
   const id = parsePostId(postId)
   const [, navigate] = useLocation()
@@ -105,12 +107,12 @@ export function PostDetail() {
                   <span className={s.metaActions}>
                     {canEdit && (
                       <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-                        Edit
+                        {t('common.edit')}
                       </Button>
                     )}
                     {canDelete && !confirmDelete && (
                       <Button variant="danger" size="sm" onClick={() => setConfirmDelete(true)}>
-                        Delete
+                        {t('common.delete')}
                       </Button>
                     )}
                   </span>
@@ -121,9 +123,7 @@ export function PostDetail() {
 
           {confirmDelete && (
             <div className={s.confirm}>
-              <p className={s.confirmText}>
-                Delete this idea? Comments and votes will go with it.
-              </p>
+              <p className={s.confirmText}>{t('post.deleteConfirm')}</p>
               <Button
                 variant="danger"
                 size="sm"
@@ -131,17 +131,17 @@ export function PostDetail() {
                 onClick={() =>
                   delPost.mutate(post.id, {
                     onSuccess: () => {
-                      toast.info('Idea deleted.')
+                      toast.info(t('post.deleted'))
                       navigate('/')
                     },
                     onError: (err) => toast.error(err.message),
                   })
                 }
               >
-                Yes, delete
+                {t('comment.yesDelete')}
               </Button>
               <Button variant="ghost" size="sm" autoFocus onClick={() => setConfirmDelete(false)}>
-                Cancel
+                {t('comment.cancel')}
               </Button>
             </div>
           )}
@@ -153,10 +153,13 @@ export function PostDetail() {
           )}
 
           {post.response && (
-            <aside className={s.response} aria-label="Official response">
+            <aside className={s.response} aria-label={t('post.officialResponse')}>
               <p className={s.responseHead}>
                 <SparkleIcon size={14} className={s.responseIcon} />
-                <span>Official response — {post.responseBy || `${me.siteName} team`}</span>
+                <span>
+                  {t('post.officialResponse')} —{' '}
+                  {post.responseBy || t('post.team', { site: me.siteName })}
+                </span>
               </p>
               <p className="prose prewrap">
                 <Linkify text={post.response} />
@@ -168,15 +171,17 @@ export function PostDetail() {
 
       {user?.isAdmin && <AdminBox key={`${post.status}:${post.response ?? ''}`} post={post} />}
 
-      <section className={s.comments} aria-label="Comments">
+      <section className={s.comments} aria-label={t('post.commentsAria')}>
         <div className={s.commentsHeader}>
           <h2 className={s.commentsTitle}>
-            {comments.length === 0 ? 'Discussion' : comments.length === 1 ? '1 comment' : `${comments.length} comments`}
+            {comments.length === 0
+              ? t('post.discussion')
+              : t(comments.length === 1 ? 'comments.one' : 'comments.other', { n: comments.length })}
           </h2>
         </div>
 
         {comments.length === 0 && (
-          <p className={`${s.noComments} muted small`}>No comments yet. Share your thoughts below.</p>
+          <p className={`${s.noComments} muted small`}>{t('post.noComments')}</p>
         )}
 
         {comments.map((c) => (
@@ -196,22 +201,22 @@ export function PostDetail() {
           {closed && !user?.isAdmin ? (
             <p className={s.closedNote}>
               <LockIcon size={14} />
-              <span>This idea is closed, so new comments are turned off.</span>
+              <span>{t('post.closedNote')}</span>
             </p>
           ) : !user ? (
             <p className="muted small">
               <Link
                 href={buildUrl('/signin', { redirect: `/p/${postParam(post)}`, intent: 'comment' })}
               >
-                Sign in
-              </Link>{' '}
-              to leave a comment.
+                {t('post.signInPrefix')}
+              </Link>
+              {t('post.signInSuffix')}
             </p>
           ) : (
             <form className={s.composer} onSubmit={onComment}>
               <Textarea
-                label={<span className="visually-hidden">Your comment</span>}
-                placeholder="Write a comment…"
+                label={<span className="visually-hidden">{t('post.commentLabel')}</span>}
+                placeholder={t('post.commentPlaceholder')}
                 value={commentBody}
                 onChange={(e) => setCommentBody(e.target.value)}
                 onKeyDown={(e) => {
@@ -228,10 +233,10 @@ export function PostDetail() {
                 <span className={s.shortcutHint} aria-hidden="true">
                   <kbd className="kbd">{modKey}</kbd>
                   <kbd className="kbd">↵</kbd>
-                  <span>to send</span>
+                  <span>{t('post.sendHint')}</span>
                 </span>
                 <Button type="submit" loading={createComment.isPending} disabled={!commentBody.trim()}>
-                  Comment
+                  {t('post.commentSubmit')}
                 </Button>
               </div>
             </form>
@@ -243,6 +248,7 @@ export function PostDetail() {
 }
 
 function EditForm({ post, onDone }: { post: Post; onDone: () => void }) {
+  const t = useT()
   const [title, setTitle] = useState(post.title)
   const [body, setBody] = useState(post.body ?? '')
   const update = useUpdatePost(post.id)
@@ -253,7 +259,7 @@ function EditForm({ post, onDone }: { post: Post; onDone: () => void }) {
       { title, body },
       {
         onSuccess: () => {
-          toast.info('Saved.')
+          toast.info(t('post.saved'))
           onDone()
         },
       },
@@ -263,7 +269,7 @@ function EditForm({ post, onDone }: { post: Post; onDone: () => void }) {
   return (
     <form className="stack" onSubmit={onSubmit}>
       <Input
-        label="Title"
+        label={t('new.titleLabel')}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         minLength={5}
@@ -271,16 +277,22 @@ function EditForm({ post, onDone }: { post: Post; onDone: () => void }) {
         counter
         required
         autoFocus
-        hint={title.trim() && title.trim().length < 5 ? 'At least 5 characters.' : undefined}
+        hint={title.trim() && title.trim().length < 5 ? t('new.titleMin') : undefined}
       />
-      <Textarea label="Details" value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} counter />
+      <Textarea
+        label={t('post.detailsLabel')}
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        maxLength={5000}
+        counter
+      />
       {update.error && <p className="error-text">{update.error.message}</p>}
       <div className={s.actions}>
         <Button variant="secondary" onClick={onDone}>
-          Cancel
+          {t('comment.cancel')}
         </Button>
         <Button type="submit" loading={update.isPending} disabled={title.trim().length < 5}>
-          Save
+          {t('common.save')}
         </Button>
       </div>
     </form>
@@ -288,6 +300,7 @@ function EditForm({ post, onDone }: { post: Post; onDone: () => void }) {
 }
 
 function AdminBox({ post }: { post: Post }) {
+  const t = useT()
   const [status, setStatus] = useState<Status>(post.status)
   const [response, setResponse] = useState(post.response ?? '')
   const save = useSetStatus(post.id)
@@ -297,7 +310,7 @@ function AdminBox({ post }: { post: Post }) {
     save.mutate(
       { status, response },
       {
-        onSuccess: () => toast.info('Status updated.'),
+        onSuccess: () => toast.info(t('admin.updated')),
         onError: (err) => toast.error(err.message),
       },
     )
@@ -308,14 +321,14 @@ function AdminBox({ post }: { post: Post }) {
       <summary className={s.adminSummary}>
         <span className={s.adminTitle}>
           <SlidersIcon size={14} />
-          <span>Team controls — status &amp; official response</span>
+          <span>{t('admin.box')}</span>
         </span>
         <ChevronDownIcon size={15} className={s.chevron} />
       </summary>
       <form className={`stack ${s.adminForm}`} onSubmit={onSubmit}>
         <div>
           <label className="small muted" htmlFor="admin-status" style={{ display: 'block', marginBottom: 6 }}>
-            Status (changing this emails the author and voters)
+            {t('admin.statusLabel')}
           </label>
           <select
             id="admin-status"
@@ -325,14 +338,14 @@ function AdminBox({ post }: { post: Post }) {
           >
             {STATUSES.map((st) => (
               <option key={st} value={st}>
-                {STATUS_LABEL[st]}
+                {t(`status.${st}`)}
               </option>
             ))}
           </select>
         </div>
         <Textarea
-          label="Official response (optional)"
-          placeholder="Share context with everyone following this idea…"
+          label={t('admin.responseLabel')}
+          placeholder={t('admin.responsePlaceholder')}
           value={response}
           onChange={(e) => setResponse(e.target.value)}
           maxLength={5000}
@@ -341,7 +354,7 @@ function AdminBox({ post }: { post: Post }) {
         />
         <div className={s.actions}>
           <Button type="submit" loading={save.isPending}>
-            Save status
+            {t('admin.saveStatus')}
           </Button>
         </div>
       </form>

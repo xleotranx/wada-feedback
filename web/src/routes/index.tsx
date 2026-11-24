@@ -2,11 +2,12 @@ import { useSuspenseInfiniteQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'wouter'
 import { postsQuery } from '../api/queries'
-import { isStatus, STATUSES, STATUS_LABEL, type BoardSearch } from '../api/types'
+import { isStatus, STATUSES, type BoardSearch } from '../api/types'
 import { Button, buttonClass } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
 import { PlusIcon, SearchIcon, SparkleIcon, XIcon } from '../components/Icons'
 import { PostRow } from '../components/PostRow'
+import { useT } from '../i18n'
 import { buildUrl, useDocumentTitle, useSearchParams } from '../router'
 import s from './index.module.css'
 
@@ -19,6 +20,7 @@ export function validateBoardSearch(raw: Record<string, unknown>): BoardSearch {
 }
 
 export function Board() {
+  const t = useT()
   const rawSearch = useSearchParams()
   const search = useMemo(() => validateBoardSearch(rawSearch), [rawSearch])
   const sort = search.sort ?? 'top'
@@ -60,53 +62,53 @@ export function Board() {
   }, [])
 
   const filtered = Boolean(search.status || search.q)
-  useDocumentTitle('Ideas')
+  useDocumentTitle(t('board.pageTitle'))
 
   return (
     <div>
       <section className={s.hero}>
         <div className={s.heroCopy}>
-          <h1>What should we build next?</h1>
-          <p className="lead">Share an idea or vote on what matters to you. We read every one.</p>
+          <h1>{t('board.heroTitle')}</h1>
+          <p className="lead">{t('board.heroLead')}</p>
         </div>
         <Link href="/new" className={buttonClass('primary')}>
           <PlusIcon size={15} />
-          <span>Share an idea</span>
+          <span>{t('board.shareIdea')}</span>
         </Link>
       </section>
 
-      <h2 className="visually-hidden">All ideas</h2>
+      <h2 className="visually-hidden">{t('common.allIdeas')}</h2>
 
       <div className={s.toolbar}>
         <div className={s.toolbarTop}>
-          <div className={s.segmented} role="group" aria-label="Sort ideas">
+          <div className={s.segmented} role="group" aria-label={t('board.sortGroup')}>
             <Link
               href={buildUrl('/', { status: search.status, q: search.q })}
               className={sort === 'top' ? `${s.segment} ${s.segmentActive}` : s.segment}
               aria-current={sort === 'top' ? 'true' : undefined}
             >
-              Top
+              {t('board.top')}
             </Link>
             <Link
               href={buildUrl('/', { sort: 'new', status: search.status, q: search.q })}
               className={sort === 'new' ? `${s.segment} ${s.segmentActive}` : s.segment}
               aria-current={sort === 'new' ? 'true' : undefined}
             >
-              New
+              {t('board.new')}
             </Link>
           </div>
 
           <div className={s.searchWrap}>
             <SearchIcon size={15} className={s.searchIcon} />
             <label className="visually-hidden" htmlFor="board-search">
-              Search ideas
+              {t('board.searchLabel')}
             </label>
             <input
               ref={searchRef}
               id="board-search"
               type="search"
               className={s.search}
-              placeholder="Search ideas…"
+              placeholder={t('board.searchPlaceholder')}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => {
@@ -124,7 +126,7 @@ export function Board() {
                   setQ('')
                   searchRef.current?.focus()
                 }}
-                aria-label="Clear search"
+                aria-label={t('board.clearSearch')}
               >
                 <XIcon size={13} />
               </button>
@@ -136,13 +138,13 @@ export function Board() {
           </div>
         </div>
 
-        <nav className={s.statusBar} aria-label="Filter by status">
+        <nav className={s.statusBar} aria-label={t('board.filterStatus')}>
           <Link
             href={buildUrl('/', { sort: search.sort, q: search.q })}
             className={!search.status ? `${s.statusPill} ${s.statusPillActive}` : s.statusPill}
             aria-current={!search.status ? 'true' : undefined}
           >
-            All
+            {t('board.all')}
           </Link>
           {STATUSES.map((st) => {
             const isActive = search.status === st
@@ -155,7 +157,7 @@ export function Board() {
                 aria-current={isActive ? 'true' : undefined}
               >
                 <span className={`${s.statusDot} ${s[st]}`} aria-hidden="true" />
-                <span>{STATUS_LABEL[st]}</span>
+                <span>{t(`status.${st}`)}</span>
               </Link>
             )
           })}
@@ -166,17 +168,17 @@ export function Board() {
         <div className={s.emptyWrap}>
           <EmptyState
             icon={filtered ? <SearchIcon size={18} /> : <SparkleIcon size={18} />}
-            title={filtered ? 'No matching ideas.' : 'No ideas yet.'}
-            body={filtered ? 'Try another search, or share a new idea.' : 'Be the first to share what we should build.'}
+            title={filtered ? t('board.noMatchTitle') : t('board.emptyTitle')}
+            body={filtered ? t('board.noMatchBody') : t('board.emptyBody')}
             action={
               filtered ? (
                 <Link href={buildUrl('/', { sort: search.sort })} className={buttonClass('secondary')}>
-                  Clear filters
+                  {t('board.clearFilters')}
                 </Link>
               ) : (
                 <Link href="/new" className={buttonClass('primary')}>
                   <PlusIcon size={15} />
-                  <span>Share an idea</span>
+                  <span>{t('board.shareIdea')}</span>
                 </Link>
               )
             }
@@ -191,9 +193,9 @@ export function Board() {
           </div>
           {hasNextPage && (
             <div className={s.more}>
-              {isFetchNextPageError && <p className="error-text small">We couldn&apos;t load more ideas.</p>}
+              {isFetchNextPageError && <p className="error-text small">{t('board.loadMoreError')}</p>}
               <Button variant="secondary" loading={isFetchingNextPage} onClick={() => fetchNextPage()}>
-                {isFetchNextPageError ? 'Try again' : 'Load more'}
+                {isFetchNextPageError ? t('errorBoundary.retry') : t('board.loadMore')}
               </Button>
             </div>
           )}

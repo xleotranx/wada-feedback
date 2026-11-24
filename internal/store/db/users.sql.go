@@ -27,17 +27,23 @@ func (q *Queries) CountRecentLoginTokens(ctx context.Context, arg CountRecentLog
 }
 
 const createLoginToken = `-- name: CreateLoginToken :exec
-INSERT INTO login_tokens (token_hash, email, expires_at) VALUES (?, ?, ?)
+INSERT INTO login_tokens (token_hash, email, expires_at, lang) VALUES (?, ?, ?, ?)
 `
 
 type CreateLoginTokenParams struct {
 	TokenHash string
 	Email     string
 	ExpiresAt int64
+	Lang      string
 }
 
 func (q *Queries) CreateLoginToken(ctx context.Context, arg CreateLoginTokenParams) error {
-	_, err := q.db.ExecContext(ctx, createLoginToken, arg.TokenHash, arg.Email, arg.ExpiresAt)
+	_, err := q.db.ExecContext(ctx, createLoginToken,
+		arg.TokenHash,
+		arg.Email,
+		arg.ExpiresAt,
+		arg.Lang,
+	)
 	return err
 }
 
@@ -57,17 +63,18 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (email, role) VALUES (?, ?)
-RETURNING id, email, name, role, created_at, notify_status
+INSERT INTO users (email, role, lang) VALUES (?, ?, ?)
+RETURNING id, email, name, role, created_at, notify_status, lang
 `
 
 type CreateUserParams struct {
 	Email string
 	Role  string
+	Lang  string
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
-	row := q.db.QueryRowContext(ctx, createUser, arg.Email, arg.Role)
+	row := q.db.QueryRowContext(ctx, createUser, arg.Email, arg.Role, arg.Lang)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -76,6 +83,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Role,
 		&i.CreatedAt,
 		&i.NotifyStatus,
+		&i.Lang,
 	)
 	return i, err
 }
@@ -122,7 +130,7 @@ func (q *Queries) ExtendSession(ctx context.Context, arg ExtendSessionParams) er
 }
 
 const getSessionUser = `-- name: GetSessionUser :one
-SELECT u.id, u.email, u.name, u.role, u.created_at, u.notify_status, s.expires_at AS session_expires_at
+SELECT u.id, u.email, u.name, u.role, u.created_at, u.notify_status, u.lang, s.expires_at AS session_expires_at
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = ?1 AND s.expires_at > ?2
@@ -140,6 +148,7 @@ type GetSessionUserRow struct {
 	Role             string
 	CreatedAt        int64
 	NotifyStatus     int64
+	Lang             string
 	SessionExpiresAt int64
 }
 
@@ -153,13 +162,14 @@ func (q *Queries) GetSessionUser(ctx context.Context, arg GetSessionUserParams) 
 		&i.Role,
 		&i.CreatedAt,
 		&i.NotifyStatus,
+		&i.Lang,
 		&i.SessionExpiresAt,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, name, role, created_at, notify_status FROM users WHERE email = ?
+SELECT id, email, name, role, created_at, notify_status, lang FROM users WHERE email = ?
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -172,13 +182,39 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.Role,
 		&i.CreatedAt,
 		&i.NotifyStatus,
+		&i.Lang,
+	)
+	return i, err
+}
+
+const setUserLang = `-- name: SetUserLang :one
+UPDATE users SET lang = ? WHERE id = ?
+RETURNING id, email, name, role, created_at, notify_status, lang
+`
+
+type SetUserLangParams struct {
+	Lang string
+	ID   int64
+}
+
+func (q *Queries) SetUserLang(ctx context.Context, arg SetUserLangParams) (User, error) {
+	row := q.db.QueryRowContext(ctx, setUserLang, arg.Lang, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.Role,
+		&i.CreatedAt,
+		&i.NotifyStatus,
+		&i.Lang,
 	)
 	return i, err
 }
 
 const setUserNotify = `-- name: SetUserNotify :one
 UPDATE users SET notify_status = ? WHERE id = ?
-RETURNING id, email, name, role, created_at, notify_status
+RETURNING id, email, name, role, created_at, notify_status, lang
 `
 
 type SetUserNotifyParams struct {
@@ -196,6 +232,7 @@ func (q *Queries) SetUserNotify(ctx context.Context, arg SetUserNotifyParams) (U
 		&i.Role,
 		&i.CreatedAt,
 		&i.NotifyStatus,
+		&i.Lang,
 	)
 	return i, err
 }
@@ -216,7 +253,7 @@ func (q *Queries) SetUserRole(ctx context.Context, arg SetUserRoleParams) error 
 
 const updateUserName = `-- name: UpdateUserName :one
 UPDATE users SET name = ? WHERE id = ?
-RETURNING id, email, name, role, created_at, notify_status
+RETURNING id, email, name, role, created_at, notify_status, lang
 `
 
 type UpdateUserNameParams struct {
@@ -234,6 +271,7 @@ func (q *Queries) UpdateUserName(ctx context.Context, arg UpdateUserNameParams) 
 		&i.Role,
 		&i.CreatedAt,
 		&i.NotifyStatus,
+		&i.Lang,
 	)
 	return i, err
 }
@@ -241,7 +279,7 @@ func (q *Queries) UpdateUserName(ctx context.Context, arg UpdateUserNameParams) 
 const useLoginToken = `-- name: UseLoginToken :one
 UPDATE login_tokens SET used_at = ?1
 WHERE token_hash = ?2 AND used_at IS NULL AND expires_at > ?1
-RETURNING email
+RETURNING email, lang
 `
 
 type UseLoginTokenParams struct {
@@ -249,9 +287,14 @@ type UseLoginTokenParams struct {
 	TokenHash string
 }
 
-func (q *Queries) UseLoginToken(ctx context.Context, arg UseLoginTokenParams) (string, error) {
+type UseLoginTokenRow struct {
+	Email string
+	Lang  string
+}
+
+func (q *Queries) UseLoginToken(ctx context.Context, arg UseLoginTokenParams) (UseLoginTokenRow, error) {
 	row := q.db.QueryRowContext(ctx, useLoginToken, arg.Now, arg.TokenHash)
-	var email string
-	err := row.Scan(&email)
-	return email, err
+	var i UseLoginTokenRow
+	err := row.Scan(&i.Email, &i.Lang)
+	return i, err
 }

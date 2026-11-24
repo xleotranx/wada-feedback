@@ -5,17 +5,19 @@ import { meQuery, useUpdateMe } from '../api/queries'
 import { Button } from '../components/Button'
 import { Input } from '../components/Field'
 import { ArrowLeftIcon, BrandMark } from '../components/Icons'
+import { useT } from '../i18n'
 import { safeRedirect, useDocumentTitle, useSearchParams } from '../router'
 import s from './auth.module.css'
 
 export function Welcome() {
+  const t = useT()
   const params = useSearchParams()
   const next = safeRedirect(params.redirect) ?? '/'
   const [, navigate] = useLocation()
   const { data: me } = useSuspenseQuery(meQuery)
   const [name, setName] = useState(me.user?.name ?? '')
   const update = useUpdateMe()
-  useDocumentTitle('Your name')
+  useDocumentTitle(t('welcome.pageTitle'))
 
   if (!me.user) {
     return <Redirect to="/signin" replace />
@@ -32,7 +34,7 @@ export function Welcome() {
     <div className={s.shell}>
       <Link href="/" className="back">
         <ArrowLeftIcon size={15} />
-        <span>All ideas</span>
+        <span>{t('common.allIdeas')}</span>
       </Link>
 
       <div className={s.card}>
@@ -40,14 +42,14 @@ export function Welcome() {
           <BrandMark size={20} />
         </div>
         <header className={s.head}>
-          <h1 className={s.title}>What should we call you?</h1>
-          <p className="lead">This is shown next to your ideas and comments. Totally optional.</p>
+          <h1 className={s.title}>{t('welcome.title')}</h1>
+          <p className="lead">{t('welcome.lead')}</p>
         </header>
 
         <form className="stack" onSubmit={onSubmit}>
           <Input
-            label="Your name (optional)"
-            placeholder="e.g. Lan"
+            label={t('welcome.nameLabel')}
+            placeholder={t('settings.namePlaceholder')}
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={50}
@@ -56,10 +58,10 @@ export function Welcome() {
           />
           <div className="actions-end">
             <Button variant="ghost" onClick={go}>
-              Skip
+              {t('welcome.skip')}
             </Button>
             <Button type="submit" loading={update.isPending}>
-              Continue
+              {t('welcome.continue')}
             </Button>
           </div>
         </form>

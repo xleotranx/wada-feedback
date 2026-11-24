@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,7 +64,7 @@ func newTestService(t *testing.T) (*service.Service, *fakeMail) {
 func signIn(t *testing.T, svc *service.Service, fm *fakeMail, email string) *service.User {
 	t.Helper()
 	ctx := context.Background()
-	if err := svc.RequestLink(ctx, email, "/"); err != nil {
+	if err := svc.RequestLink(ctx, email, "/", "en"); err != nil {
 		t.Fatal(err)
 	}
 	_, u, _, err := svc.VerifyLink(ctx, fm.lastToken(t))
@@ -92,7 +93,7 @@ func TestMagicLinkAndRoles(t *testing.T) {
 	}
 
 	// Regular user is a member; link works only once.
-	if err := svc.RequestLink(ctx, "lan@example.com", "/new"); err != nil {
+	if err := svc.RequestLink(ctx, "lan@example.com", "/new", "en"); err != nil {
 		t.Fatal(err)
 	}
 	tok := fm.lastToken(t)
@@ -117,7 +118,7 @@ func TestMagicLinkAndRoles(t *testing.T) {
 	}
 
 	// Expired link is rejected.
-	if err := svc.RequestLink(ctx, "lan@example.com", "/"); err != nil {
+	if err := svc.RequestLink(ctx, "lan@example.com", "/", "en"); err != nil {
 		t.Fatal(err)
 	}
 	tok = fm.lastToken(t)
@@ -209,6 +210,54 @@ func TestPostLifecycleAndRules(t *testing.T) {
 	}
 }
 
+// The language a sign-in link was requested in flows to the new account and its emails.
+func TestLanguageFollowsTheAccount(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+
+	if err := svc.RequestLink(ctx, "lan@example.com", "/", "vi"); err != nil {
+		t.Fatal(err)
+	}
+	signInMail := fm.sent[len(fm.sent)-1]
+	if !strings.Contains(signInMail.Subject, "Liên kết đăng nhập") || !strings.Contains(signInMail.Body, "Xin chào") {
+		t.Fatalf("sign-in email not in Vietnamese: %+v", signInMail)
+	}
+	_, lan, _, err := svc.VerifyLink(ctx, fm.lastToken(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lan.Lang != "vi" {
+		t.Fatalf("new account lang = %q, want vi", lan.Lang)
+	}
+
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	if admin.Lang != "en" {
+		t.Fatalf("admin lang = %q, want en", admin.Lang)
+	}
+	p, err := svc.CreatePost(ctx, lan, "Export reports to CSV", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(fm.sent)
+	if _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(fm.sent) - before; got != 1 {
+		t.Fatalf("status change sent %d emails, want 1", got)
+	}
+	statusMail := fm.sent[len(fm.sent)-1]
+	if !strings.Contains(statusMail.Subject, "Cập nhật") || !strings.Contains(statusMail.Body, "Đã lên kế hoạch") {
+		t.Fatalf("status email not in Vietnamese: %+v", statusMail)
+	}
+
+	// The account language can be changed, and unknown values are rejected.
+	if got, err := svc.SetLang(ctx, lan, "en"); err != nil || got.Lang != "en" {
+		t.Fatalf("SetLang(en): %+v err=%v", got, err)
+	}
+	_, err = svc.SetLang(ctx, lan, "fr")
+	assertCode(t, err, "invalid_lang")
+}
+
 func TestNotificationOptOut(t *testing.T) {
 	svc, fm := newTestService(t)
 	ctx := context.Background()
@@ -284,7 +333,7 @@ func TestNotifyFlagComesFromSession(t *testing.T) {
 	svc, fm := newTestService(t)
 	ctx := context.Background()
 	signIn(t, svc, fm, "lan@example.com")
-	if err := svc.RequestLink(ctx, "lan@example.com", "/"); err != nil {
+	if err := svc.RequestLink(ctx, "lan@example.com", "/", "en"); err != nil {
 		t.Fatal(err)
 	}
 	sess, _, _, err := svc.VerifyLink(ctx, fm.lastToken(t))

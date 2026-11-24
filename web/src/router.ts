@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { useSearch } from 'wouter'
+import { t } from './i18n'
 
 /** Names the current page in the tab, so history entries and tabs tell routes apart. */
 export function useDocumentTitle(title: string) {
@@ -8,23 +9,20 @@ export function useDocumentTitle(title: string) {
   }, [title])
 }
 
-/** Pages a detail view can lead back to, with the label that names them. */
-const BOARD_LINK = { href: '/', label: 'All ideas' }
-const RETURN_LINKS: Record<string, { href: string; label: string }> = {
-  '/': BOARD_LINK,
-  '/roadmap': { href: '/roadmap', label: 'Roadmap' },
-}
-let returnLink: { href: string; label: string } | undefined
+/** Pages a detail view can lead back to. Labels are translated at read time. */
+const RETURN_PATHS = new Set(['/', '/roadmap'])
+let returnPath = '/'
 
 /** Remembers the list page in view, so a detail page's back link returns there. */
 export function rememberReturnPath(path: string) {
-  const link = RETURN_LINKS[path]
-  if (link) returnLink = link
+  if (RETURN_PATHS.has(path)) returnPath = path
 }
 
 /** Back link for a detail page: the last list page visited, else the board. */
 export function getReturnLink(): { href: string; label: string } {
-  return returnLink ?? BOARD_LINK
+  return returnPath === '/roadmap'
+    ? { href: '/roadmap', label: t('common.roadmap') }
+    : { href: '/', label: t('common.allIdeas') }
 }
 
 /** Build a relative URL with optional query parameters (omitting empty/undefined values). */

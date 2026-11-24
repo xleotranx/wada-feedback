@@ -1,4 +1,5 @@
 // Mirrors the Go DTOs in internal/service.
+import type { Lang } from '../i18n'
 
 export const STATUSES = ['open', 'planned', 'in_progress', 'done', 'declined'] as const
 export type Status = (typeof STATUSES)[number]
@@ -8,20 +9,14 @@ export const isStatus = (v: unknown): v is Status =>
 
 export const isClosed = (s: Status) => s === 'done' || s === 'declined'
 
-export const STATUS_LABEL: Record<Status, string> = {
-  open: 'Open',
-  planned: 'Planned',
-  in_progress: 'In progress',
-  done: 'Done',
-  declined: 'Declined',
-}
-
 export interface User {
   id: number
   email: string
   name: string
   isAdmin: boolean
   notify: boolean
+  /** Account language for emails; the UI itself follows the device setting. */
+  lang?: Lang
 }
 
 export interface Author {

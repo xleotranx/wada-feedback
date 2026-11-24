@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'wouter'
 import { commentsQuery, postQuery } from '../api/queries'
 import type { Post } from '../api/types'
+import { useT } from '../i18n'
 import { Avatar } from './Avatar'
 import { CommentIcon } from './Icons'
 import { StatusBadge } from './StatusBadge'
@@ -10,6 +11,7 @@ import { postParam, timeAgo } from './text'
 import s from './PostRow.module.css'
 
 export function PostRow({ post }: { post: Post }) {
+  const t = useT()
   const qc = useQueryClient()
   const prefetch = () => {
     void qc.prefetchQuery(postQuery(post.id))
@@ -41,7 +43,7 @@ export function PostRow({ post }: { post: Post }) {
           className={s.commentCount}
           onMouseEnter={prefetch}
           onFocus={prefetch}
-          aria-label={post.comments === 1 ? '1 comment' : `${post.comments} comments`}
+          aria-label={t(post.comments === 1 ? 'comments.one' : 'comments.other', { n: post.comments })}
         >
           <CommentIcon size={14} />
           <span>{post.comments}</span>

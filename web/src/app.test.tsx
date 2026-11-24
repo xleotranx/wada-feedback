@@ -4,6 +4,7 @@ import { Suspense } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { toggleVoted } from './api/queries'
 import { Linkify } from './components/text'
+import { errorText, getLang, setLang, t } from './i18n'
 import { getReturnLink, rememberReturnPath, safeRedirect } from './router'
 import { validateBoardSearch } from './routes/index'
 import { parsePostId } from './routes/p.$postId'
@@ -63,11 +64,29 @@ describe('moveTargets', () => {
 
 describe('signInTitle', () => {
   it('names the action the visitor was blocked on, and stays generic otherwise', () => {
-    expect(signInTitle('idea')).toBe('Sign in to share your idea')
-    expect(signInTitle('vote')).toBe('Sign in to vote')
-    expect(signInTitle('comment')).toBe('Sign in to leave a comment')
-    expect(signInTitle(undefined)).toBe('Sign in')
-    expect(signInTitle('bogus')).toBe('Sign in')
+    expect(signInTitle('idea')).toBe('signin.intentIdea')
+    expect(signInTitle('vote')).toBe('signin.intentVote')
+    expect(signInTitle('comment')).toBe('signin.intentComment')
+    expect(signInTitle(undefined)).toBe('signin.intentDefault')
+    expect(signInTitle('bogus')).toBe('signin.intentDefault')
+  })
+})
+
+describe('i18n', () => {
+  afterEach(() => {
+    setLang('en')
+    localStorage.removeItem('lang')
+  })
+
+  it('switches language, interpolates, and translates API error codes', () => {
+    expect(getLang()).toBe('en')
+    expect(t('comments.other', { n: 3 })).toBe('3 comments')
+    setLang('vi')
+    expect(getLang()).toBe('vi')
+    expect(t('comments.other', { n: 3 })).toBe('3 bình luận')
+    expect(errorText('post_closed')).toBe('Ý tưởng này đã đóng nên không thể bình chọn hay bình luận.')
+    expect(errorText('some_new_code', 'Server said no.')).toBe('Server said no.')
+    expect(document.documentElement.lang).toBe('vi')
   })
 })
 
@@ -156,19 +175,23 @@ describe('Settings page', () => {
     createdAt: '2026-01-01T00:00:00Z',
   })
 
+  let patched: unknown
+
   function stubSettings(activity: { submitted: unknown[]; voted: unknown[] }) {
+    patched = undefined
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string) => {
+      vi.fn(async (url: string, init?: RequestInit) => {
         const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
         if (url === '/api/me') {
+          if (init?.method === 'PATCH') patched = JSON.parse(String(init.body))
           return json({
             user: { id: 9, email: 'lan@example.com', name: 'Lan', isAdmin: true, notify: true },
             siteName: 'Acme',
           })
         }
         if (url === '/api/me/activity') return json(activity)
-        throw new Error(`unexpected GET ${url}`)
+        throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
       }),
     )
   }
@@ -176,6 +199,7 @@ describe('Settings page', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     setThemePreference('system')
+    setLang('en')
   })
 
   it('switches appearance between System, Light, and Dark and shows user activity tabs', async () => {
@@ -207,6 +231,12 @@ describe('Settings page', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'System' }))
     expect(getThemePreference()).toBe('system')
     expect(document.documentElement.dataset.theme).toBeUndefined()
+
+    // Language switch re-renders the page in Vietnamese, and stores it on the account.
+    fireEvent.click(screen.getByRole('radio', { name: 'Tiếng Việt' }))
+    expect(await screen.findByText('Cài đặt')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: /Đã bình chọn/ })).toBeTruthy()
+    await waitFor(() => expect(patched).toEqual({ lang: 'vi' }))
 
     // Under the cap, no truncation hint.
     expect(screen.queryByText(/Showing the latest/)).toBeNull()

@@ -59,13 +59,15 @@ func SafeRedirect(p string) string {
 	return p
 }
 
-// RequestLink emails a one-time sign-in link. It deliberately returns nil for
-// throttled requests so the response never reveals anything about the address.
-func (s *Service) RequestLink(ctx context.Context, rawEmail, redirect string) error {
+// RequestLink emails a one-time sign-in link in the language it was requested in.
+// It deliberately returns nil for throttled requests so the response never reveals
+// anything about the address.
+func (s *Service) RequestLink(ctx context.Context, rawEmail, redirect, locale string) error {
 	email, err := normalizeEmail(rawEmail)
 	if err != nil {
 		return err
 	}
+	l := parseLang(locale)
 	now := s.Now()
 	n, err := s.store.CountRecentLoginTokens(ctx, db.CountRecentLoginTokensParams{
 		Email: email, Since: now.Add(-LoginTokenTTL).Unix(),
@@ -79,7 +81,7 @@ func (s *Service) RequestLink(ctx context.Context, rawEmail, redirect string) er
 	}
 	token := newToken()
 	if err := s.store.CreateLoginToken(ctx, db.CreateLoginTokenParams{
-		TokenHash: s.hashToken(token), Email: email, ExpiresAt: now.Add(LoginTokenTTL).Unix(),
+		TokenHash: s.hashToken(token), Email: email, ExpiresAt: now.Add(LoginTokenTTL).Unix(), Lang: string(l),
 	}); err != nil {
 		return err
 	}
@@ -88,14 +90,8 @@ func (s *Service) RequestLink(ctx context.Context, rawEmail, redirect string) er
 		q.Set("redirect", r)
 	}
 	link := s.opts.BaseURL + "/api/auth/verify?" + q.Encode()
-	return s.mail.Send(ctx, mailer.Message{
-		To:      email,
-		Subject: "Your sign-in link for " + s.opts.SiteName,
-		Body: fmt.Sprintf("Hi!\n\nClick the link below to sign in to %s:\n\n%s\n\n"+
-			"The link works once and expires in 15 minutes.\n"+
-			"If you didn't ask for it, you can safely ignore this email.\n",
-			s.opts.SiteName, link),
-	})
+	subject, body := signInEmail(l, s.opts.SiteName, link)
+	return s.mail.Send(ctx, mailer.Message{To: email, Subject: subject, Body: body})
 }
 
 // VerifyLink consumes a magic-link token and starts a session.
@@ -106,7 +102,7 @@ func (s *Service) VerifyLink(ctx context.Context, token string) (sessionToken st
 	}
 	now := s.Now()
 	err = s.store.Tx(ctx, func(q *db.Queries) error {
-		email, err := q.UseLoginToken(ctx, db.UseLoginTokenParams{
+		tok, err := q.UseLoginToken(ctx, db.UseLoginTokenParams{
 			TokenHash: s.hashToken(token), Now: nullInt(now.Unix()),
 		})
 		if isNoRows(err) {
@@ -115,6 +111,7 @@ func (s *Service) VerifyLink(ctx context.Context, token string) (sessionToken st
 		if err != nil {
 			return err
 		}
+		email := tok.Email
 		isAdminEmail := s.opts.AdminEmail != "" && strings.EqualFold(email, s.opts.AdminEmail)
 		u, err := q.GetUserByEmail(ctx, email)
 		switch {
@@ -123,7 +120,8 @@ func (s *Service) VerifyLink(ctx context.Context, token string) (sessionToken st
 			if isAdminEmail {
 				role = "admin"
 			}
-			if u, err = q.CreateUser(ctx, db.CreateUserParams{Email: email, Role: role}); err != nil {
+			params := db.CreateUserParams{Email: email, Role: role, Lang: string(parseLang(tok.Lang))}
+			if u, err = q.CreateUser(ctx, params); err != nil {
 				return err
 			}
 			isNew = true
@@ -162,7 +160,7 @@ func (s *Service) SessionUser(ctx context.Context, token string) (user *User, re
 	if err != nil {
 		return nil, false, err
 	}
-	u := &User{ID: row.ID, Email: row.Email, Name: row.Name, IsAdmin: row.Role == "admin", Notify: row.NotifyStatus != 0}
+	u := &User{ID: row.ID, Email: row.Email, Name: row.Name, IsAdmin: row.Role == "admin", Notify: row.NotifyStatus != 0, Lang: row.Lang}
 	if time.Unix(row.SessionExpiresAt, 0).Sub(now) < SessionTTL-sessionRefreshAge {
 		if err := s.store.ExtendSession(ctx, db.ExtendSessionParams{
 			ExpiresAt: now.Add(SessionTTL).Unix(), TokenHash: hash,
@@ -187,6 +185,18 @@ func (s *Service) SetNotify(ctx context.Context, u *User, notify bool) (*User, e
 		on = 1
 	}
 	row, err := s.store.SetUserNotify(ctx, db.SetUserNotifyParams{NotifyStatus: on, ID: u.ID})
+	if err != nil {
+		return nil, err
+	}
+	return toUser(row), nil
+}
+
+// SetLang records the language this account reads the UI and its emails in.
+func (s *Service) SetLang(ctx context.Context, u *User, locale string) (*User, error) {
+	if !validLang(locale) {
+		return nil, invalid("invalid_lang", "Unknown language.")
+	}
+	row, err := s.store.SetUserLang(ctx, db.SetUserLangParams{Lang: locale, ID: u.ID})
 	if err != nil {
 		return nil, err
 	}
@@ -232,5 +242,5 @@ func (s *Service) Cleanup(ctx context.Context) error {
 }
 
 func toUser(u db.User) *User {
-	return &User{ID: u.ID, Email: u.Email, Name: u.Name, IsAdmin: u.Role == "admin", Notify: u.NotifyStatus != 0}
+	return &User{ID: u.ID, Email: u.Email, Name: u.Name, IsAdmin: u.Role == "admin", Notify: u.NotifyStatus != 0, Lang: u.Lang}
 }

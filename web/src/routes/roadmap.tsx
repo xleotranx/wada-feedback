@@ -2,7 +2,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-quer
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { Link } from 'wouter'
 import { meQuery, postQuery, roadmapQuery, useSetStatus } from '../api/queries'
-import { STATUS_LABEL, type Post, type Status } from '../api/types'
+import { type Post, type Status } from '../api/types'
 import { Button, buttonClass } from '../components/Button'
 import { Textarea } from '../components/Field'
 import { CommentIcon } from '../components/Icons'
@@ -10,6 +10,7 @@ import { StatusBadge } from '../components/StatusBadge'
 import { toast } from '../components/Toast'
 import { VoteButton } from '../components/VoteButton'
 import { postParam } from '../components/text'
+import { useT } from '../i18n'
 import { useDocumentTitle } from '../router'
 import s from './roadmap.module.css'
 
@@ -21,10 +22,11 @@ export function moveTargets(status: Status): Status[] {
 }
 
 export function RoadmapPage() {
+  const t = useT()
   const { data } = useSuspenseQuery(roadmapQuery)
   const { data: me } = useQuery(meQuery)
   const canMove = Boolean(me?.user?.isAdmin)
-  useDocumentTitle('Roadmap')
+  useDocumentTitle(t('common.roadmap'))
   const columns: Array<{ status: Status; posts: Post[] }> = [
     { status: 'planned', posts: data.planned },
     { status: 'in_progress', posts: data.inProgress },
@@ -33,25 +35,25 @@ export function RoadmapPage() {
   return (
     <div className="wide">
       <header className="page-head">
-        <h1>Roadmap</h1>
-        <p className="lead">What we&apos;ve planned, what we&apos;re working on, and what recently shipped.</p>
+        <h1>{t('common.roadmap')}</h1>
+        <p className="lead">{t('roadmap.lead')}</p>
       </header>
 
       <div className={s.grid}>
         {columns.map((col) => (
-          <section key={col.status} className={s.col} aria-label={STATUS_LABEL[col.status]}>
+          <section key={col.status} className={s.col} aria-label={t(`status.${col.status}`)}>
             <div className={s.colHead}>
               <StatusBadge status={col.status} />
               <span
                 className={s.count}
-                aria-label={`${col.posts.length} ${col.posts.length === 1 ? 'idea' : 'ideas'}`}
+                aria-label={t(col.posts.length === 1 ? 'ideas.one' : 'ideas.other', { n: col.posts.length })}
               >
                 {col.posts.length}
               </span>
             </div>
             <div className={s.colBody}>
               {col.posts.length === 0 ? (
-                <p className={`${s.empty} small`}>Nothing here right now.</p>
+                <p className={`${s.empty} small`}>{t('roadmap.nothing')}</p>
               ) : (
                 col.posts.map((p) => (
                   <article key={p.id} className={s.card}>
@@ -60,7 +62,7 @@ export function RoadmapPage() {
                         {p.title}
                       </Link>
                       {p.comments > 0 && (
-                        <span className={s.comments} aria-label={p.comments === 1 ? '1 comment' : `${p.comments} comments`}>
+                        <span className={s.comments} aria-label={t(p.comments === 1 ? 'comments.one' : 'comments.other', { n: p.comments })}>
                           <CommentIcon size={12} />
                           <span>{p.comments}</span>
                         </span>
@@ -81,6 +83,7 @@ export function RoadmapPage() {
 
 /** Admins move a card between columns from a popover over the card (the board is public). */
 function MoveControl({ post }: { post: Post }) {
+  const t = useT()
   const qc = useQueryClient()
   const setStatus = useSetStatus(post.id)
   const details = useRef<HTMLDetailsElement>(null)
@@ -133,29 +136,29 @@ function MoveControl({ post }: { post: Post }) {
           onSuccess: () => {
             if (details.current) details.current.open = false
             setDraft(null)
-            toast.info(`Moved to ${STATUS_LABEL[to]}.`)
+            toast.info(t('roadmap.moved', { status: t(`status.${to}`) }))
           },
           onError: (e) => toast.error(e.message),
         },
       )
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not load the idea.')
+      toast.error(e instanceof Error ? e.message : t('roadmap.loadError'))
     }
   }
 
   return (
     <details className={s.move} ref={details} onToggle={onToggle}>
-      <summary className={`${buttonClass('ghost', false, 'sm')} ${s.summary}`}>Move</summary>
+      <summary className={`${buttonClass('ghost', false, 'sm')} ${s.summary}`}>{t('roadmap.move')}</summary>
       <div className={s.panel}>
         <Textarea
-          label="Official response (optional)"
-          placeholder="Add context for the email…"
+          label={t('roadmap.responseLabel')}
+          placeholder={t('roadmap.responsePlaceholder')}
           value={response}
           onChange={(e) => setDraft(e.target.value)}
           maxLength={5000}
           style={{ minHeight: 64 }}
         />
-        <p className={s.moveLabel}>Move to</p>
+        <p className={s.moveLabel}>{t('roadmap.moveTo')}</p>
         <div className={s.moveTargets}>
           {targets.map((st) => (
             <Button
@@ -165,11 +168,11 @@ function MoveControl({ post }: { post: Post }) {
               disabled={setStatus.isPending}
               onClick={() => move(st)}
             >
-              {STATUS_LABEL[st]}
+              {t(`status.${st}`)}
             </Button>
           ))}
         </div>
-        <p className={s.moveNote}>Emails the author and everyone who voted.</p>
+        <p className={s.moveNote}>{t('roadmap.moveNote')}</p>
       </div>
     </details>
   )

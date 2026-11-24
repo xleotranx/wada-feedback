@@ -7,6 +7,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 import { api } from './client'
+import type { Lang } from '../i18n'
 import type { Activity, BoardSearch, Comment, Me, Post, PostPage, Roadmap, Status, VoteResult } from './types'
 
 // ---- queries (shared by route loaders and components) ----
@@ -181,14 +182,15 @@ export function useDeleteComment(postId: number) {
 
 export function useRequestLink() {
   return useMutation({
-    mutationFn: (input: { email: string; redirect?: string }) => api.post<{ ok: boolean }>('/auth/magic-link', input),
+    mutationFn: (input: { email: string; redirect?: string; lang?: Lang }) =>
+      api.post<{ ok: boolean }>('/auth/magic-link', input),
   })
 }
 
 export function useUpdateMe() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { name: string; notify?: boolean }) => api.patch<Me>('/me', input),
+    mutationFn: (input: { name?: string; notify?: boolean; lang?: Lang }) => api.patch<Me>('/me', input),
     onSuccess: (me) => {
       qc.setQueryData(['me'], me)
       qc.invalidateQueries({ queryKey: ['activity'] })

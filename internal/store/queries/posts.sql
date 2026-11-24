@@ -45,7 +45,7 @@ ON CONFLICT DO NOTHING;
 DELETE FROM votes WHERE post_id = ? AND user_id = ?;
 
 -- name: ListSubscribers :many
-SELECT DISTINCT u.id, u.email
+SELECT DISTINCT u.id, u.email, u.lang
 FROM users u
 WHERE u.notify_status = 1
   AND (u.id = (SELECT author_id FROM posts WHERE posts.id = @post_id)

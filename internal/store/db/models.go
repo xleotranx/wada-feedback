@@ -22,6 +22,7 @@ type LoginToken struct {
 	ExpiresAt int64
 	UsedAt    sql.NullInt64
 	CreatedAt int64
+	Lang      string
 }
 
 type Post struct {
@@ -56,6 +57,7 @@ type User struct {
 	Role         string
 	CreatedAt    int64
 	NotifyStatus int64
+	Lang         string
 }
 
 type Vote struct {

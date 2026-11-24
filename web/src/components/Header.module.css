@@ -145,6 +145,9 @@
     gap: var(--sp-1);
     font-size: var(--fs-xs);
     margin-left: auto;
+    /* The language picker adds a third control; let the nav wrap instead of overflowing. */
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 
   .link {

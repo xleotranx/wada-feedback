@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Comment } from '../api/types'
+import { useT } from '../i18n'
 import { Avatar } from './Avatar'
 import { Button } from './Button'
 import { Linkify, timeAgo } from './text'
@@ -15,21 +16,27 @@ export function CommentItem({
   onDelete: () => void
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const t = useT()
   return (
     <div className={s.item}>
       <div className={s.head}>
         <div className={s.authorRow}>
           <Avatar name={comment.author.name} size="md" isAdmin={comment.author.isAdmin} />
           <span className={s.author}>{comment.author.name}</span>
-          {comment.author.isAdmin && <span className={s.team}>Team</span>}
+          {comment.author.isAdmin && <span className={s.team}>{t('settings.admin')}</span>}
           <span className={s.dot} aria-hidden="true">
             ·
           </span>
           <span>{timeAgo(comment.createdAt)}</span>
         </div>
         {canDelete && !confirmDelete && (
-          <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(true)} aria-label="Delete comment">
-            Delete
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setConfirmDelete(true)}
+            aria-label={t('comment.deleteAria')}
+          >
+            {t('comment.delete')}
           </Button>
         )}
       </div>
@@ -37,8 +44,8 @@ export function CommentItem({
         <Linkify text={comment.body} />
       </p>
       {confirmDelete && (
-        <div className={s.confirm} role="group" aria-label="Confirm delete">
-          <span className={s.confirmText}>Delete this comment?</span>
+        <div className={s.confirm} role="group" aria-label={t('comment.confirmGroup')}>
+          <span className={s.confirmText}>{t('comment.confirm')}</span>
           <Button
             variant="danger"
             size="sm"
@@ -47,10 +54,10 @@ export function CommentItem({
               onDelete()
             }}
           >
-            Yes, delete
+            {t('comment.yesDelete')}
           </Button>
           <Button variant="ghost" size="sm" autoFocus onClick={() => setConfirmDelete(false)}>
-            Cancel
+            {t('comment.cancel')}
           </Button>
         </div>
       )}

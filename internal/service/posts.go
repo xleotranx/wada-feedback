@@ -289,19 +289,10 @@ func (s *Service) notifyStatusChange(ctx context.Context, admin *User, id int64,
 		if sub.Email == admin.Email {
 			continue
 		}
-		body := fmt.Sprintf("Good news: there's an update on an idea you care about.\n\n"+
-			"\"%s\" is now: %s\n", title, status.Label())
-		if response != "" {
-			body += fmt.Sprintf("\nThe %s team says:\n\n%s\n", s.opts.SiteName, response)
-		}
-		body += fmt.Sprintf("\nSee the idea: %s\n", link)
-		body += fmt.Sprintf("\nDon't want these emails? Unsubscribe: %s/api/unsubscribe?u=%d&token=%s\n",
+		unsubscribe := fmt.Sprintf("%s/api/unsubscribe?u=%d&token=%s",
 			s.opts.BaseURL, sub.ID, s.UnsubscribeToken(sub.ID))
-		_ = s.mail.Send(ctx, mailer.Message{
-			To:      sub.Email,
-			Subject: fmt.Sprintf("Update: \"%s\" is now %s", title, status.Label()),
-			Body:    body,
-		})
+		subject, body := statusEmail(parseLang(sub.Lang), s.opts.SiteName, title, status, response, link, unsubscribe)
+		_ = s.mail.Send(ctx, mailer.Message{To: sub.Email, Subject: subject, Body: body})
 	}
 }
 

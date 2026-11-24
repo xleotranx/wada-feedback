@@ -101,26 +101,13 @@ func (s Status) Valid() bool {
 // Closed posts lock voting and commenting.
 func (s Status) Closed() bool { return s == StatusDone || s == StatusDeclined }
 
-func (s Status) Label() string {
-	switch s {
-	case StatusPlanned:
-		return "Planned"
-	case StatusInProgress:
-		return "In progress"
-	case StatusDone:
-		return "Done"
-	case StatusDeclined:
-		return "Declined"
-	}
-	return "Open"
-}
-
 type User struct {
 	ID      int64  `json:"id"`
 	Email   string `json:"email"`
 	Name    string `json:"name"`
 	IsAdmin bool   `json:"isAdmin"`
 	Notify  bool   `json:"notify"` // receives status-change email
+	Lang    string `json:"lang"`   // "en" or "vi": UI persistence and email language
 }
 
 func (u *User) Admin() bool { return u != nil && u.IsAdmin }

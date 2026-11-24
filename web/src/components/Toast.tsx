@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useT } from '../i18n'
 import { CheckIcon, XIcon } from './Icons'
 import s from './Toast.module.css'
 
@@ -13,6 +14,7 @@ export const toast = {
 }
 
 export function ToastHost() {
+  const t = useT()
   const [item, setItem] = useState<Item | null>(null)
   useEffect(() => {
     listeners.add(setItem)
@@ -36,7 +38,7 @@ export function ToastHost() {
       {item.kind === 'info' ? <CheckIcon size={14} className={s.icon} /> : <span className={s.dot} aria-hidden="true" />}
       <span>{item.text}</span>
       {item.kind === 'error' && (
-        <button type="button" className={s.close} onClick={() => setItem(null)} aria-label="Dismiss message">
+        <button type="button" className={s.close} onClick={() => setItem(null)} aria-label={t('toast.dismiss')}>
           <XIcon size={12} />
         </button>
       )}

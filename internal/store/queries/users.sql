@@ -2,7 +2,11 @@
 SELECT * FROM users WHERE email = ?;
 
 -- name: CreateUser :one
-INSERT INTO users (email, role) VALUES (?, ?)
+INSERT INTO users (email, role, lang) VALUES (?, ?, ?)
+RETURNING *;
+
+-- name: SetUserLang :one
+UPDATE users SET lang = ? WHERE id = ?
 RETURNING *;
 
 -- name: UpdateUserName :one
@@ -35,7 +39,7 @@ DELETE FROM sessions WHERE token_hash = ?;
 DELETE FROM sessions WHERE expires_at <= ?;
 
 -- name: CreateLoginToken :exec
-INSERT INTO login_tokens (token_hash, email, expires_at) VALUES (?, ?, ?);
+INSERT INTO login_tokens (token_hash, email, expires_at, lang) VALUES (?, ?, ?, ?);
 
 -- name: CountRecentLoginTokens :one
 SELECT COUNT(*) FROM login_tokens WHERE email = @email AND created_at > @since;
@@ -43,7 +47,7 @@ SELECT COUNT(*) FROM login_tokens WHERE email = @email AND created_at > @since;
 -- name: UseLoginToken :one
 UPDATE login_tokens SET used_at = @now
 WHERE token_hash = @token_hash AND used_at IS NULL AND expires_at > @now
-RETURNING email;
+RETURNING email, lang;
 
 -- name: DeleteOldLoginTokens :exec
 DELETE FROM login_tokens WHERE expires_at <= ?;

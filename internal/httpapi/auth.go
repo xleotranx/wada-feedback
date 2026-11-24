@@ -17,6 +17,7 @@ func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name   *string `json:"name"`
 		Notify *bool   `json:"notify"`
+		Lang   *string `json:"lang"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.error(w, r, err)
@@ -33,6 +34,14 @@ func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Notify != nil {
 		nu, err := h.svc.SetNotify(r.Context(), u, *in.Notify)
+		if err != nil {
+			h.error(w, r, err)
+			return
+		}
+		u = nu
+	}
+	if in.Lang != nil {
+		nu, err := h.svc.SetLang(r.Context(), u, *in.Lang)
 		if err != nil {
 			h.error(w, r, err)
 			return
@@ -57,12 +66,13 @@ func (h *Handler) RequestLink(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Email    string `json:"email"`
 		Redirect string `json:"redirect"`
+		Lang     string `json:"lang"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.error(w, r, err)
 		return
 	}
-	if err := h.svc.RequestLink(r.Context(), in.Email, in.Redirect); err != nil {
+	if err := h.svc.RequestLink(r.Context(), in.Email, in.Redirect, in.Lang); err != nil {
 		h.error(w, r, err)
 		return
 	}

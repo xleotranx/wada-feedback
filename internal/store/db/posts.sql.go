@@ -199,7 +199,7 @@ func (q *Queries) InsertVote(ctx context.Context, arg InsertVoteParams) (int64, 
 }
 
 const listSubscribers = `-- name: ListSubscribers :many
-SELECT DISTINCT u.id, u.email
+SELECT DISTINCT u.id, u.email, u.lang
 FROM users u
 WHERE u.notify_status = 1
   AND (u.id = (SELECT author_id FROM posts WHERE posts.id = ?1)
@@ -209,6 +209,7 @@ WHERE u.notify_status = 1
 type ListSubscribersRow struct {
 	ID    int64
 	Email string
+	Lang  string
 }
 
 func (q *Queries) ListSubscribers(ctx context.Context, postID int64) ([]ListSubscribersRow, error) {
@@ -220,7 +221,7 @@ func (q *Queries) ListSubscribers(ctx context.Context, postID int64) ([]ListSubs
 	items := []ListSubscribersRow{}
 	for rows.Next() {
 		var i ListSubscribersRow
-		if err := rows.Scan(&i.ID, &i.Email); err != nil {
+		if err := rows.Scan(&i.ID, &i.Email, &i.Lang); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

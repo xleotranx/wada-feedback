@@ -7,6 +7,7 @@ import { Button, buttonClass } from './components/Button'
 import { EmptyState } from './components/EmptyState'
 import { Header } from './components/Header'
 import { ToastHost } from './components/Toast'
+import { t, useT } from './i18n'
 import { rememberReturnPath, useDocumentTitle } from './router'
 import { Board } from './routes/index'
 import { NewIdea } from './routes/new'
@@ -25,6 +26,7 @@ let lastScroll = 0
 window.addEventListener('scroll', () => (lastScroll = window.scrollY), { passive: true })
 
 export function App() {
+  const t = useT()
   const [location] = useLocation()
   const qc = useQueryClient()
   const mainRef = useRef<HTMLElement>(null)
@@ -50,7 +52,7 @@ export function App() {
   return (
     <>
       <a href="#main" className="skip-link">
-        Skip to content
+        {t('common.skipToContent')}
       </a>
       <Header />
       <main id="main" className="container" ref={mainRef} tabIndex={-1}>
@@ -81,8 +83,9 @@ export function App() {
 }
 
 function PageSkeleton() {
+  const t = useT()
   return (
-    <div className="page-skeleton" aria-busy="true" aria-label="Loading">
+    <div className="page-skeleton" aria-busy="true" aria-label={t('common.loading')}>
       <div className="skel-bar" style={{ width: '42%', height: 28 }} />
       <div className="skel-bar" style={{ width: '64%', height: 18 }} />
       <div className="skel-bar" style={{ width: '100%', height: 76, marginTop: 16 }} />
@@ -93,14 +96,15 @@ function PageSkeleton() {
 }
 
 function NotFound() {
-  useDocumentTitle('Page not found')
+  const t = useT()
+  useDocumentTitle(t('notFound.pageTitle'))
   return (
     <EmptyState
-      title="We couldn't find that page."
-      body="It may have moved or been deleted."
+      title={t('notFound.title')}
+      body={t('notFound.body')}
       action={
         <Link href="/" className={buttonClass('secondary')}>
-          Back to all ideas
+          {t('notFound.back')}
         </Link>
       }
     />
@@ -126,7 +130,10 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
   // The failed route never rendered, so its title was never set; name the failure here.
   componentDidCatch(error: unknown) {
-    document.title = error instanceof ApiError && error.status === 404 ? 'Idea not found' : 'Something went wrong'
+    document.title =
+      error instanceof ApiError && error.status === 404
+        ? t('errorBoundary.pageTitleNotFound')
+        : t('errorBoundary.pageTitleError')
   }
 
   componentDidUpdate(prev: ErrorBoundaryProps) {
@@ -140,15 +147,15 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     if (!error) return this.props.children
 
     const notFound = error instanceof ApiError && error.status === 404
-    const msg = error instanceof Error ? error.message : 'Unexpected error'
+    const msg = error instanceof Error ? error.message : t('error.unknown')
     return (
       <EmptyState
-        title={notFound ? "We couldn't find that idea." : 'Something went wrong.'}
-        body={notFound ? 'It may have moved or been deleted.' : msg}
+        title={notFound ? t('error.post_not_found') : t('errorBoundary.title')}
+        body={notFound ? t('notFound.body') : msg}
         action={
           notFound ? (
             <Link href="/" className={buttonClass('secondary')}>
-              Back to all ideas
+              {t('notFound.back')}
             </Link>
           ) : (
             <Button
@@ -158,7 +165,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
                 this.setState({ error: null })
               }}
             >
-              Try again
+              {t('errorBoundary.retry')}
             </Button>
           )
         }

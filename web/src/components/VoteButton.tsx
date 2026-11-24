@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useLocation, useSearch } from 'wouter'
 import { meQuery, useVote } from '../api/queries'
 import { isClosed, type Post } from '../api/types'
+import { useT } from '../i18n'
 import { buildUrl } from '../router'
 import { TriangleUpIcon } from './Icons'
 import { toast } from './Toast'
@@ -15,6 +16,7 @@ export function VoteButton({
   size?: 'md' | 'sm'
 }) {
   const { data: me } = useQuery(meQuery)
+  const t = useT()
   const vote = useVote()
   const [location, navigate] = useLocation()
   const search = useSearch()
@@ -39,15 +41,21 @@ export function VoteButton({
       aria-pressed={post.voted}
       aria-label={
         closed
-          ? `${post.title}: voting closed, ${post.votes} ${post.votes === 1 ? 'vote' : 'votes'}`
-          : `${post.voted ? 'Remove vote from' : 'Vote for'} ${post.title} (${post.votes})`
+          ? t('vote.labelClosed', { title: post.title, n: post.votes })
+          : t(post.voted ? 'vote.labelRemove' : 'vote.labelAdd', { title: post.title, n: post.votes })
       }
-      title={closed ? 'Voting is closed for this idea' : post.voted ? 'Click to remove your vote' : 'Vote for this idea'}
+      title={
+        closed
+          ? t('vote.titleClosed')
+          : post.voted
+            ? t('vote.titleRemove')
+            : t('vote.titleAdd')
+      }
     >
       <TriangleUpIcon size={size === 'sm' ? 11 : 12} className={s.arrow} />
       <span className={s.count}>{post.votes}</span>
       {size === 'md' && (
-        <span className={s.label}>{closed ? 'Closed' : post.voted ? 'Voted' : 'Vote'}</span>
+        <span className={s.label}>{closed ? t('vote.closed') : post.voted ? t('vote.voted') : t('vote.vote')}</span>
       )}
     </button>
   )

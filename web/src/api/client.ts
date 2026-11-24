@@ -1,4 +1,5 @@
 // Tiny fetch wrapper: JSON in/out, cookies included, errors as ApiError.
+import { errorText, t } from '../i18n'
 
 export class ApiError extends Error {
   status: number
@@ -30,13 +31,15 @@ async function request<T>(method: string, path: string, body?: unknown, params?:
       body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
     })
   } catch {
-    throw new ApiError(0, 'network', "We couldn't reach the server. Check your connection and try again.")
+    throw new ApiError(0, 'network', t('error.network'))
   }
   if (res.status === 204) return undefined as T
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     const e = data?.error
-    throw new ApiError(res.status, e?.code ?? 'unknown', e?.message ?? 'Something went wrong. Please try again.')
+    const code = e?.code ?? 'unknown'
+    // Codes are stable; translate them so errors follow the chosen language.
+    throw new ApiError(res.status, code, errorText(code, e?.message))
   }
   return data as T
 }

@@ -7,10 +7,12 @@ import { Input, Textarea } from '../components/Field'
 import { ArrowLeftIcon, ChevronUpIcon, SparkleIcon } from '../components/Icons'
 import { StatusBadge } from '../components/StatusBadge'
 import { postParam } from '../components/text'
+import { useT } from '../i18n'
 import { buildUrl, useDocumentTitle } from '../router'
 import s from './new.module.css'
 
 export function NewIdea() {
+  const t = useT()
   const { data: me } = useSuspenseQuery(meQuery)
   const [, navigate] = useLocation()
   const create = useCreatePost()
@@ -24,7 +26,7 @@ export function NewIdea() {
   }, [title])
 
   const { data: similar = [] } = useQuery(similarQuery(debounced))
-  useDocumentTitle('Share an idea')
+  useDocumentTitle(t('new.pageTitle'))
 
   if (!me.user) {
     return <Redirect to={buildUrl('/signin', { redirect: '/new', intent: 'idea' })} replace />
@@ -44,19 +46,21 @@ export function NewIdea() {
     <div className={s.wrap}>
       <Link href="/" className="back">
         <ArrowLeftIcon size={15} />
-        <span>All ideas</span>
+        <span>{t('common.allIdeas')}</span>
       </Link>
 
       <header className="page-head">
-        <h1>Share an idea</h1>
-        <p className="lead">Thanks! We read every idea.</p>
+        <h1>{t('new.pageTitle')}</h1>
+        <p className="lead">{t('new.lead')}</p>
       </header>
 
       <form className={`stack ${s.formCard}`} onSubmit={onSubmit}>
         <Input
-          label="Title"
-          placeholder="Short, clear summary"
-          hint={title.trim() && title.trim().length < 5 ? 'At least 5 characters.' : 'e.g. Export reports to Excel'}
+          label={t('new.titleLabel')}
+          placeholder={t('new.titlePlaceholder')}
+          hint={
+            title.trim() && title.trim().length < 5 ? t('new.titleMin') : t('new.titleHint')
+          }
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           minLength={5}
@@ -67,10 +71,10 @@ export function NewIdea() {
         />
 
         {similar.length > 0 && (
-          <aside className={s.similar} aria-label="Similar ideas already posted">
+          <aside className={s.similar} aria-label={t('new.similarAria')}>
             <p className={s.heading}>
               <SparkleIcon size={14} className={s.headingIcon} />
-              <span>Similar ideas already posted — want to vote on one instead?</span>
+              <span>{t('new.similarNote')}</span>
             </p>
             <ul className={s.list}>
               {similar.map((p) => (
@@ -92,8 +96,8 @@ export function NewIdea() {
         )}
 
         <Textarea
-          label="Tell us more (optional)"
-          placeholder="What are you trying to do, and how would this help?"
+          label={t('new.bodyLabel')}
+          placeholder={t('new.bodyPlaceholder')}
           value={body}
           onChange={(e) => setBody(e.target.value)}
           maxLength={5000}
@@ -108,7 +112,7 @@ export function NewIdea() {
 
         <div className={s.actions}>
           <Button type="submit" loading={create.isPending} disabled={title.trim().length < 5}>
-            Post idea
+            {t('new.submit')}
           </Button>
         </div>
       </form>
