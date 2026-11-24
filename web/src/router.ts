@@ -8,6 +8,25 @@ export function useDocumentTitle(title: string) {
   }, [title])
 }
 
+/** Pages a detail view can lead back to, with the label that names them. */
+const BOARD_LINK = { href: '/', label: 'All ideas' }
+const RETURN_LINKS: Record<string, { href: string; label: string }> = {
+  '/': BOARD_LINK,
+  '/roadmap': { href: '/roadmap', label: 'Roadmap' },
+}
+let returnLink: { href: string; label: string } | undefined
+
+/** Remembers the list page in view, so a detail page's back link returns there. */
+export function rememberReturnPath(path: string) {
+  const link = RETURN_LINKS[path]
+  if (link) returnLink = link
+}
+
+/** Back link for a detail page: the last list page visited, else the board. */
+export function getReturnLink(): { href: string; label: string } {
+  return returnLink ?? BOARD_LINK
+}
+
 /** Build a relative URL with optional query parameters (omitting empty/undefined values). */
 export function buildUrl(path: string, search?: Record<string, string | undefined>): string {
   if (!search) return path

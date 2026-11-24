@@ -22,7 +22,7 @@ import { StatusBadge } from '../components/StatusBadge'
 import { toast } from '../components/Toast'
 import { VoteButton } from '../components/VoteButton'
 import { Linkify, postParam, timeAgo } from '../components/text'
-import { buildUrl, useDocumentTitle } from '../router'
+import { buildUrl, getReturnLink, useDocumentTitle } from '../router'
 import s from './p.$postId.module.css'
 
 // The composer accepts ⌘↵ and Ctrl↵; show the key the platform actually has.
@@ -44,6 +44,8 @@ export function PostDetail() {
   const { data: post } = useSuspenseQuery(postQuery(id))
   const { data: comments } = useSuspenseQuery(commentsQuery(id))
   useDocumentTitle(post.title)
+  // Back goes to the list the reader came from (board or roadmap), not always the board.
+  const backLink = getReturnLink()
 
   const user = me.user
   const isAuthor = Boolean(user && user.id === post.author.id)
@@ -74,9 +76,9 @@ export function PostDetail() {
 
   return (
     <div>
-      <Link href="/" className="back">
+      <Link href={backLink.href} className="back">
         <ArrowLeftIcon size={15} />
-        <span>All ideas</span>
+        <span>{backLink.label}</span>
       </Link>
 
       {editing ? (

@@ -7,7 +7,7 @@ import { Button, buttonClass } from './components/Button'
 import { EmptyState } from './components/EmptyState'
 import { Header } from './components/Header'
 import { ToastHost } from './components/Toast'
-import { useDocumentTitle } from './router'
+import { rememberReturnPath, useDocumentTitle } from './router'
 import { Board } from './routes/index'
 import { NewIdea } from './routes/new'
 import { PostDetail } from './routes/p.$postId'
@@ -35,6 +35,7 @@ export function App() {
 
   // A new page: restore its scroll position and hand focus to the content.
   useEffect(() => {
+    rememberReturnPath(location)
     const from = prevLocation.current
     if (from === location) return
     prevLocation.current = location
