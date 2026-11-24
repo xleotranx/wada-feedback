@@ -43,7 +43,8 @@
   /* Text */
   --text: #111315;
   --muted: #5b6270;
-  --subtle: #8b93a1;
+  /* 4.56:1 on --surface-2 — the darkest light surface — so subtle text still clears AA at 12px. */
+  --subtle: #646c7a;
 
   /* Primary Ink CTA */
   --ink: #111315;
@@ -136,7 +137,8 @@
 
   --text: #f0f2f5;
   --muted: #98a1b0;
-  --subtle: #646c7a;
+  /* 5.21:1 on --surface-2, the darkest dark surface. */
+  --subtle: #8b93a1;
 
   --ink: #f4f5f7;
   --ink-hover: #ffffff;
@@ -187,7 +189,7 @@
 
     --text: #f0f2f5;
     --muted: #98a1b0;
-    --subtle: #646c7a;
+    --subtle: #8b93a1;
 
     --ink: #f4f5f7;
     --ink-hover: #ffffff;
