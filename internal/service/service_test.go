@@ -300,3 +300,33 @@ func TestNotifyFlagComesFromSession(t *testing.T) {
 		t.Fatalf("after unsubscribe: %+v err=%v", u, err)
 	}
 }
+
+func TestUserActivity(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	lan := signIn(t, svc, fm, "lan@example.com")
+	minh := signIn(t, svc, fm, "minh@example.com")
+
+	p1, err := svc.CreatePost(ctx, lan, "Keyboard shortcuts on board", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := svc.CreatePost(ctx, minh, "Slack webhook notifications", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ToggleVote(ctx, lan, p2.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	act, err := svc.UserActivity(ctx, lan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(act.Submitted) != 1 || act.Submitted[0].ID != p1.ID {
+		t.Fatalf("submitted: %+v, want [%d]", act.Submitted, p1.ID)
+	}
+	if len(act.Voted) != 2 || act.Voted[0].ID != p2.ID || act.Voted[1].ID != p1.ID {
+		t.Fatalf("voted: %+v, want [%d, %d]", act.Voted, p2.ID, p1.ID)
+	}
+}

@@ -20,7 +20,7 @@ file. No Redis, no queue, no external services.
 - **Close the loop** — admins set status and write an official response inline; the author
   and everyone who voted get an email when the status changes, with a one-click
   unsubscribe link.
-- **Settings** — set your display name and turn status emails on or off (`/settings`).
+- **Settings** — set your display name, theme preference (`System` / `Light` / `Dark`), status emails, and browse ideas you shared or voted on (`/settings`).
 - **Guardrails** — closed ideas stop accepting votes (comments are admin-only), plus rate
   limits, security headers, and a 64 KB request-body cap.
 
@@ -150,6 +150,7 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share o
 | `GET` | `/api/posts/{id}/comments` | public | Comments |
 | `GET` | `/api/roadmap` | public | Ideas grouped by roadmap status |
 | `PATCH` | `/api/me` | member | Set display name and/or email preference (`notify`) |
+| `GET` | `/api/me/activity` | member | Ideas submitted and voted on by the current user |
 | `POST` | `/api/posts` | member | Create an idea |
 | `PATCH` | `/api/posts/{id}` | member | Edit own open idea |
 | `DELETE` | `/api/posts/{id}` | member | Delete own open idea (admins: any) |

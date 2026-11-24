@@ -19,6 +19,7 @@ const (
 	maxBodyLen      = 5000
 	maxPostsPerHour = 10
 	roadmapLimit    = 50
+	activityLimit   = 50
 )
 
 type Post struct {
@@ -323,4 +324,24 @@ func (s *Service) Roadmap(ctx context.Context, viewer *User) (*Roadmap, error) {
 		return nil, err
 	}
 	return &r, nil
+}
+
+type Activity struct {
+	Submitted []Post `json:"submitted"`
+	Voted     []Post `json:"voted"`
+}
+
+func (s *Service) UserActivity(ctx context.Context, u *User) (*Activity, error) {
+	submitted, err := s.store.ListSubmittedPosts(ctx, u.ID, activityLimit)
+	if err != nil {
+		return nil, err
+	}
+	voted, err := s.store.ListVotedPosts(ctx, u.ID, activityLimit)
+	if err != nil {
+		return nil, err
+	}
+	return &Activity{
+		Submitted: fromSummaries(submitted),
+		Voted:     fromSummaries(voted),
+	}, nil
 }

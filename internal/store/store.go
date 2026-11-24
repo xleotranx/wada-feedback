@@ -198,6 +198,31 @@ func (s *Store) SimilarPosts(ctx context.Context, text string, limit int, viewer
 		LIMIT ?`, viewerID, match, limit)
 }
 
+// ListSubmittedPosts returns up to limit posts authored by userID, newest first.
+func (s *Store) ListSubmittedPosts(ctx context.Context, userID int64, limit int) ([]PostSummary, error) {
+	return s.queryPosts(ctx, `SELECT p.id, p.title, p.status, p.vote_count, p.comment_count, p.created_at,
+		COALESCE(a.name, ''),
+		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?)
+		FROM posts p
+		JOIN users a ON a.id = p.author_id
+		WHERE p.author_id = ?
+		ORDER BY p.id DESC
+		LIMIT ?`, userID, userID, limit)
+}
+
+// ListVotedPosts returns up to limit posts voted on by userID, most recently voted first.
+func (s *Store) ListVotedPosts(ctx context.Context, userID int64, limit int) ([]PostSummary, error) {
+	return s.queryPosts(ctx, `SELECT p.id, p.title, p.status, p.vote_count, p.comment_count, p.created_at,
+		COALESCE(a.name, ''),
+		1
+		FROM votes v
+		JOIN posts p ON p.id = v.post_id
+		JOIN users a ON a.id = p.author_id
+		WHERE v.user_id = ?
+		ORDER BY v.created_at DESC, p.id DESC
+		LIMIT ?`, userID, limit)
+}
+
 func (s *Store) queryPosts(ctx context.Context, query string, args ...any) ([]PostSummary, error) {
 	rows, err := s.DB.QueryContext(ctx, query, args...)
 	if err != nil {

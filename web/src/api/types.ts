@@ -65,6 +65,11 @@ export interface Roadmap {
   done: Post[]
 }
 
+export interface Activity {
+  submitted: Post[]
+  voted: Post[]
+}
+
 export interface Me {
   user: User | null
   siteName: string

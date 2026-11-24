@@ -7,7 +7,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 import { api } from './client'
-import type { BoardSearch, Comment, Me, Post, PostPage, Roadmap, Status, VoteResult } from './types'
+import type { Activity, BoardSearch, Comment, Me, Post, PostPage, Roadmap, Status, VoteResult } from './types'
 
 // ---- queries (shared by route loaders and components) ----
 
@@ -50,6 +50,11 @@ export const roadmapQuery = queryOptions({
   queryFn: () => api.get<Roadmap>('/roadmap'),
 })
 
+export const activityQuery = queryOptions({
+  queryKey: ['activity'],
+  queryFn: () => api.get<Activity>('/me/activity'),
+})
+
 // ---- voting (optimistic) ----
 
 /** The optimistic change a vote toggle makes to a post. Pure, so it's unit-tested. */
@@ -59,7 +64,7 @@ export function toggleVoted<P extends Pick<Post, 'voted' | 'votes'>>(p: P): P {
 
 type Snapshot = Array<[readonly unknown[], unknown]>
 
-/** Applies fn to post `id` in every cache that holds it (detail, board pages, roadmap, similar). */
+/** Applies fn to post `id` in every cache that holds it (detail, board pages, roadmap, similar, activity). */
 function patchPost(qc: QueryClient, id: number, fn: (p: Post) => Post) {
   const map = (p: Post) => (p.id === id ? fn(p) : p)
   qc.setQueryData<Post>(['post', id], (p) => (p ? fn(p) : p))
@@ -69,6 +74,9 @@ function patchPost(qc: QueryClient, id: number, fn: (p: Post) => Post) {
   qc.setQueryData<Roadmap>(['roadmap'], (r) =>
     r ? { planned: r.planned.map(map), inProgress: r.inProgress.map(map), done: r.done.map(map) } : r,
   )
+  qc.setQueryData<Activity>(['activity'], (a) =>
+    a ? { submitted: a.submitted.map(map), voted: a.voted.map(map) } : a,
+  )
   qc.setQueriesData<Post[]>({ queryKey: ['similar'] }, (ps) => ps?.map(map))
 }
 
@@ -77,7 +85,7 @@ export function useVote() {
   return useMutation({
     mutationFn: (id: number) => api.post<VoteResult>(`/posts/${id}/vote`),
     onMutate: async (id) => {
-      const keys = [['post', id], ['posts'], ['roadmap'], ['similar']]
+      const keys = [['post', id], ['posts'], ['roadmap'], ['similar'], ['activity']]
       await Promise.all(keys.map((queryKey) => qc.cancelQueries({ queryKey })))
       const snapshot: Snapshot = keys.flatMap((queryKey) => qc.getQueriesData({ queryKey }))
       patchPost(qc, id, toggleVoted)
@@ -88,6 +96,7 @@ export function useVote() {
     onSettled: (_res, _err, id) => {
       qc.invalidateQueries({ queryKey: ['post', id] })
       qc.invalidateQueries({ queryKey: ['posts'] })
+      qc.invalidateQueries({ queryKey: ['activity'] })
     },
   })
 }
@@ -101,6 +110,7 @@ export function useCreatePost() {
     onSuccess: (p) => {
       qc.setQueryData(['post', p.id], p)
       qc.invalidateQueries({ queryKey: ['posts'] })
+      qc.invalidateQueries({ queryKey: ['activity'] })
     },
   })
 }
@@ -112,6 +122,7 @@ export function useUpdatePost(id: number) {
     onSuccess: (p) => {
       qc.setQueryData(['post', id], p)
       qc.invalidateQueries({ queryKey: ['posts'] })
+      qc.invalidateQueries({ queryKey: ['activity'] })
     },
   })
 }
@@ -124,6 +135,7 @@ export function useDeletePost() {
       qc.removeQueries({ queryKey: ['post', id] })
       qc.invalidateQueries({ queryKey: ['posts'] })
       qc.invalidateQueries({ queryKey: ['roadmap'] })
+      qc.invalidateQueries({ queryKey: ['activity'] })
     },
   })
 }
@@ -136,6 +148,7 @@ export function useSetStatus(id: number) {
       qc.setQueryData(['post', id], p)
       qc.invalidateQueries({ queryKey: ['posts'] })
       qc.invalidateQueries({ queryKey: ['roadmap'] })
+      qc.invalidateQueries({ queryKey: ['activity'] })
     },
   })
 }
@@ -176,7 +189,11 @@ export function useUpdateMe() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (input: { name: string; notify?: boolean }) => api.patch<Me>('/me', input),
-    onSuccess: (me) => qc.setQueryData(['me'], me),
+    onSuccess: (me) => {
+      qc.setQueryData(['me'], me)
+      qc.invalidateQueries({ queryKey: ['activity'] })
+      qc.invalidateQueries({ queryKey: ['posts'] })
+    },
   })
 }
 

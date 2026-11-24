@@ -1,55 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'wouter'
 import { meQuery, useLogout } from '../api/queries'
+import { useTheme } from '../theme'
 import { Avatar } from './Avatar'
 import { Button } from './Button'
 import { BrandMark, MoonIcon, SunIcon } from './Icons'
 import { toast } from './Toast'
 import s from './Header.module.css'
 
-type Theme = 'light' | 'dark'
-
-function getInitialTheme(): Theme {
-  if (typeof document !== 'undefined') {
-    const attr = document.documentElement.dataset.theme
-    if (attr === 'dark' || attr === 'light') return attr
-  }
-  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
-    return 'dark'
-  }
-  return 'light'
-}
-
 export function Header() {
   const { data: me } = useQuery(meQuery)
   const logout = useLogout()
   const [location] = useLocation()
-  const [theme, setTheme] = useState<Theme>(getInitialTheme)
+  const { resolved: theme, toggle: toggleTheme } = useTheme()
   const user = me?.user
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = () => {
-      if (!document.documentElement.dataset.theme) {
-        setTheme(mq.matches ? 'dark' : 'light')
-      }
-    }
-    mq.addEventListener?.('change', onChange)
-    return () => mq.removeEventListener?.('change', onChange)
-  }, [])
-
-  function toggleTheme() {
-    const next: Theme = theme === 'dark' ? 'light' : 'dark'
-    setTheme(next)
-    document.documentElement.dataset.theme = next
-    try {
-      localStorage.setItem('theme', next)
-    } catch {
-      // ignore storage errors in restricted browsing modes
-    }
-  }
 
   const active = (path: string) => (location === path ? 'active' : undefined)
 

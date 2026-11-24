@@ -78,7 +78,8 @@ func NewRouter(o Options) http.Handler {
 
 		r.Group(func(r chi.Router) {
 			r.Use(h.RequireMember)
-			r.Patch("/me", h.UpdateMe) // display name
+			r.Patch("/me", h.UpdateMe) // display name & email preference
+			r.Get("/me/activity", h.UserActivity)
 			r.Post("/posts", h.CreatePost)
 			r.Patch("/posts/{id}", h.UpdatePost) // own + open only
 			r.Delete("/posts/{id}", h.DeletePost)

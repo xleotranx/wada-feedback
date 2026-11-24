@@ -8,7 +8,9 @@ import { getReturnLink, rememberReturnPath, safeRedirect } from './router'
 import { validateBoardSearch } from './routes/index'
 import { parsePostId } from './routes/p.$postId'
 import { RoadmapPage, moveTargets } from './routes/roadmap'
+import { Settings } from './routes/settings'
 import { signInTitle } from './routes/signin'
+import { getThemePreference, setThemePreference } from './theme'
 
 describe('toggleVoted (optimistic vote math)', () => {
   it('increments when adding a vote and decrements when removing it', () => {
@@ -138,5 +140,79 @@ describe('roadmap move (admin)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(putBody).toEqual({ status: 'done', response: 'On the Q1 list.' }))
+  })
+})
+
+describe('Settings page', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    setThemePreference('system')
+  })
+
+  it('switches appearance between System, Light, and Dark and shows user activity tabs', async () => {
+    const submittedPost = {
+      id: 1,
+      slug: 'keyboard-shortcuts',
+      title: 'Keyboard shortcuts',
+      status: 'open',
+      votes: 2,
+      comments: 0,
+      voted: true,
+      author: { id: 9, name: 'Lan' },
+      createdAt: '2026-01-01T00:00:00Z',
+    }
+    const votedPost = {
+      id: 2,
+      slug: 'slack-webhooks',
+      title: 'Slack webhooks',
+      status: 'planned',
+      votes: 5,
+      comments: 1,
+      voted: true,
+      author: { id: 3, name: 'Minh' },
+      createdAt: '2026-01-02T00:00:00Z',
+    }
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') {
+          return json({
+            user: { id: 9, email: 'lan@example.com', name: 'Lan', isAdmin: true, notify: true },
+            siteName: 'Acme',
+          })
+        }
+        if (url === '/api/me/activity') {
+          return json({ submitted: [submittedPost], voted: [votedPost, submittedPost] })
+        }
+        throw new Error(`unexpected GET ${url}`)
+      }),
+    )
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <Settings />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    // Profile + Admin badge + Submitted idea render.
+    expect(await screen.findByText('Admin')).toBeTruthy()
+    expect(await screen.findByText('Keyboard shortcuts')).toBeTruthy()
+
+    // Switch to Voted tab.
+    fireEvent.click(screen.getByRole('tab', { name: /Voted/ }))
+    expect(await screen.findByText('Slack webhooks')).toBeTruthy()
+
+    // Appearance selector updates dataset.theme and resets to system.
+    fireEvent.click(screen.getByRole('radio', { name: 'Dark' }))
+    expect(getThemePreference()).toBe('dark')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+
+    fireEvent.click(screen.getByRole('radio', { name: 'System' }))
+    expect(getThemePreference()).toBe('system')
+    expect(document.documentElement.dataset.theme).toBeUndefined()
   })
 })

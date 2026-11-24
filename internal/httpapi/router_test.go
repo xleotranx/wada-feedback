@@ -94,9 +94,12 @@ func TestHTTPFlow(t *testing.T) {
 		t.Fatalf("csrf guard: %v %+v", err, res)
 	}
 
-	// Visitor cannot create a post (401).
+	// Visitor cannot create a post or read member activity (401).
 	if res, _ := do("POST", "/api/posts", map[string]string{"title": "Export to CSV"}); res.StatusCode != 401 {
 		t.Fatalf("unauth create: %d", res.StatusCode)
+	}
+	if res, _ := do("GET", "/api/me/activity", nil); res.StatusCode != 401 {
+		t.Fatalf("unauth activity: %d", res.StatusCode)
 	}
 
 	// Sign in via magic link.
@@ -136,6 +139,17 @@ func TestHTTPFlow(t *testing.T) {
 	}
 	if res, _ := do("POST", "/api/posts/1/comments", map[string]string{"body": "Plus one!"}); res.StatusCode != http.StatusCreated {
 		t.Fatalf("create comment: %d", res.StatusCode)
+	}
+
+	// Member activity returns submitted and voted posts.
+	if res, act := do("GET", "/api/me/activity", nil); res.StatusCode != 200 {
+		t.Fatalf("activity: %d", res.StatusCode)
+	} else {
+		submitted := act["submitted"].([]any)
+		voted := act["voted"].([]any)
+		if len(submitted) != 1 || len(voted) != 1 {
+			t.Fatalf("activity counts: submitted=%d voted=%d", len(submitted), len(voted))
+		}
 	}
 
 	// Member cannot access admin endpoint (403).

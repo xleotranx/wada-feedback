@@ -119,6 +119,15 @@ export function MoonIcon(props: IconProps) {
   )
 }
 
+export function MonitorIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="2.25" y="2.75" width="11.5" height="8" rx="1.5" />
+      <path d="M5.5 13.25h5M8 10.75v2.5" />
+    </Icon>
+  )
+}
+
 export function MailIcon(props: IconProps) {
   return (
     <Icon {...props}>

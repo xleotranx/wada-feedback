@@ -101,6 +101,15 @@ func (h *Handler) Roadmap(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rm)
 }
 
+func (h *Handler) UserActivity(w http.ResponseWriter, r *http.Request) {
+	act, err := h.svc.UserActivity(r.Context(), currentUser(r))
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, act)
+}
+
 func (h *Handler) ToggleVote(w http.ResponseWriter, r *http.Request) {
 	id, err := idParam(r)
 	if err != nil {
