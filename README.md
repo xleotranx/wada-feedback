@@ -116,9 +116,12 @@ internal/
   store/               SQLite setup, migrations, sqlc queries, generated code
   mail/                Mailer interface: SMTP / console, async delivery
 web/
-  src/routes/          file-based routes (board, idea, roadmap, sign-in…)
+  src/App.tsx          route table (wouter)
+  src/router.ts        URL building, query-string helpers, safeRedirect
+  src/routes/          one file per page (board, idea, roadmap, sign-in…)
   src/components/      UI primitives (Button, VoteButton, StatusBadge…)
   src/api/             fetch client, types, TanStack Query options
+  src/styles/          global.css with the design tokens
   embed.go             //go:embed dist
 feedback_portal_plan.md  product, design, and architecture plan
 ```
@@ -153,7 +156,7 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share o
 
 `GET /healthz` is outside `/api` and reports database health.
 
-Frontend routes: `/` (board), `/new`, `/p/$postId`, `/roadmap`, `/signin`,
+Frontend routes: `/` (board), `/new`, `/p/:postId`, `/roadmap`, `/signin`,
 `/signin/check`, `/welcome` (set display name).
 
 ## Testing
