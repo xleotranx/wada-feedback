@@ -1,10 +1,13 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Suspense } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { toggleVoted } from './api/queries'
 import { Linkify } from './components/text'
-import { safeRedirect } from './router'
+import { getReturnLink, rememberReturnPath, safeRedirect } from './router'
 import { validateBoardSearch } from './routes/index'
 import { parsePostId } from './routes/p.$postId'
+import { RoadmapPage, moveTargets } from './routes/roadmap'
 import { signInTitle } from './routes/signin'
 
 describe('toggleVoted (optimistic vote math)', () => {
@@ -47,6 +50,15 @@ describe('Linkify', () => {
   })
 })
 
+describe('moveTargets', () => {
+  it('offers every roadmap column except the one the card sits in', () => {
+    expect(moveTargets('planned')).toEqual(['in_progress', 'done'])
+    expect(moveTargets('in_progress')).toEqual(['planned', 'done'])
+    expect(moveTargets('done')).toEqual(['planned', 'in_progress'])
+    expect(moveTargets('open')).toEqual(['planned', 'in_progress', 'done'])
+  })
+})
+
 describe('signInTitle', () => {
   it('names the action the visitor was blocked on, and stays generic otherwise', () => {
     expect(signInTitle('idea')).toBe('Sign in to share your idea')
@@ -54,6 +66,18 @@ describe('signInTitle', () => {
     expect(signInTitle('comment')).toBe('Sign in to leave a comment')
     expect(signInTitle(undefined)).toBe('Sign in')
     expect(signInTitle('bogus')).toBe('Sign in')
+  })
+})
+
+describe('getReturnLink', () => {
+  it('defaults to the board, then follows the last list page visited', () => {
+    expect(getReturnLink()).toEqual({ href: '/', label: 'All ideas' })
+    rememberReturnPath('/roadmap')
+    expect(getReturnLink()).toEqual({ href: '/roadmap', label: 'Roadmap' })
+    rememberReturnPath('/p/42-dark-mode') // a detail page keeps the previous target
+    expect(getReturnLink()).toEqual({ href: '/roadmap', label: 'Roadmap' })
+    rememberReturnPath('/')
+    expect(getReturnLink()).toEqual({ href: '/', label: 'All ideas' })
   })
 })
 
@@ -65,5 +89,54 @@ describe('safeRedirect', () => {
     expect(safeRedirect('/\\evil.com')).toBeUndefined()
     expect(safeRedirect('/api/auth/logout')).toBeUndefined()
     expect(safeRedirect('https://evil.com')).toBeUndefined()
+  })
+})
+
+describe('roadmap move (admin)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('moves a card to another column and keeps the stored official response', async () => {
+    const post = {
+      id: 1,
+      slug: 'csv-export',
+      title: 'CSV export',
+      status: 'planned',
+      response: 'On the Q1 list.',
+      votes: 3,
+      comments: 0,
+      voted: false,
+      author: { id: 2, name: 'Lan' },
+      createdAt: '2026-01-01T00:00:00Z',
+    }
+    let putBody: unknown
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') return json({ user: { id: 9, email: 'a@b.co', name: 'Admin', isAdmin: true }, siteName: 'Acme' })
+        if (url === '/api/roadmap') return json({ planned: [post], inProgress: [], done: [] })
+        if (url === '/api/posts/1/status' && init?.method === 'PUT') {
+          putBody = JSON.parse(String(init.body))
+          return json({ ...post, status: 'done' })
+        }
+        if (url === '/api/posts/1') return json(post)
+        throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
+      }),
+    )
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <RoadmapPage />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(await screen.findByText('Move'))
+    const response = (await screen.findByLabelText('Official response (optional)')) as HTMLTextAreaElement
+    await waitFor(() => expect(response.value).toBe('On the Q1 list.'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(putBody).toEqual({ status: 'done', response: 'On the Q1 list.' }))
   })
 })

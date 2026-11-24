@@ -45,6 +45,7 @@
 }
 
 .card {
+  position: relative;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -57,6 +58,11 @@
   transition:
     border-color var(--dur-fast) var(--ease),
     box-shadow var(--dur-fast) var(--ease);
+}
+
+/* The open move popover must paint over the cards below it. */
+.card:has(details[open]) {
+  z-index: 2;
 }
 
 .card:hover {
@@ -101,6 +107,61 @@
   border-radius: var(--radius);
   color: var(--muted);
   text-align: center;
+}
+
+/* Admin-only move control, a popover hanging off the card. */
+.move {
+  display: block;
+}
+
+/* Author display beats the UA rule in older engines; keep the panel hidden while closed. */
+.move:not([open]) .panel {
+  display: none;
+}
+
+.summary {
+  list-style: none;
+  width: fit-content;
+  /* Pull the ghost button's padding back to the card's text edge. */
+  margin-left: calc(-1 * var(--sp-2));
+}
+
+.summary::-webkit-details-marker {
+  display: none;
+}
+
+.panel {
+  position: absolute;
+  top: calc(100% + var(--sp-2));
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+}
+
+.moveLabel {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+.moveTargets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.moveNote {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: var(--lh-body);
+  color: var(--subtle);
 }
 
 @media (max-width: 800px) {

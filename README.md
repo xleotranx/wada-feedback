@@ -13,7 +13,8 @@ file. No Redis, no queue, no external services.
 - **Share an idea** — title + plain-text description, with similar ideas suggested while typing.
 - **Vote** — one toggle per member per idea, with optimistic UI updates.
 - **Discuss** — flat comments on every idea.
-- **Roadmap** — ideas grouped into Planned / In progress / Done.
+- **Roadmap** — ideas grouped into Planned / In progress / Done; admins move a card
+  between columns in place, with the same status email.
 - **Passwordless sign-in** — email a one-time magic link; no passwords, no OAuth setup.
 - **Close the loop** — admins set status and write an official response inline; the author
   and everyone who voted get an email when the status changes.
