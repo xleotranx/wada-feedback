@@ -16,6 +16,7 @@ file. No Redis, no queue, no external services.
 - **Roadmap** — ideas grouped into Planned / In progress / Done; admins move a card
   between columns in place, with the same status email.
 - **Passwordless sign-in** — email a one-time magic link; no passwords, no OAuth setup.
+- **Light and dark** — follows your system theme; the header toggle overrides it and is remembered.
 - **Close the loop** — admins set status and write an official response inline; the author
   and everyone who voted get an email when the status changes.
 - **Guardrails** — closed ideas stop accepting votes (comments are admin-only), plus rate
@@ -124,7 +125,6 @@ web/
   src/api/             fetch client, types, TanStack Query options
   src/styles/          global.css with the design tokens
   embed.go             //go:embed dist
-feedback_portal_plan.md  product, design, and architecture plan
 ```
 
 ## API overview
@@ -201,8 +201,3 @@ docker run --rm -p 8080:8080 -v wada-feedback-data:/data \
 The image is multi-stage (`node:26-alpine` → `golang:1.27-alpine` →
 `distroless/static`). It defaults to `DATABASE_PATH=/data/feedback.db`; mount a volume at
 `/data` to persist data. Back up the SQLite file with `sqlite3 feedback.db .backup …`.
-
-## Documentation
-
-See [feedback_portal_plan.md](feedback_portal_plan.md) for the product rationale, scope,
-data model, API sketch, design tokens, dependency budget, and milestones.
