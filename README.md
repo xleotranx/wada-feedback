@@ -1,0 +1,203 @@
+# wada-feedback
+
+A small, self-hosted feedback board. People share an idea, vote on it, discuss it,
+and follow it from **open** to **shipped** — without creating an account or remembering
+a password.
+
+The whole app is one Go binary with the React SPA embedded, backed by a single SQLite
+file. No Redis, no queue, no external services.
+
+## Features
+
+- **Board** — list of ideas with `Top` / `New` sorting, status filter, and full-text search.
+- **Share an idea** — title + plain-text description, with similar ideas suggested while typing.
+- **Vote** — one toggle per member per idea, with optimistic UI updates.
+- **Discuss** — flat comments on every idea.
+- **Roadmap** — ideas grouped into Planned / In progress / Done.
+- **Passwordless sign-in** — email a one-time magic link; no passwords, no OAuth setup.
+- **Close the loop** — admins set status and write an official response inline; the author
+  and everyone who voted get an email when the status changes.
+- **Guardrails** — closed ideas stop accepting votes (comments are admin-only), plus rate
+  limits, security headers, and a 64 KB request-body cap.
+
+Statuses: `open` → `planned` → `in_progress` → `done`, or `declined`. `done` and `declined`
+are closed; admins can reopen and move freely between statuses.
+
+## Stack
+
+| Layer | Choices |
+|---|---|
+| API | Go 1.27, chi v5, `net/http`, `log/slog` |
+| Data | SQLite via `modernc.org/sqlite` (pure Go, no CGO), FTS5, embedded migrations, sqlc |
+| Web | React 19, TanStack Router + Query, TypeScript, plain CSS + CSS Modules, Vite |
+| Mail | `net/smtp` in production, console mailer in development |
+| Ship | SPA embedded with `go:embed`, distroless Docker image, one volume |
+
+## Getting started
+
+**Prerequisites:** Go 1.27.4+ and Node.js 26+ (npm).
+
+```bash
+git clone git@github.com:xleotranx/wada-feedback.git
+cd wada-feedback
+(cd web && npm ci)
+
+make seed   # optional: demo users/posts; skips if the database already has posts
+make dev
+```
+
+Then open **http://localhost:5173**. The API listens on **:8080**, and Vite proxies
+`/api` to it. Health check: `http://localhost:8080/healthz`.
+
+`make dev` runs both processes; press `Ctrl-C` once to stop both.
+
+### Signing in (development)
+
+1. Open `/signin` and submit any email address.
+2. With no `SMTP_URL` configured, the sign-in email is printed in the terminal running
+   `make dev`.
+3. Open the printed link — you are signed in.
+
+The demo seed creates `demo1@example.com` … `demo6@example.com`, so you can sign in as one
+of them to see existing posts and votes. New accounts (and accounts without a display
+name) are asked once for an optional display name.
+
+To sign in as an admin, start the server with `ADMIN_EMAIL` set to your address; any
+sign-in with that email gets the admin role.
+
+```bash
+ADMIN_EMAIL=you@example.com make dev
+```
+
+### Reset local data
+
+`feedback.db` is gitignored. To start from scratch:
+
+```bash
+rm feedback.db
+make seed
+```
+
+## Configuration
+
+Everything is configured through environment variables; there is no config file.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `ADDR` | `:8080` | HTTP listen address |
+| `DATABASE_PATH` | `feedback.db` | SQLite file; created and migrated automatically |
+| `BASE_URL` | `http://localhost:5173` | Public origin. Used in magic links and notification links — set it to your HTTPS origin in production |
+| `SESSION_SECRET` | _(empty)_ | HMAC key for token hashes. **Required** (≥ 32 chars) when `ENV=prod` |
+| `ADMIN_EMAIL` | _(empty)_ | Signing in with this address grants the admin role |
+| `SMTP_URL` | _(empty)_ | `smtp://user:pass@host:587?from=Feedback%20<hello@example.com>`; empty = console mailer. **Required** when `ENV=prod` |
+| `SITE_NAME` | `Feedback` | Product name shown in the UI and emails |
+| `ENV` | `dev` | `dev` or `prod`; production enables JSON logs and stricter config checks |
+
+## Make targets
+
+| Command | What it does |
+|---|---|
+| `make dev` | Run the Go API on `:8080` and Vite on `:5173` (with `/api` proxy) |
+| `make seed` | Insert demo users and posts if the database has no posts |
+| `make gen` | Regenerate sqlc queries and the TanStack Router route tree |
+| `make test` | Go tests (`-race`), TypeScript typecheck, and Vitest |
+| `make build` | Build the SPA, embed it, and produce `bin/feedback` |
+| `make clean` | Remove `bin/` and `web/dist` |
+
+## Project layout
+
+```
+cmd/server/            main + demo seeder
+internal/
+  config/              env → struct, validation
+  httpapi/             chi router, middleware, handlers
+  service/             business rules (auth, posts, votes, comments)
+  store/               SQLite setup, migrations, sqlc queries, generated code
+  mail/                Mailer interface: SMTP / console, async delivery
+web/
+  src/routes/          file-based routes (board, idea, roadmap, sign-in…)
+  src/components/      UI primitives (Button, VoteButton, StatusBadge…)
+  src/api/             fetch client, types, TanStack Query options
+  embed.go             //go:embed dist
+feedback_portal_plan.md  product, design, and architecture plan
+```
+
+## API overview
+
+JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share one shape:
+
+```json
+{ "error": { "code": "post_closed", "message": "Voting is closed for this idea." } }
+```
+
+| Method | Path | Access | Purpose |
+|---|---|---|---|
+| `GET` | `/api/me` | public | Current user (or `null`) |
+| `POST` | `/api/auth/magic-link` | public | Send a sign-in link |
+| `GET` | `/api/auth/verify?token=…` | public | Consume link, set session, redirect |
+| `POST` | `/api/auth/logout` | public | Clear session |
+| `GET` | `/api/posts` | public | List ideas (`sort=top\|new`, `status`, `q`, `cursor`) |
+| `GET` | `/api/posts/similar` | public | Similar ideas by title (`q`) |
+| `GET` | `/api/posts/{id}` | public | Idea detail |
+| `GET` | `/api/posts/{id}/comments` | public | Comments |
+| `GET` | `/api/roadmap` | public | Ideas grouped by roadmap status |
+| `PATCH` | `/api/me` | member | Set display name |
+| `POST` | `/api/posts` | member | Create an idea |
+| `PATCH` | `/api/posts/{id}` | member | Edit own open idea |
+| `DELETE` | `/api/posts/{id}` | member | Delete own open idea (admins: any) |
+| `POST` | `/api/posts/{id}/vote` | member | Toggle vote |
+| `POST` | `/api/posts/{id}/comments` | member | Add a comment |
+| `DELETE` | `/api/comments/{id}` | member | Delete own comment (admins: any) |
+| `PUT` | `/api/posts/{id}/status` | admin | Set status and official response |
+
+`GET /healthz` is outside `/api` and reports database health.
+
+Frontend routes: `/` (board), `/new`, `/p/$postId`, `/roadmap`, `/signin`,
+`/signin/check`, `/welcome` (set display name).
+
+## Testing
+
+```bash
+make test
+```
+
+Backend tests use real in-memory SQLite instead of mocks. The frontend runs
+`tsc --noEmit` plus Vitest and Testing Library.
+
+## Production
+
+```bash
+make build
+
+BASE_URL=https://feedback.example.com \
+SESSION_SECRET="$(openssl rand -hex 32)" \
+SMTP_URL='smtp://user:pass@smtp.example.com:587?from=Feedback%20<hello@example.com>' \
+ADMIN_EMAIL=you@example.com \
+ENV=prod \
+./bin/feedback
+```
+
+The binary serves both the API and the embedded SPA on one port. Point your reverse proxy
+at it and use `GET /healthz` for health checks. `ENV=prod` also requires
+`SESSION_SECRET` and `SMTP_URL`, and switches logs to JSON.
+
+### Docker
+
+```bash
+docker build -t wada-feedback .
+docker run --rm -p 8080:8080 -v wada-feedback-data:/data \
+  -e BASE_URL=https://feedback.example.com \
+  -e SESSION_SECRET="$(openssl rand -hex 32)" \
+  -e SMTP_URL='smtp://user:pass@smtp.example.com:587?from=Feedback%20<hello@example.com>' \
+  -e ADMIN_EMAIL=you@example.com \
+  wada-feedback
+```
+
+The image is multi-stage (`node:26-alpine` → `golang:1.27-alpine` →
+`distroless/static`). It defaults to `DATABASE_PATH=/data/feedback.db`; mount a volume at
+`/data` to persist data. Back up the SQLite file with `sqlite3 feedback.db .backup …`.
+
+## Documentation
+
+See [feedback_portal_plan.md](feedback_portal_plan.md) for the product rationale, scope,
+data model, API sketch, design tokens, dependency budget, and milestones.
