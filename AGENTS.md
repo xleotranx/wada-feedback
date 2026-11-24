@@ -19,7 +19,11 @@ Business rules live in `internal/service/`, never in handlers or React.
 `web/src/App.tsx` is the wouter route table; there is no file-based routing, so a new page
 needs both a file in `web/src/routes/` and a `<Route>` in that `<Switch>`.
 `web/src/api/queries.ts` holds every react-query option; components consume it, they don't
-define their own fetches.
+define their own fetches. `web/src/router.ts` already has URL, return-path and redirect
+helpers — reuse them instead of hand-building query strings.
+
+Tests sit next to the package they cover (`internal/service/service_test.go`,
+`web/src/app.test.tsx`); there is no separate test tree.
 
 ## Conventions
 
