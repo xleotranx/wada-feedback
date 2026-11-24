@@ -27,7 +27,12 @@ export function RoadmapPage() {
           <section key={col.status} className={s.col} aria-label={STATUS_LABEL[col.status]}>
             <div className={s.colHead}>
               <StatusBadge status={col.status} />
-              <span className={s.count}>{col.posts.length}</span>
+              <span
+                className={s.count}
+                aria-label={`${col.posts.length} ${col.posts.length === 1 ? 'idea' : 'ideas'}`}
+              >
+                {col.posts.length}
+              </span>
             </div>
             <div className={s.colBody}>
               {col.posts.length === 0 ? (

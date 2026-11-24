@@ -44,6 +44,15 @@ export function ChevronUpIcon(props: IconProps) {
   )
 }
 
+/** Solid arrow for the vote control: a stroke chevron reads as "expand". */
+export function TriangleUpIcon({ size = 12, ...rest }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" {...rest}>
+      <path d="M8 4l4.5 6.5h-9z" fill="currentColor" />
+    </svg>
+  )
+}
+
 export function ChevronDownIcon(props: IconProps) {
   return (
     <Icon {...props}>

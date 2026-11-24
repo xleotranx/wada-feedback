@@ -1,6 +1,6 @@
 import { Link } from 'wouter'
 import { buttonClass } from '../components/Button'
-import { MailIcon } from '../components/Icons'
+import { ArrowLeftIcon, MailIcon } from '../components/Icons'
 import { useSearchParams } from '../router'
 import s from './auth.module.css'
 
@@ -8,6 +8,11 @@ export function CheckInbox() {
   const { email } = useSearchParams()
   return (
     <div className={s.shell}>
+      <Link href="/" className="back">
+        <ArrowLeftIcon size={15} />
+        <span>All ideas</span>
+      </Link>
+
       <div className={s.card}>
         <div className={s.emblem} aria-hidden="true">
           <MailIcon size={19} />

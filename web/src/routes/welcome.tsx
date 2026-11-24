@@ -1,10 +1,10 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { Redirect, useLocation } from 'wouter'
+import { Link, Redirect, useLocation } from 'wouter'
 import { meQuery, useUpdateMe } from '../api/queries'
 import { Button } from '../components/Button'
 import { Input } from '../components/Field'
-import { BrandMark } from '../components/Icons'
+import { ArrowLeftIcon, BrandMark } from '../components/Icons'
 import { safeRedirect, useSearchParams } from '../router'
 import s from './auth.module.css'
 
@@ -29,6 +29,11 @@ export function Welcome() {
 
   return (
     <div className={s.shell}>
+      <Link href="/" className="back">
+        <ArrowLeftIcon size={15} />
+        <span>All ideas</span>
+      </Link>
+
       <div className={s.card}>
         <div className={s.emblem} aria-hidden="true">
           <BrandMark size={20} />

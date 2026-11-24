@@ -3,7 +3,7 @@ import { useLocation, useSearch } from 'wouter'
 import { meQuery, useVote } from '../api/queries'
 import { isClosed, type Post } from '../api/types'
 import { buildUrl } from '../router'
-import { ChevronUpIcon } from './Icons'
+import { TriangleUpIcon } from './Icons'
 import { toast } from './Toast'
 import s from './VoteButton.module.css'
 
@@ -37,11 +37,18 @@ export function VoteButton({
       onClick={onClick}
       disabled={closed}
       aria-pressed={post.voted}
-      aria-label={`${post.voted ? 'Remove vote from' : 'Vote for'} ${post.title} (${post.votes})`}
+      aria-label={
+        closed
+          ? `${post.title}: ${post.votes} ${post.votes === 1 ? 'vote' : 'votes'}`
+          : `${post.voted ? 'Remove vote from' : 'Vote for'} ${post.title} (${post.votes})`
+      }
       title={closed ? 'Voting is closed for this idea' : post.voted ? 'Click to remove your vote' : 'Vote for this idea'}
     >
-      <ChevronUpIcon size={size === 'sm' ? 13 : 15} className={s.arrow} />
+      <TriangleUpIcon size={size === 'sm' ? 11 : 12} className={s.arrow} />
       <span className={s.count}>{post.votes}</span>
+      {size === 'md' && (
+        <span className={s.label}>{closed ? 'Votes' : post.voted ? 'Voted' : 'Vote'}</span>
+      )}
     </button>
   )
 }

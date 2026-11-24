@@ -69,16 +69,6 @@ export function Header() {
             </Link>
           </div>
           <span className={s.sep} aria-hidden="true" />
-          <Button
-            variant="ghost"
-            size="sm"
-            iconOnly
-            onClick={toggleTheme}
-            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          >
-            {theme === 'dark' ? <SunIcon size={15} /> : <MoonIcon size={15} />}
-          </Button>
           {user ? (
             <div className={s.userGroup}>
               <Link
@@ -99,6 +89,15 @@ export function Header() {
               Sign in
             </Link>
           )}
+          <Button
+            variant="ghost"
+            iconOnly
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          >
+            {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
+          </Button>
         </nav>
       </div>
     </header>

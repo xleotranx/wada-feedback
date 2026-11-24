@@ -4,7 +4,7 @@
   align-items: center;
   justify-content: center;
   gap: 1px;
-  min-width: 48px;
+  min-width: 52px;
   min-height: 52px;
   padding: var(--sp-1) var(--sp-2);
   background: var(--surface-elevated);
@@ -90,4 +90,19 @@
 
 .count {
   line-height: 1.15;
+}
+
+.label {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 1;
+  color: var(--muted);
+}
+
+.voted .label {
+  color: var(--accent);
+}
+
+.vote:disabled .label {
+  color: var(--subtle);
 }
