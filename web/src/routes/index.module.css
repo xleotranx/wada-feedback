@@ -222,8 +222,11 @@
 }
 
 .more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
   margin-top: var(--sp-6);
-  text-align: center;
 }
 
 @media (max-width: 560px) {
@@ -243,5 +246,16 @@
     flex: 1;
     min-width: 160px;
     width: auto;
+  }
+
+  /* Touch: filters and sort would otherwise be 28px tall. */
+  .statusPill,
+  .segment {
+    min-height: 36px;
+  }
+
+  .clearBtn {
+    width: 30px;
+    height: 30px;
   }
 }

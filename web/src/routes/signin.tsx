@@ -4,7 +4,7 @@ import { useRequestLink } from '../api/queries'
 import { Button } from '../components/Button'
 import { Input } from '../components/Field'
 import { ArrowLeftIcon, BrandMark } from '../components/Icons'
-import { buildUrl, safeRedirect, useSearchParams } from '../router'
+import { buildUrl, safeRedirect, useDocumentTitle, useSearchParams } from '../router'
 import s from './auth.module.css'
 
 /** Carry the action the visitor was blocked on, so the page explains itself. */
@@ -26,8 +26,9 @@ export function SignIn() {
   const redirect = safeRedirect(params.redirect)
   const error = params.error
   const [, navigate] = useLocation()
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(params.email ?? '')
   const requestLink = useRequestLink()
+  useDocumentTitle(signInTitle(params.intent))
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()

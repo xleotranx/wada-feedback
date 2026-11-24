@@ -1,5 +1,12 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useSearch } from 'wouter'
+
+/** Names the current page in the tab, so history entries and tabs tell routes apart. */
+export function useDocumentTitle(title: string) {
+  useEffect(() => {
+    document.title = title
+  }, [title])
+}
 
 /** Build a relative URL with optional query parameters (omitting empty/undefined values). */
 export function buildUrl(path: string, search?: Record<string, string | undefined>): string {

@@ -1,11 +1,12 @@
 import { Link } from 'wouter'
 import { buttonClass } from '../components/Button'
 import { ArrowLeftIcon, MailIcon } from '../components/Icons'
-import { useSearchParams } from '../router'
+import { buildUrl, useDocumentTitle, useSearchParams } from '../router'
 import s from './auth.module.css'
 
 export function CheckInbox() {
   const { email } = useSearchParams()
+  useDocumentTitle('Check your inbox')
   return (
     <div className={s.shell}>
       <Link href="/" className="back">
@@ -25,7 +26,7 @@ export function CheckInbox() {
         </header>
         <p className={s.note}>The link expires in 15 minutes. If you don&apos;t see it, check your spam folder.</p>
         <div className={s.actions}>
-          <Link href="/signin" className={buttonClass('secondary', true)}>
+          <Link href={buildUrl('/signin', { email })} className={buttonClass('secondary', true)}>
             Use a different email
           </Link>
         </div>

@@ -7,7 +7,7 @@ import { Input, Textarea } from '../components/Field'
 import { ArrowLeftIcon, ChevronUpIcon, SparkleIcon } from '../components/Icons'
 import { StatusBadge } from '../components/StatusBadge'
 import { postParam } from '../components/text'
-import { buildUrl } from '../router'
+import { buildUrl, useDocumentTitle } from '../router'
 import s from './new.module.css'
 
 export function NewIdea() {
@@ -24,6 +24,7 @@ export function NewIdea() {
   }, [title])
 
   const { data: similar = [] } = useQuery(similarQuery(debounced))
+  useDocumentTitle('Share an idea')
 
   if (!me.user) {
     return <Redirect to={buildUrl('/signin', { redirect: '/new', intent: 'idea' })} replace />
@@ -55,7 +56,7 @@ export function NewIdea() {
         <Input
           label="Title"
           placeholder="Short, clear summary"
-          hint="e.g. Export reports to Excel"
+          hint={title.trim() && title.trim().length < 5 ? 'At least 5 characters.' : 'e.g. Export reports to Excel'}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           minLength={5}

@@ -39,7 +39,7 @@ export function VoteButton({
       aria-pressed={post.voted}
       aria-label={
         closed
-          ? `${post.title}: ${post.votes} ${post.votes === 1 ? 'vote' : 'votes'}`
+          ? `${post.title}: voting closed, ${post.votes} ${post.votes === 1 ? 'vote' : 'votes'}`
           : `${post.voted ? 'Remove vote from' : 'Vote for'} ${post.title} (${post.votes})`
       }
       title={closed ? 'Voting is closed for this idea' : post.voted ? 'Click to remove your vote' : 'Vote for this idea'}
@@ -47,7 +47,7 @@ export function VoteButton({
       <TriangleUpIcon size={size === 'sm' ? 11 : 12} className={s.arrow} />
       <span className={s.count}>{post.votes}</span>
       {size === 'md' && (
-        <span className={s.label}>{closed ? 'Votes' : post.voted ? 'Voted' : 'Vote'}</span>
+        <span className={s.label}>{closed ? 'Closed' : post.voted ? 'Voted' : 'Vote'}</span>
       )}
     </button>
   )

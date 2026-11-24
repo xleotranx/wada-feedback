@@ -7,7 +7,7 @@ import { Button, buttonClass } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
 import { PlusIcon, SearchIcon, SparkleIcon, XIcon } from '../components/Icons'
 import { PostRow } from '../components/PostRow'
-import { buildUrl, useSearchParams } from '../router'
+import { buildUrl, useDocumentTitle, useSearchParams } from '../router'
 import s from './index.module.css'
 
 export function validateBoardSearch(raw: Record<string, unknown>): BoardSearch {
@@ -23,7 +23,8 @@ export function Board() {
   const search = useMemo(() => validateBoardSearch(rawSearch), [rawSearch])
   const sort = search.sort ?? 'top'
   const [, navigate] = useLocation()
-  const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = useSuspenseInfiniteQuery(postsQuery(search))
+  const { data, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } =
+    useSuspenseInfiniteQuery(postsQuery(search))
   const posts = data.pages.flatMap((p) => p.posts)
 
   const searchRef = useRef<HTMLInputElement>(null)
@@ -59,6 +60,7 @@ export function Board() {
   }, [])
 
   const filtered = Boolean(search.status || search.q)
+  useDocumentTitle('Ideas')
 
   return (
     <div>
@@ -72,6 +74,8 @@ export function Board() {
           <span>Share an idea</span>
         </Link>
       </section>
+
+      <h2 className="visually-hidden">All ideas</h2>
 
       <div className={s.toolbar}>
         <div className={s.toolbarTop}>
@@ -187,8 +191,9 @@ export function Board() {
           </div>
           {hasNextPage && (
             <div className={s.more}>
+              {isFetchNextPageError && <p className="error-text small">We couldn&apos;t load more ideas.</p>}
               <Button variant="secondary" loading={isFetchingNextPage} onClick={() => fetchNextPage()}>
-                Load more
+                {isFetchNextPageError ? 'Try again' : 'Load more'}
               </Button>
             </div>
           )}

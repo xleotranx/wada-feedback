@@ -5,7 +5,7 @@ import { meQuery, useUpdateMe } from '../api/queries'
 import { Button } from '../components/Button'
 import { Input } from '../components/Field'
 import { ArrowLeftIcon, BrandMark } from '../components/Icons'
-import { safeRedirect, useSearchParams } from '../router'
+import { safeRedirect, useDocumentTitle, useSearchParams } from '../router'
 import s from './auth.module.css'
 
 export function Welcome() {
@@ -15,6 +15,7 @@ export function Welcome() {
   const { data: me } = useSuspenseQuery(meQuery)
   const [name, setName] = useState(me.user?.name ?? '')
   const update = useUpdateMe()
+  useDocumentTitle('Your name')
 
   if (!me.user) {
     return <Redirect to="/signin" replace />

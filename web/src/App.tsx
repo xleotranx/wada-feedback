@@ -1,5 +1,5 @@
 import { QueryErrorResetBoundary, useQueryClient } from '@tanstack/react-query'
-import { Component, Suspense, useEffect, type ReactNode } from 'react'
+import { Component, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import { Link, Route, Switch, useLocation } from 'wouter'
 import { ApiError } from './api/client'
 import { meQuery } from './api/queries'
@@ -7,6 +7,7 @@ import { Button, buttonClass } from './components/Button'
 import { EmptyState } from './components/EmptyState'
 import { Header } from './components/Header'
 import { ToastHost } from './components/Toast'
+import { useDocumentTitle } from './router'
 import { Board } from './routes/index'
 import { NewIdea } from './routes/new'
 import { PostDetail } from './routes/p.$postId'
@@ -15,18 +16,32 @@ import { SignIn } from './routes/signin'
 import { CheckInbox } from './routes/signin_.check'
 import { Welcome } from './routes/welcome'
 
+// Scroll position per path, so Back returns to the row you left.
+const scrollY = new Map<string, number>()
+let lastScroll = 0
+// Tracked live: by the time a route effect runs, the new page has already replaced the DOM.
+window.addEventListener('scroll', () => (lastScroll = window.scrollY), { passive: true })
+
 export function App() {
   const [location] = useLocation()
   const qc = useQueryClient()
+  const mainRef = useRef<HTMLElement>(null)
+  const prevLocation = useRef(location)
 
   // Warm /api/me once so Header and protected routes resolve immediately.
   useEffect(() => {
     void qc.prefetchQuery(meQuery)
   }, [qc])
 
-  // Restore scroll position on route change.
+  // A new page: restore its scroll position and hand focus to the content.
   useEffect(() => {
-    window.scrollTo(0, 0)
+    const from = prevLocation.current
+    if (from === location) return
+    prevLocation.current = location
+    scrollY.set(from, lastScroll)
+    mainRef.current?.focus()
+    // shortcut: runs before the new page lays out, so an uncached route clamps to the top
+    requestAnimationFrame(() => window.scrollTo(0, scrollY.get(location) ?? 0))
   }, [location])
 
   return (
@@ -35,7 +50,7 @@ export function App() {
         Skip to content
       </a>
       <Header />
-      <main id="main" className="container">
+      <main id="main" className="container" ref={mainRef} tabIndex={-1}>
         <QueryErrorResetBoundary>
           {({ reset }) => (
             <ErrorBoundary resetKey={location} onReset={reset}>
@@ -73,6 +88,7 @@ function PageSkeleton() {
 }
 
 function NotFound() {
+  useDocumentTitle('Page not found')
   return (
     <EmptyState
       title="We couldn't find that page."
@@ -101,6 +117,11 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
   static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
     return { error }
+  }
+
+  // The failed route never rendered, so its title was never set; name the failure here.
+  componentDidCatch(error: unknown) {
+    document.title = error instanceof ApiError && error.status === 404 ? 'Idea not found' : 'Something went wrong'
   }
 
   componentDidUpdate(prev: ErrorBoundaryProps) {

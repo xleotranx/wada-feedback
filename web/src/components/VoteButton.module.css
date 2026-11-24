@@ -106,3 +106,11 @@
 .vote:disabled .label {
   color: var(--subtle);
 }
+
+/* Touch: a 28px vote button beside a link gets misclicked for the wrong action. */
+@media (max-width: 560px) {
+  .sm {
+    min-height: 44px;
+    padding: 0 var(--sp-3);
+  }
+}

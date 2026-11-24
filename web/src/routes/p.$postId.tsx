@@ -22,8 +22,11 @@ import { StatusBadge } from '../components/StatusBadge'
 import { toast } from '../components/Toast'
 import { VoteButton } from '../components/VoteButton'
 import { Linkify, postParam, timeAgo } from '../components/text'
-import { buildUrl } from '../router'
+import { buildUrl, useDocumentTitle } from '../router'
 import s from './p.$postId.module.css'
+
+// The composer accepts ⌘↵ and Ctrl↵; show the key the platform actually has.
+const modKey = /Mac|iP(hone|ad|od)/.test(navigator.userAgent) ? '⌘' : 'Ctrl'
 
 export function parsePostId(param: string): number {
   const n = Number.parseInt(param, 10)
@@ -40,6 +43,7 @@ export function PostDetail() {
   const { data: me } = useSuspenseQuery(meQuery)
   const { data: post } = useSuspenseQuery(postQuery(id))
   const { data: comments } = useSuspenseQuery(commentsQuery(id))
+  useDocumentTitle(post.title)
 
   const user = me.user
   const isAuthor = Boolean(user && user.id === post.author.id)
@@ -220,7 +224,7 @@ export function PostDetail() {
               />
               <div className={s.composerFoot}>
                 <span className={s.shortcutHint} aria-hidden="true">
-                  <kbd className="kbd">⌘</kbd>
+                  <kbd className="kbd">{modKey}</kbd>
                   <kbd className="kbd">↵</kbd>
                   <span>to send</span>
                 </span>
@@ -265,6 +269,7 @@ function EditForm({ post, onDone }: { post: Post; onDone: () => void }) {
         counter
         required
         autoFocus
+        hint={title.trim() && title.trim().length < 5 ? 'At least 5 characters.' : undefined}
       />
       <Textarea label="Details" value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} counter />
       {update.error && <p className="error-text">{update.error.message}</p>}

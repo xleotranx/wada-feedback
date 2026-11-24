@@ -5,6 +5,7 @@ import { meQuery, useLogout } from '../api/queries'
 import { Avatar } from './Avatar'
 import { Button } from './Button'
 import { BrandMark, MoonIcon, SunIcon } from './Icons'
+import { toast } from './Toast'
 import s from './Header.module.css'
 
 type Theme = 'light' | 'dark'
@@ -80,7 +81,11 @@ export function Header() {
                 <Avatar name={user.name || user.email} size="sm" isAdmin={user.isAdmin} />
                 <span className={s.userLabel}>{user.name || user.email}</span>
               </Link>
-              <Button variant="ghost" size="sm" onClick={() => logout.mutate()}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => logout.mutate(undefined, { onError: (e) => toast.error(e.message) })}
+              >
                 Sign out
               </Button>
             </div>

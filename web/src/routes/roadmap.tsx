@@ -6,10 +6,12 @@ import { CommentIcon } from '../components/Icons'
 import { StatusBadge } from '../components/StatusBadge'
 import { VoteButton } from '../components/VoteButton'
 import { postParam } from '../components/text'
+import { useDocumentTitle } from '../router'
 import s from './roadmap.module.css'
 
 export function RoadmapPage() {
   const { data } = useSuspenseQuery(roadmapQuery)
+  useDocumentTitle('Roadmap')
   const columns: Array<{ status: Status; posts: Post[] }> = [
     { status: 'planned', posts: data.planned },
     { status: 'in_progress', posts: data.inProgress },
