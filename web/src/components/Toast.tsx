@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CheckIcon } from './Icons'
+import { CheckIcon, XIcon } from './Icons'
 import s from './Toast.module.css'
 
 type Item = { id: number; text: string; kind: 'info' | 'error' }
@@ -21,7 +21,7 @@ export function ToastHost() {
     }
   }, [])
   useEffect(() => {
-    if (!item) return
+    if (!item || item.kind === 'error') return
     const t = setTimeout(() => setItem(null), 4000)
     return () => clearTimeout(t)
   }, [item])
@@ -30,12 +30,16 @@ export function ToastHost() {
     <div
       key={item.id}
       role={item.kind === 'error' ? 'alert' : 'status'}
-      aria-live="polite"
       className={`${s.toast} ${item.kind === 'error' ? s.error : ''}`}
       onClick={() => setItem(null)}
     >
       {item.kind === 'info' ? <CheckIcon size={14} className={s.icon} /> : <span className={s.dot} aria-hidden="true" />}
       <span>{item.text}</span>
+      {item.kind === 'error' && (
+        <button type="button" className={s.close} onClick={() => setItem(null)} aria-label="Dismiss message">
+          <XIcon size={12} />
+        </button>
+      )}
     </div>
   )
 }

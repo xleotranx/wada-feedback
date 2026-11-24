@@ -46,3 +46,24 @@
   color: var(--text);
   font-size: var(--fs-md);
 }
+
+/* Deleting is final, so it gets its own strip, same as deleting an idea. */
+.confirm {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  margin-top: var(--sp-3);
+  margin-left: calc(26px + var(--sp-2));
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+}
+
+.confirmText {
+  flex: 1;
+  min-width: 10rem;
+  color: var(--text);
+}

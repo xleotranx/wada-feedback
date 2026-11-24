@@ -39,6 +39,28 @@
   color: #ffffff;
 }
 
+/* Errors stay until dismissed, so they need a target you can reach with a keyboard. */
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  margin-right: calc(-1 * var(--sp-2));
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: inherit;
+  opacity: 0.8;
+  cursor: pointer;
+}
+
+.close:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.16);
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;
