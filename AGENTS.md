@@ -39,7 +39,8 @@ Styling: plain CSS + CSS Modules, values only from the tokens in `web/src/styles
 
 - **Migrations** are plain `.sql` files in `internal/store/migrations/`, applied in filename
   order and recorded in `schema_migrations`. Add `00002_*.sql` with plain `CREATE`/`ALTER`;
-  no goose headers, no down migrations.
+  no goose headers, no down migrations. Databases from the old goose runner are not
+  supported: recreate the file. Do not add a compatibility bridge.
 - SQLite runs on **one pooled connection** (`SetMaxOpenConns(1)`); don't raise it without
   handling `SQLITE_BUSY`.
 - Mutations must send `Content-Type: application/json` — the CSRF guard rejects otherwise.
