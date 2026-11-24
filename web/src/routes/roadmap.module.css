@@ -19,7 +19,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--sp-1) var(--sp-1) var(--sp-2);
+  /* Side padding matches the card's, so the badge and count line up with the card titles. */
+  padding: var(--sp-1) var(--sp-3) var(--sp-2);
   border-bottom: 1px solid var(--border);
 }
 
@@ -27,9 +28,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
-  height: 20px;
-  padding: 0 6px;
+  min-width: var(--sp-5);
+  height: var(--sp-5);
+  padding: 0 var(--sp-1);
   border-radius: var(--radius-pill);
   background: var(--surface-2);
   font-size: var(--fs-xs);
@@ -73,7 +74,7 @@
 .cardMain {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--sp-2);
   min-width: 0;
   flex: 1;
 }
@@ -95,7 +96,7 @@
 .comments {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   font-size: var(--fs-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
