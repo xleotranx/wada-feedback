@@ -26,7 +26,7 @@ export function NewIdea() {
   const { data: similar = [] } = useQuery(similarQuery(debounced))
 
   if (!me.user) {
-    return <Redirect to={buildUrl('/signin', { redirect: '/new' })} replace />
+    return <Redirect to={buildUrl('/signin', { redirect: '/new', intent: 'idea' })} replace />
   }
 
   function onSubmit(e: FormEvent) {

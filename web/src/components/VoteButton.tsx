@@ -24,7 +24,7 @@ export function VoteButton({
     if (closed) return
     if (!me?.user) {
       const current = search ? `${location}?${search}` : location
-      navigate(buildUrl('/signin', { redirect: current }))
+      navigate(buildUrl('/signin', { redirect: current, intent: 'vote' }))
       return
     }
     vote.mutate(post.id, { onError: (e) => toast.error(e.message) })

@@ -7,6 +7,20 @@ import { ArrowLeftIcon, BrandMark } from '../components/Icons'
 import { buildUrl, safeRedirect, useSearchParams } from '../router'
 import s from './auth.module.css'
 
+/** Carry the action the visitor was blocked on, so the page explains itself. */
+export function signInTitle(intent: string | undefined): string {
+  switch (intent) {
+    case 'idea':
+      return 'Sign in to share your idea'
+    case 'vote':
+      return 'Sign in to vote'
+    case 'comment':
+      return 'Sign in to leave a comment'
+    default:
+      return 'Sign in'
+  }
+}
+
 export function SignIn() {
   const params = useSearchParams()
   const redirect = safeRedirect(params.redirect)
@@ -37,7 +51,7 @@ export function SignIn() {
           <BrandMark size={20} />
         </div>
         <header className={s.head}>
-          <h1 className={s.title}>Sign in</h1>
+          <h1 className={s.title}>{signInTitle(params.intent)}</h1>
           <p className="lead">No password needed — we&apos;ll email you a sign-in link.</p>
           {error === 'invalid_link' && (
             <p className="error-text error-note" role="alert">

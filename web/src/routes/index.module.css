@@ -227,6 +227,13 @@
 }
 
 @media (max-width: 560px) {
+  /* A hidden scrollbar left "Declined" off-screen with nothing to hint at it. */
+  .statusBar {
+    flex-wrap: wrap;
+    row-gap: var(--sp-1);
+    overflow-x: visible;
+  }
+
   .hero {
     align-items: flex-start;
     margin-bottom: var(--sp-6);

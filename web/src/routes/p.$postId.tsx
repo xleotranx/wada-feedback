@@ -194,8 +194,12 @@ export function PostDetail() {
             </p>
           ) : !user ? (
             <p className="muted small">
-              <Link href={buildUrl('/signin', { redirect: `/p/${postParam(post)}` })}>Sign in</Link> to leave a
-              comment.
+              <Link
+                href={buildUrl('/signin', { redirect: `/p/${postParam(post)}`, intent: 'comment' })}
+              >
+                Sign in
+              </Link>{' '}
+              to leave a comment.
             </p>
           ) : (
             <form className={s.composer} onSubmit={onComment}>

@@ -118,7 +118,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     return (
       <EmptyState
         title={notFound ? "We couldn't find that idea." : 'Something went wrong.'}
-        body={msg}
+        body={notFound ? 'It may have moved or been deleted.' : msg}
         action={
           notFound ? (
             <Link href="/" className={buttonClass('secondary')}>

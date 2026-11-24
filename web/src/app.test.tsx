@@ -5,6 +5,7 @@ import { Linkify } from './components/text'
 import { safeRedirect } from './router'
 import { validateBoardSearch } from './routes/index'
 import { parsePostId } from './routes/p.$postId'
+import { signInTitle } from './routes/signin'
 
 describe('toggleVoted (optimistic vote math)', () => {
   it('increments when adding a vote and decrements when removing it', () => {
@@ -43,6 +44,16 @@ describe('Linkify', () => {
     expect(link.getAttribute('href')).toBe('https://example.com/docs')
     expect(link.getAttribute('rel')).toContain('noopener')
     expect(screen.getByText(/<script>alert\(1\)<\/script>/)).toBeTruthy()
+  })
+})
+
+describe('signInTitle', () => {
+  it('names the action the visitor was blocked on, and stays generic otherwise', () => {
+    expect(signInTitle('idea')).toBe('Sign in to share your idea')
+    expect(signInTitle('vote')).toBe('Sign in to vote')
+    expect(signInTitle('comment')).toBe('Sign in to leave a comment')
+    expect(signInTitle(undefined)).toBe('Sign in')
+    expect(signInTitle('bogus')).toBe('Sign in')
   })
 })
 
