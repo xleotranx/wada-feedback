@@ -1,29 +1,24 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
+import { Redirect, useLocation } from 'wouter'
 import { meQuery, useUpdateMe } from '../api/queries'
 import { Button } from '../components/Button'
 import { Input } from '../components/Field'
+import { safeRedirect, useSearchParams } from '../router'
 
-export const Route = createFileRoute('/welcome')({
-  validateSearch: (raw: Record<string, unknown>): { redirect?: string } => ({
-    redirect: typeof raw.redirect === 'string' && raw.redirect.startsWith('/') ? raw.redirect : undefined,
-  }),
-  beforeLoad: async ({ context }) => {
-    const me = await context.queryClient.ensureQueryData(meQuery)
-    if (!me.user) throw redirect({ to: '/signin' })
-  },
-  component: Welcome,
-})
-
-function Welcome() {
-  const { redirect: next = '/' } = Route.useSearch()
-  const router = useRouter()
+export function Welcome() {
+  const params = useSearchParams()
+  const next = safeRedirect(params.redirect) ?? '/'
+  const [, navigate] = useLocation()
   const { data: me } = useSuspenseQuery(meQuery)
   const [name, setName] = useState(me.user?.name ?? '')
   const update = useUpdateMe()
 
-  const go = () => router.history.push(next)
+  if (!me.user) {
+    return <Redirect to="/signin" replace />
+  }
+
+  const go = () => navigate(next)
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()

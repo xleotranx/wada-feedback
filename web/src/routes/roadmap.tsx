@@ -1,17 +1,12 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { Link } from 'wouter'
 import { roadmapQuery } from '../api/queries'
 import { STATUS_LABEL, type Post, type Status } from '../api/types'
 import { StatusBadge } from '../components/StatusBadge'
 import { postParam } from '../components/text'
 import s from './roadmap.module.css'
 
-export const Route = createFileRoute('/roadmap')({
-  loader: ({ context }) => context.queryClient.ensureQueryData(roadmapQuery),
-  component: RoadmapPage,
-})
-
-function RoadmapPage() {
+export function RoadmapPage() {
   const { data } = useSuspenseQuery(roadmapQuery)
   const columns: Array<{ status: Status; posts: Post[] }> = [
     { status: 'planned', posts: data.planned },
@@ -36,7 +31,7 @@ function RoadmapPage() {
               <p className={`${s.empty} small`}>Nothing here right now.</p>
             ) : (
               col.posts.map((p) => (
-                <Link key={p.id} to="/p/$postId" params={{ postId: postParam(p) }} className={s.card}>
+                <Link key={p.id} href={`/p/${postParam(p)}`} className={s.card}>
                   <span className={s.votes}>
                     <span aria-hidden="true">▲</span> {p.votes}
                   </span>

@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { toggleVoted } from './api/queries'
 import { Linkify } from './components/text'
+import { safeRedirect } from './router'
 import { validateBoardSearch } from './routes/index'
 import { parsePostId } from './routes/p.$postId'
 
@@ -42,5 +43,16 @@ describe('Linkify', () => {
     expect(link.getAttribute('href')).toBe('https://example.com/docs')
     expect(link.getAttribute('rel')).toContain('noopener')
     expect(screen.getByText(/<script>alert\(1\)<\/script>/)).toBeTruthy()
+  })
+})
+
+describe('safeRedirect', () => {
+  it('allows only same-site non-API relative paths', () => {
+    expect(safeRedirect('/new')).toBe('/new')
+    expect(safeRedirect('/p/42-dark-mode')).toBe('/p/42-dark-mode')
+    expect(safeRedirect('//evil.com')).toBeUndefined()
+    expect(safeRedirect('/\\evil.com')).toBeUndefined()
+    expect(safeRedirect('/api/auth/logout')).toBeUndefined()
+    expect(safeRedirect('https://evil.com')).toBeUndefined()
   })
 })

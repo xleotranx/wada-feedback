@@ -1,23 +1,17 @@
-import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, Link, redirect } from '@tanstack/react-router'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useState, type FormEvent } from 'react'
+import { Link, Redirect, useLocation } from 'wouter'
 import { meQuery, similarQuery, useCreatePost } from '../api/queries'
 import { Button } from '../components/Button'
 import { Input, Textarea } from '../components/Field'
 import { StatusBadge } from '../components/StatusBadge'
 import { postParam } from '../components/text'
+import { buildUrl } from '../router'
 import s from './new.module.css'
 
-export const Route = createFileRoute('/new')({
-  beforeLoad: async ({ context }) => {
-    const me = await context.queryClient.ensureQueryData(meQuery)
-    if (!me.user) throw redirect({ to: '/signin', search: { redirect: '/new' } })
-  },
-  component: NewIdea,
-})
-
-function NewIdea() {
-  const navigate = Route.useNavigate()
+export function NewIdea() {
+  const { data: me } = useSuspenseQuery(meQuery)
+  const [, navigate] = useLocation()
   const create = useCreatePost()
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
@@ -30,19 +24,23 @@ function NewIdea() {
 
   const { data: similar = [] } = useQuery(similarQuery(debounced))
 
+  if (!me.user) {
+    return <Redirect to={buildUrl('/signin', { redirect: '/new' })} replace />
+  }
+
   function onSubmit(e: FormEvent) {
     e.preventDefault()
     create.mutate(
       { title, body },
       {
-        onSuccess: (p) => navigate({ to: '/p/$postId', params: { postId: postParam(p) } }),
+        onSuccess: (p) => navigate(`/p/${postParam(p)}`),
       },
     )
   }
 
   return (
     <div>
-      <Link to="/" className="back">
+      <Link href="/" className="back">
         ← All ideas
       </Link>
 
@@ -73,9 +71,7 @@ function NewIdea() {
                 <li key={p.id} className={s.item}>
                   <div className={s.itemMain}>
                     <span className={s.votes}>▲ {p.votes}</span>
-                    <Link to="/p/$postId" params={{ postId: postParam(p) }}>
-                      {p.title}
-                    </Link>
+                    <Link href={`/p/${postParam(p)}`}>{p.title}</Link>
                   </div>
                   <StatusBadge status={p.status} />
                 </li>

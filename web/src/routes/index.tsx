@@ -1,11 +1,12 @@
 import { useSuspenseInfiniteQuery } from '@tanstack/react-query'
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation } from 'wouter'
 import { postsQuery } from '../api/queries'
 import { isStatus, STATUSES, STATUS_LABEL, type BoardSearch, type Status } from '../api/types'
 import { Button, buttonClass } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
 import { PostRow } from '../components/PostRow'
+import { buildUrl, useSearchParams } from '../router'
 import s from './index.module.css'
 
 export function validateBoardSearch(raw: Record<string, unknown>): BoardSearch {
@@ -16,17 +17,11 @@ export function validateBoardSearch(raw: Record<string, unknown>): BoardSearch {
   return out
 }
 
-export const Route = createFileRoute('/')({
-  validateSearch: validateBoardSearch,
-  loaderDeps: ({ search }) => search,
-  loader: ({ context, deps }) => context.queryClient.ensureInfiniteQueryData(postsQuery(deps)),
-  component: Board,
-})
-
-function Board() {
-  const search = Route.useSearch()
+export function Board() {
+  const rawSearch = useSearchParams()
+  const search = useMemo(() => validateBoardSearch(rawSearch), [rawSearch])
   const sort = search.sort ?? 'top'
-  const navigate = Route.useNavigate()
+  const [, navigate] = useLocation()
   const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = useSuspenseInfiniteQuery(postsQuery(search))
   const posts = data.pages.flatMap((p) => p.posts)
 
@@ -36,10 +31,10 @@ function Board() {
     const trimmed = q.trim() || undefined
     if (trimmed === search.q) return
     const t = setTimeout(() => {
-      navigate({ search: (prev) => ({ ...prev, q: trimmed }), replace: true })
+      navigate(buildUrl('/', { sort: search.sort, status: search.status, q: trimmed }), { replace: true })
     }, 250)
     return () => clearTimeout(t)
-  }, [q, search.q, navigate])
+  }, [q, search.q, search.sort, search.status, navigate])
 
   const filtered = Boolean(search.status || search.q)
 
@@ -50,7 +45,7 @@ function Board() {
           <h1>What should we build next?</h1>
           <p className="lead">Share an idea or vote on what matters to you. We read every one.</p>
         </div>
-        <Link to="/new" className={buttonClass('primary')}>
+        <Link href="/new" className={buttonClass('primary')}>
           Share an idea
         </Link>
       </section>
@@ -58,16 +53,14 @@ function Board() {
       <div className={s.toolbar}>
         <div className={s.segmented} role="group" aria-label="Sort ideas">
           <Link
-            to="/"
-            search={(prev) => ({ ...prev, sort: undefined })}
+            href={buildUrl('/', { status: search.status, q: search.q })}
             className={sort === 'top' ? `${s.segment} ${s.segmentActive}` : s.segment}
             aria-current={sort === 'top' ? 'true' : undefined}
           >
             Top
           </Link>
           <Link
-            to="/"
-            search={(prev) => ({ ...prev, sort: 'new' })}
+            href={buildUrl('/', { sort: 'new', status: search.status, q: search.q })}
             className={sort === 'new' ? `${s.segment} ${s.segmentActive}` : s.segment}
             aria-current={sort === 'new' ? 'true' : undefined}
           >
@@ -85,7 +78,8 @@ function Board() {
             value={search.status ?? ''}
             onChange={(e) => {
               const v = e.target.value
-              navigate({ search: (prev) => ({ ...prev, status: isStatus(v) ? (v as Status) : undefined }) })
+              const status = isStatus(v) ? (v as Status) : undefined
+              navigate(buildUrl('/', { sort: search.sort, status, q: search.q }))
             }}
           >
             <option value="">All statuses</option>
@@ -117,11 +111,11 @@ function Board() {
             body={filtered ? 'Try another search, or share a new idea.' : 'Be the first to share what we should build.'}
             action={
               filtered ? (
-                <Link to="/" search={{ sort: search.sort }} className={buttonClass('secondary')}>
+                <Link href={buildUrl('/', { sort: search.sort })} className={buttonClass('secondary')}>
                   Clear filters
                 </Link>
               ) : (
-                <Link to="/new" className={buttonClass('primary')}>
+                <Link href="/new" className={buttonClass('primary')}>
                   Share an idea
                 </Link>
               )

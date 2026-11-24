@@ -1,20 +1,15 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
+import { Link, useLocation } from 'wouter'
 import { useRequestLink } from '../api/queries'
 import { Button } from '../components/Button'
 import { Input } from '../components/Field'
+import { buildUrl, safeRedirect, useSearchParams } from '../router'
 
-export const Route = createFileRoute('/signin')({
-  validateSearch: (raw: Record<string, unknown>): { redirect?: string; error?: string } => ({
-    redirect: typeof raw.redirect === 'string' ? raw.redirect : undefined,
-    error: typeof raw.error === 'string' ? raw.error : undefined,
-  }),
-  component: SignIn,
-})
-
-function SignIn() {
-  const { redirect, error } = Route.useSearch()
-  const navigate = Route.useNavigate()
+export function SignIn() {
+  const params = useSearchParams()
+  const redirect = safeRedirect(params.redirect)
+  const error = params.error
+  const [, navigate] = useLocation()
   const [email, setEmail] = useState('')
   const requestLink = useRequestLink()
 
@@ -23,14 +18,14 @@ function SignIn() {
     requestLink.mutate(
       { email, redirect },
       {
-        onSuccess: () => navigate({ to: '/signin/check', search: { email } }),
+        onSuccess: () => navigate(buildUrl('/signin/check', { email })),
       },
     )
   }
 
   return (
     <div className="narrow">
-      <Link to="/" className="back">
+      <Link href="/" className="back">
         ← All ideas
       </Link>
 

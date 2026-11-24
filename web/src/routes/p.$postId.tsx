@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { createFileRoute, Link, notFound } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
+import { Link, useLocation, useParams } from 'wouter'
+import { ApiError } from '../api/client'
 import {
   commentsQuery,
   meQuery,
@@ -19,29 +20,21 @@ import { StatusBadge } from '../components/StatusBadge'
 import { toast } from '../components/Toast'
 import { VoteButton } from '../components/VoteButton'
 import { Linkify, postParam, timeAgo } from '../components/text'
+import { buildUrl } from '../router'
 import s from './p.$postId.module.css'
 
 export function parsePostId(param: string): number {
   const n = Number.parseInt(param, 10)
-  if (!Number.isFinite(n) || n <= 0) throw notFound()
+  if (!Number.isFinite(n) || n <= 0) {
+    throw new ApiError(404, 'not_found', "We couldn't find that idea.")
+  }
   return n
 }
 
-export const Route = createFileRoute('/p/$postId')({
-  loader: async ({ context, params }) => {
-    const id = parsePostId(params.postId)
-    await Promise.all([
-      context.queryClient.ensureQueryData(postQuery(id)),
-      context.queryClient.ensureQueryData(commentsQuery(id)),
-    ])
-    return { id }
-  },
-  component: PostDetail,
-})
-
-function PostDetail() {
-  const { id } = Route.useLoaderData()
-  const navigate = Route.useNavigate()
+export function PostDetail() {
+  const { postId = '' } = useParams<{ postId: string }>()
+  const id = parsePostId(postId)
+  const [, navigate] = useLocation()
   const { data: me } = useSuspenseQuery(meQuery)
   const { data: post } = useSuspenseQuery(postQuery(id))
   const { data: comments } = useSuspenseQuery(commentsQuery(id))
@@ -71,7 +64,7 @@ function PostDetail() {
 
   return (
     <div>
-      <Link to="/" className="back">
+      <Link href="/" className="back">
         ← All ideas
       </Link>
 
@@ -124,7 +117,7 @@ function PostDetail() {
                   delPost.mutate(post.id, {
                     onSuccess: () => {
                       toast.info('Idea deleted.')
-                      navigate({ to: '/' })
+                      navigate('/')
                     },
                     onError: (err) => toast.error(err.message),
                   })
@@ -180,10 +173,8 @@ function PostDetail() {
             <p className="muted small">This idea is closed, so new comments are turned off.</p>
           ) : !user ? (
             <p className="muted small">
-              <Link to="/signin" search={{ redirect: `/p/${postParam(post)}` }}>
-                Sign in
-              </Link>{' '}
-              to leave a comment.
+              <Link href={buildUrl('/signin', { redirect: `/p/${postParam(post)}` })}>Sign in</Link> to leave a
+              comment.
             </p>
           ) : (
             <form className="stack" onSubmit={onComment}>

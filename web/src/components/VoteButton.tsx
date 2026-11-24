@@ -1,21 +1,23 @@
 import { useQuery } from '@tanstack/react-query'
-import { useLocation, useNavigate } from '@tanstack/react-router'
+import { useLocation, useSearch } from 'wouter'
 import { meQuery, useVote } from '../api/queries'
 import { isClosed, type Post } from '../api/types'
+import { buildUrl } from '../router'
 import { toast } from './Toast'
 import s from './VoteButton.module.css'
 
 export function VoteButton({ post }: { post: Pick<Post, 'id' | 'title' | 'votes' | 'voted' | 'status'> }) {
   const { data: me } = useQuery(meQuery)
   const vote = useVote()
-  const navigate = useNavigate()
-  const location = useLocation()
+  const [location, navigate] = useLocation()
+  const search = useSearch()
   const closed = isClosed(post.status)
 
   function onClick() {
     if (closed) return
     if (!me?.user) {
-      navigate({ to: '/signin', search: { redirect: location.href } })
+      const current = search ? `${location}?${search}` : location
+      navigate(buildUrl('/signin', { redirect: current }))
       return
     }
     vote.mutate(post.id, { onError: (e) => toast.error(e.message) })

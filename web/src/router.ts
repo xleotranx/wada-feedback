@@ -1,0 +1,38 @@
+import { useMemo } from 'react'
+import { useSearch } from 'wouter'
+
+/** Build a relative URL with optional query parameters (omitting empty/undefined values). */
+export function buildUrl(path: string, search?: Record<string, string | undefined>): string {
+  if (!search) return path
+  const qs = new URLSearchParams()
+  for (const [k, v] of Object.entries(search)) {
+    if (v !== undefined && v !== '') qs.set(k, v)
+  }
+  const s = qs.toString()
+  return s ? `${path}?${s}` : path
+}
+
+/** Parse a query string into a plain object. */
+export function parseSearch(searchStr: string): Record<string, string> {
+  return Object.fromEntries(new URLSearchParams(searchStr))
+}
+
+/** Reactive parsed query parameters for the current route. */
+export function useSearchParams(): Record<string, string> {
+  const raw = useSearch()
+  return useMemo(() => parseSearch(raw), [raw])
+}
+
+/** Only allow same-site relative paths (mirrors Go service.SafeRedirect). */
+export function safeRedirect(raw: unknown): string | undefined {
+  if (
+    typeof raw !== 'string' ||
+    !raw.startsWith('/') ||
+    raw.startsWith('//') ||
+    raw.startsWith('/\\') ||
+    raw.startsWith('/api/')
+  ) {
+    return undefined
+  }
+  return raw
+}
