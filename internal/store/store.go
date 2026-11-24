@@ -71,9 +71,6 @@ func migrate(ctx context.Context, sqlDB *sql.DB) error {
 		}
 	}
 	slices.Sort(files)
-	if err := adoptGooseLedger(ctx, sqlDB, files); err != nil {
-		return err
-	}
 	for _, name := range files {
 		var exists int
 		if err := sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, name).Scan(&exists); err != nil {
@@ -102,40 +99,6 @@ func migrate(ctx context.Context, sqlDB *sql.DB) error {
 			return fmt.Errorf("commit migration %s: %w", name, err)
 		}
 		slog.Info("applied migration", "version", name)
-	}
-	return nil
-}
-
-// adoptGooseLedger claims the migrations a pre-schema_migrations database already ran.
-// Without it the first migration replays and fails on "table users already exists".
-func adoptGooseLedger(ctx context.Context, sqlDB *sql.DB, files []string) error {
-	var recorded int
-	if err := sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&recorded); err != nil || recorded > 0 {
-		return err
-	}
-	rows, err := sqlDB.QueryContext(ctx, `SELECT version_id FROM goose_db_version WHERE is_applied = 1`)
-	if err != nil {
-		return nil // no goose ledger: a fresh database, migrate normally
-	}
-	defer rows.Close()
-	done := map[string]bool{}
-	for rows.Next() {
-		var v int64
-		if err := rows.Scan(&v); err != nil {
-			return err
-		}
-		done[fmt.Sprintf("%05d", v)] = true
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, name := range files {
-		if prefix, _, _ := strings.Cut(name, "_"); done[prefix] {
-			if _, err := sqlDB.ExecContext(ctx, `INSERT INTO schema_migrations (version) VALUES (?)`, name); err != nil {
-				return fmt.Errorf("adopt migration %s: %w", name, err)
-			}
-			slog.Info("adopted legacy migration", "version", name)
-		}
 	}
 	return nil
 }
