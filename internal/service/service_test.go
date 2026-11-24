@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/url"
@@ -329,4 +330,47 @@ func TestUserActivity(t *testing.T) {
 	if len(act.Voted) != 2 || act.Voted[0].ID != p2.ID || act.Voted[1].ID != p1.ID {
 		t.Fatalf("voted: %+v, want [%d, %d]", act.Voted, p2.ID, p1.ID)
 	}
+}
+
+func TestTopPagingIgnoresVoteChanges(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	lan := signIn(t, svc, fm, "lan@example.com")
+	minh := signIn(t, svc, fm, "minh@example.com")
+	kim := signIn(t, svc, fm, "kim@example.com")
+
+	// 25 posts tied at 1 vote, so the tiebreaker alone orders them. Three authors
+	// keep each one under the 10-per-hour posting limit.
+	authors := []*service.User{lan, minh, kim}
+	for i := range 25 {
+		if _, err := svc.CreatePost(ctx, authors[i%3], fmt.Sprintf("Idea number %02d", i), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first, err := svc.ListPosts(ctx, minh, service.ListInput{})
+	if err != nil || len(first.Posts) != 20 || first.NextCursor == "" {
+		t.Fatalf("first page: %d posts cursor=%q err=%v", len(first.Posts), first.NextCursor, err)
+	}
+	if _, err := svc.ToggleVote(ctx, minh, first.Posts[10].ID); err != nil {
+		t.Fatal(err)
+	}
+	second, err := svc.ListPosts(ctx, minh, service.ListInput{Cursor: first.NextCursor})
+	if err != nil || len(second.Posts) != 5 {
+		t.Fatalf("second page: %d posts err=%v", len(second.Posts), err)
+	}
+
+	seen := map[int64]bool{}
+	for _, p := range append(first.Posts, second.Posts...) {
+		if seen[p.ID] {
+			t.Fatalf("post %d listed twice across pages", p.ID)
+		}
+		seen[p.ID] = true
+	}
+	if len(seen) != 25 {
+		t.Fatalf("paged %d of 25 posts", len(seen))
+	}
+
+	_, err = svc.ListPosts(ctx, minh, service.ListInput{Cursor: "garbage"})
+	assertCode(t, err, "invalid_cursor")
 }

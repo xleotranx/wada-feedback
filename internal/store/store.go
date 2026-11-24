@@ -133,13 +133,13 @@ type PostSummary struct {
 }
 
 type ListParams struct {
-	Sort     string   // "top" (default) or "new"
-	Statuses []string // empty = any
-	Query    string   // full-text search; empty = none
-	AfterID  int64    // cursor for sort=new: only posts with id < AfterID
-	Offset   int      // for sort=top
-	Limit    int
-	ViewerID int64 // 0 = anonymous
+	Sort       string   // "top" (default) or "new"
+	Statuses   []string // empty = any
+	Query      string   // full-text search; empty = none
+	AfterVotes int64    // cursor for sort=top: keyset below this vote count...
+	AfterID    int64    // ...and this id; cursor for sort=new: only posts with id < AfterID
+	Limit      int
+	ViewerID   int64 // 0 = anonymous
 }
 
 func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, error) {
@@ -175,8 +175,12 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 		b.WriteString(` ORDER BY p.id DESC LIMIT ?`)
 		args = append(args, p.Limit)
 	} else {
-		b.WriteString(` ORDER BY p.vote_count DESC, p.id DESC LIMIT ? OFFSET ?`)
-		args = append(args, p.Limit, p.Offset)
+		if p.AfterID > 0 {
+			b.WriteString(` AND (p.vote_count < ? OR (p.vote_count = ? AND p.id < ?))`)
+			args = append(args, p.AfterVotes, p.AfterVotes, p.AfterID)
+		}
+		b.WriteString(` ORDER BY p.vote_count DESC, p.id DESC LIMIT ?`)
+		args = append(args, p.Limit)
 	}
 	return s.queryPosts(ctx, b.String(), args...)
 }

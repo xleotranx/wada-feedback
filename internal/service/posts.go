@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	mailer "wada-feedback/internal/mail"
@@ -88,14 +89,20 @@ func (s *Service) ListPosts(ctx context.Context, viewer *User, in ListInput) (*P
 		p.Statuses = []string{in.Status}
 	}
 	if in.Cursor != "" {
-		n, err := strconv.ParseInt(in.Cursor, 10, 64)
-		if err != nil || n < 0 {
-			return nil, invalid("invalid_cursor", "Invalid page cursor.")
-		}
 		if p.Sort == "new" {
+			n, err := strconv.ParseInt(in.Cursor, 10, 64)
+			if err != nil || n < 0 {
+				return nil, invalid("invalid_cursor", "Invalid page cursor.")
+			}
 			p.AfterID = n
 		} else {
-			p.Offset = int(n)
+			votes, id, ok := strings.Cut(in.Cursor, ":")
+			v, verr := strconv.ParseInt(votes, 10, 64)
+			top, ierr := strconv.ParseInt(id, 10, 64)
+			if !ok || verr != nil || ierr != nil || v < 0 || top < 0 {
+				return nil, invalid("invalid_cursor", "Invalid page cursor.")
+			}
+			p.AfterVotes, p.AfterID = v, top
 		}
 	}
 	rows, err := s.store.ListPosts(ctx, p)
@@ -105,10 +112,11 @@ func (s *Service) ListPosts(ctx context.Context, viewer *User, in ListInput) (*P
 	page := &PostPage{}
 	if len(rows) > pageSize {
 		rows = rows[:pageSize]
+		last := rows[len(rows)-1]
 		if p.Sort == "new" {
-			page.NextCursor = strconv.FormatInt(rows[len(rows)-1].ID, 10)
+			page.NextCursor = strconv.FormatInt(last.ID, 10)
 		} else {
-			page.NextCursor = strconv.Itoa(p.Offset + pageSize)
+			page.NextCursor = fmt.Sprintf("%d:%d", last.VoteCount, last.ID)
 		}
 	}
 	page.Posts = fromSummaries(rows)
