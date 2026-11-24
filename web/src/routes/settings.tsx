@@ -14,6 +14,9 @@ import s from './settings.module.css'
 
 type ActivityTab = 'submitted' | 'voted'
 
+// Keep in sync with activityLimit in internal/service/posts.go.
+const ACTIVITY_LIMIT = 50
+
 const THEME_OPTIONS: Array<{ value: ThemePreference; label: string; icon: ReactNode }> = [
   { value: 'system', label: 'System', icon: <MonitorIcon size={15} /> },
   { value: 'light', label: 'Light', icon: <SunIcon size={15} /> },
@@ -185,11 +188,16 @@ export function Settings() {
               </Link>
             </div>
           ) : (
-            <div className={s.listCard}>
-              {activePosts.map((post) => (
-                <PostRow key={post.id} post={post} />
-              ))}
-            </div>
+            <>
+              <div className={s.listCard}>
+                {activePosts.map((post) => (
+                  <PostRow key={post.id} post={post} />
+                ))}
+              </div>
+              {activePosts.length >= ACTIVITY_LIMIT && (
+                <p className="muted small">Showing the latest {ACTIVITY_LIMIT} only.</p>
+              )}
+            </>
           )}
         </section>
       </div>

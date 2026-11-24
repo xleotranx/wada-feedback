@@ -144,35 +144,19 @@ describe('roadmap move (admin)', () => {
 })
 
 describe('Settings page', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals()
-    setThemePreference('system')
+  const post = (id: number, title: string) => ({
+    id,
+    slug: `idea-${id}`,
+    title,
+    status: id === 2 ? 'planned' : 'open',
+    votes: id,
+    comments: 0,
+    voted: true,
+    author: { id: 9, name: 'Lan' },
+    createdAt: '2026-01-01T00:00:00Z',
   })
 
-  it('switches appearance between System, Light, and Dark and shows user activity tabs', async () => {
-    const submittedPost = {
-      id: 1,
-      slug: 'keyboard-shortcuts',
-      title: 'Keyboard shortcuts',
-      status: 'open',
-      votes: 2,
-      comments: 0,
-      voted: true,
-      author: { id: 9, name: 'Lan' },
-      createdAt: '2026-01-01T00:00:00Z',
-    }
-    const votedPost = {
-      id: 2,
-      slug: 'slack-webhooks',
-      title: 'Slack webhooks',
-      status: 'planned',
-      votes: 5,
-      comments: 1,
-      voted: true,
-      author: { id: 3, name: 'Minh' },
-      createdAt: '2026-01-02T00:00:00Z',
-    }
-
+  function stubSettings(activity: { submitted: unknown[]; voted: unknown[] }) {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
@@ -183,12 +167,21 @@ describe('Settings page', () => {
             siteName: 'Acme',
           })
         }
-        if (url === '/api/me/activity') {
-          return json({ submitted: [submittedPost], voted: [votedPost, submittedPost] })
-        }
+        if (url === '/api/me/activity') return json(activity)
         throw new Error(`unexpected GET ${url}`)
       }),
     )
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    setThemePreference('system')
+  })
+
+  it('switches appearance between System, Light, and Dark and shows user activity tabs', async () => {
+    const submittedPost = post(1, 'Keyboard shortcuts')
+    const votedPost = post(2, 'Slack webhooks')
+    stubSettings({ submitted: [submittedPost], voted: [votedPost, submittedPost] })
 
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -214,5 +207,23 @@ describe('Settings page', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'System' }))
     expect(getThemePreference()).toBe('system')
     expect(document.documentElement.dataset.theme).toBeUndefined()
+
+    // Under the cap, no truncation hint.
+    expect(screen.queryByText(/Showing the latest/)).toBeNull()
+  })
+
+  it('hints when an activity list hits the 50-item cap', async () => {
+    const many = Array.from({ length: 50 }, (_, i) => post(i + 1, `Idea ${i + 1}`))
+    stubSettings({ submitted: many, voted: [] })
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <Settings />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('Showing the latest 50 only.')).toBeTruthy()
   })
 })
