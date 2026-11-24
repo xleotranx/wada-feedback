@@ -2,7 +2,9 @@ import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from 'wouter'
 import { roadmapQuery } from '../api/queries'
 import { STATUS_LABEL, type Post, type Status } from '../api/types'
+import { CommentIcon } from '../components/Icons'
 import { StatusBadge } from '../components/StatusBadge'
+import { VoteButton } from '../components/VoteButton'
 import { postParam } from '../components/text'
 import s from './roadmap.module.css'
 
@@ -27,18 +29,28 @@ export function RoadmapPage() {
               <StatusBadge status={col.status} />
               <span className={s.count}>{col.posts.length}</span>
             </div>
-            {col.posts.length === 0 ? (
-              <p className={`${s.empty} small`}>Nothing here right now.</p>
-            ) : (
-              col.posts.map((p) => (
-                <Link key={p.id} href={`/p/${postParam(p)}`} className={s.card}>
-                  <span className={s.votes}>
-                    <span aria-hidden="true">▲</span> {p.votes}
-                  </span>
-                  <span className={s.title}>{p.title}</span>
-                </Link>
-              ))
-            )}
+            <div className={s.colBody}>
+              {col.posts.length === 0 ? (
+                <p className={`${s.empty} small`}>Nothing here right now.</p>
+              ) : (
+                col.posts.map((p) => (
+                  <article key={p.id} className={s.card}>
+                    <div className={s.cardMain}>
+                      <Link href={`/p/${postParam(p)}`} className={s.title}>
+                        {p.title}
+                      </Link>
+                      {p.comments > 0 && (
+                        <span className={s.comments} aria-label={p.comments === 1 ? '1 comment' : `${p.comments} comments`}>
+                          <CommentIcon size={12} />
+                          <span>{p.comments}</span>
+                        </span>
+                      )}
+                    </div>
+                    <VoteButton post={p} size="sm" />
+                  </article>
+                ))
+              )}
+            </div>
           </section>
         ))}
       </div>

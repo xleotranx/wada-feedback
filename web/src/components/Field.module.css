@@ -1,27 +1,31 @@
 .field {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: 6px;
 }
 
 /* Labels support the value; they never compete with it. */
 .label {
   font-size: var(--fs-sm);
   font-weight: 500;
-  color: var(--muted);
+  color: var(--text);
   line-height: 1.4;
 }
 
 .control {
   width: 100%;
   padding: var(--sp-2) var(--sp-3);
-  min-height: 44px;
-  background: var(--bg);
+  min-height: 40px;
+  background: var(--surface-elevated);
   border: 1px solid var(--border-control);
   border-radius: var(--radius);
+  box-shadow: var(--shadow-xs);
+  color: var(--text);
+  font-size: var(--fs-md);
   transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
 }
 
 .control:hover {
@@ -40,7 +44,7 @@
 }
 
 textarea.control {
-  min-height: 128px;
+  min-height: 120px;
   resize: vertical;
   line-height: var(--lh-body);
   padding-block: var(--sp-3);
@@ -50,7 +54,7 @@ textarea.control {
   display: flex;
   justify-content: space-between;
   gap: var(--sp-3);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 

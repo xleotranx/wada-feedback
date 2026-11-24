@@ -4,7 +4,9 @@ import { Redirect, useLocation } from 'wouter'
 import { meQuery, useUpdateMe } from '../api/queries'
 import { Button } from '../components/Button'
 import { Input } from '../components/Field'
+import { BrandMark } from '../components/Icons'
 import { safeRedirect, useSearchParams } from '../router'
+import s from './auth.module.css'
 
 export function Welcome() {
   const params = useSearchParams()
@@ -26,31 +28,36 @@ export function Welcome() {
   }
 
   return (
-    <div className="narrow">
-      <header className="page-head">
-        <h1>What should we call you?</h1>
-        <p className="lead">This is shown next to your ideas and comments. Totally optional.</p>
-      </header>
-
-      <form className="stack" onSubmit={onSubmit}>
-        <Input
-          label="Your name (optional)"
-          placeholder="e.g. Lan"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={50}
-          error={update.error?.message}
-          autoFocus
-        />
-        <div className="actions-end">
-          <Button variant="ghost" onClick={go}>
-            Skip
-          </Button>
-          <Button type="submit" loading={update.isPending}>
-            Continue
-          </Button>
+    <div className={s.shell}>
+      <div className={s.card}>
+        <div className={s.emblem} aria-hidden="true">
+          <BrandMark size={20} />
         </div>
-      </form>
+        <header className={s.head}>
+          <h1 className={s.title}>What should we call you?</h1>
+          <p className="lead">This is shown next to your ideas and comments. Totally optional.</p>
+        </header>
+
+        <form className="stack" onSubmit={onSubmit}>
+          <Input
+            label="Your name (optional)"
+            placeholder="e.g. Lan"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={50}
+            error={update.error?.message}
+            autoFocus
+          />
+          <div className="actions-end">
+            <Button variant="ghost" onClick={go}>
+              Skip
+            </Button>
+            <Button type="submit" loading={update.isPending}>
+              Continue
+            </Button>
+          </div>
+        </form>
+      </div>
     </div>
   )
 }

@@ -1,22 +1,29 @@
 import { Link } from 'wouter'
 import { buttonClass } from '../components/Button'
+import { MailIcon } from '../components/Icons'
 import { useSearchParams } from '../router'
+import s from './auth.module.css'
 
 export function CheckInbox() {
   const { email } = useSearchParams()
   return (
-    <div className="narrow">
-      <header className="page-head">
-        <h1>Check your inbox</h1>
-        <p className="lead">
-          We sent a sign-in link to <strong>{email || 'your email'}</strong>. Click it and you&apos;re in.
-        </p>
-      </header>
-      <p className="muted small">The link expires in 15 minutes. If you don&apos;t see it, check your spam folder.</p>
-      <div className="error-note">
-        <Link href="/signin" className={buttonClass('secondary')}>
-          Use a different email
-        </Link>
+    <div className={s.shell}>
+      <div className={s.card}>
+        <div className={s.emblem} aria-hidden="true">
+          <MailIcon size={19} />
+        </div>
+        <header className={s.head}>
+          <h1 className={s.title}>Check your inbox</h1>
+          <p className="lead">
+            We sent a sign-in link to <strong>{email || 'your email'}</strong>. Click it and you&apos;re in.
+          </p>
+        </header>
+        <p className={s.note}>The link expires in 15 minutes. If you don&apos;t see it, check your spam folder.</p>
+        <div className={s.actions}>
+          <Link href="/signin" className={buttonClass('secondary', true)}>
+            Use a different email
+          </Link>
+        </div>
       </div>
     </div>
   )

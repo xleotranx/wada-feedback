@@ -2,20 +2,23 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--sp-2);
-  min-height: 40px;
+  gap: 6px;
+  min-height: 36px;
   padding: 0 var(--sp-4);
   border: 1px solid transparent;
   border-radius: var(--radius);
+  font-size: var(--fs-sm);
   font-weight: 500;
+  letter-spacing: -0.005em;
   cursor: pointer;
   white-space: nowrap;
   text-decoration: none !important;
   transition:
-    background 0.15s,
-    border-color 0.15s,
-    color 0.15s,
-    transform 0.06s;
+    background var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    transform 80ms var(--ease);
 }
 
 .btn:hover {
@@ -23,50 +26,65 @@
 }
 
 .btn:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: scale(0.985);
 }
 
-/* Inline actions in dense rows: still tappable, but never a 40px tower. */
+/* Inline actions in dense rows: still tappable, compact height. */
 .sm {
   min-height: 28px;
   padding: 0 var(--sp-2);
   border-radius: var(--radius-sm);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs);
 }
 
-/* Disabled is a real, neutral state — not a washed-out brand color. */
+.iconOnly {
+  padding: 0;
+  width: 34px;
+  min-height: 34px;
+}
+
+.iconOnly.sm {
+  width: 28px;
+  min-height: 28px;
+}
+
 .btn:disabled {
   cursor: not-allowed;
 }
 
 .primary {
-  background: var(--accent);
-  color: var(--accent-contrast);
+  background: var(--ink);
+  color: var(--ink-contrast);
+  box-shadow: var(--shadow-xs), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--ink-hover);
+  box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 .primary:disabled {
   background: var(--surface-2);
   color: var(--subtle);
+  box-shadow: none;
 }
 
 .secondary {
-  background: var(--bg);
+  background: var(--surface-elevated);
   border-color: var(--border-control);
   color: var(--text);
+  box-shadow: var(--shadow-xs);
 }
 
 .secondary:hover:not(:disabled) {
-  background: var(--surface);
+  background: var(--surface-hover);
   border-color: var(--border-hover);
 }
 
 .secondary:disabled {
   color: var(--subtle);
   border-color: var(--border);
+  box-shadow: none;
 }
 
 .ghost {

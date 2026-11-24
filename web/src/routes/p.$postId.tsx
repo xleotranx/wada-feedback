@@ -13,9 +13,11 @@ import {
   useUpdatePost,
 } from '../api/queries'
 import { isClosed, STATUSES, STATUS_LABEL, type Post, type Status } from '../api/types'
+import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { CommentItem } from '../components/CommentItem'
 import { fieldClass, Input, Textarea } from '../components/Field'
+import { ArrowLeftIcon, ChevronDownIcon, LockIcon, SlidersIcon, SparkleIcon } from '../components/Icons'
 import { StatusBadge } from '../components/StatusBadge'
 import { toast } from '../components/Toast'
 import { VoteButton } from '../components/VoteButton'
@@ -53,35 +55,42 @@ export function PostDetail() {
   const createComment = useCreateComment(post.id)
   const delComment = useDeleteComment(post.id)
 
-  function onComment(e: FormEvent) {
-    e.preventDefault()
-    if (!commentBody.trim()) return
+  function submitComment() {
+    if (!commentBody.trim() || createComment.isPending) return
     createComment.mutate(commentBody, {
       onSuccess: () => setCommentBody(''),
       onError: (err) => toast.error(err.message),
     })
   }
 
+  function onComment(e: FormEvent) {
+    e.preventDefault()
+    submitComment()
+  }
+
   return (
     <div>
       <Link href="/" className="back">
-        ← All ideas
+        <ArrowLeftIcon size={15} />
+        <span>All ideas</span>
       </Link>
 
       {editing ? (
-        <EditForm post={post} onDone={() => setEditing(false)} />
+        <div className={s.articleCard}>
+          <EditForm post={post} onDone={() => setEditing(false)} />
+        </div>
       ) : (
-        <article>
+        <article className={s.articleCard}>
           <div className={s.top}>
             <VoteButton post={post} />
             <div className={s.heading}>
               <h1>{post.title}</h1>
               <div className={s.meta}>
                 <StatusBadge status={post.status} />
-                <span className={s.dot} aria-hidden="true">
-                  ·
+                <span className={s.authorWrap}>
+                  <Avatar name={post.author.name} size="sm" isAdmin={post.author.isAdmin} />
+                  <span>{post.author.name}</span>
                 </span>
-                <span>by {post.author.name}</span>
                 <span className={s.dot} aria-hidden="true">
                   ·
                 </span>
@@ -139,7 +148,10 @@ export function PostDetail() {
 
           {post.response && (
             <aside className={s.response} aria-label="Official response">
-              <p className={s.responseHead}>Official response — {post.responseBy || `${me.siteName} team`}</p>
+              <p className={s.responseHead}>
+                <SparkleIcon size={14} className={s.responseIcon} />
+                <span>Official response — {post.responseBy || `${me.siteName} team`}</span>
+              </p>
               <p className="prose prewrap">
                 <Linkify text={post.response} />
               </p>
@@ -151,9 +163,15 @@ export function PostDetail() {
       {user?.isAdmin && <AdminBox key={`${post.status}:${post.response ?? ''}`} post={post} />}
 
       <section className={s.comments} aria-label="Comments">
-        <h2 className={s.commentsTitle}>
-          {comments.length === 0 ? 'Comments' : comments.length === 1 ? '1 comment' : `${comments.length} comments`}
-        </h2>
+        <div className={s.commentsHeader}>
+          <h2 className={s.commentsTitle}>
+            {comments.length === 0 ? 'Discussion' : comments.length === 1 ? '1 comment' : `${comments.length} comments`}
+          </h2>
+        </div>
+
+        {comments.length === 0 && (
+          <p className={`${s.noComments} muted small`}>No comments yet. Share your thoughts below.</p>
+        )}
 
         {comments.map((c) => (
           <CommentItem
@@ -170,26 +188,40 @@ export function PostDetail() {
 
         <div className={s.commentForm}>
           {closed && !user?.isAdmin ? (
-            <p className="muted small">This idea is closed, so new comments are turned off.</p>
+            <p className={s.closedNote}>
+              <LockIcon size={14} />
+              <span>This idea is closed, so new comments are turned off.</span>
+            </p>
           ) : !user ? (
             <p className="muted small">
               <Link href={buildUrl('/signin', { redirect: `/p/${postParam(post)}` })}>Sign in</Link> to leave a
               comment.
             </p>
           ) : (
-            <form className="stack" onSubmit={onComment}>
+            <form className={s.composer} onSubmit={onComment}>
               <Textarea
                 label={<span className="visually-hidden">Your comment</span>}
                 placeholder="Write a comment…"
                 value={commentBody}
                 onChange={(e) => setCommentBody(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                    e.preventDefault()
+                    submitComment()
+                  }
+                }}
                 maxLength={2000}
                 counter
                 style={{ minHeight: 96 }}
               />
-              <div className={s.actions}>
+              <div className={s.composerFoot}>
+                <span className={s.shortcutHint} aria-hidden="true">
+                  <kbd className="kbd">⌘</kbd>
+                  <kbd className="kbd">↵</kbd>
+                  <span>to send</span>
+                </span>
                 <Button type="submit" loading={createComment.isPending} disabled={!commentBody.trim()}>
-                  Send
+                  Comment
                 </Button>
               </div>
             </form>
@@ -262,7 +294,13 @@ function AdminBox({ post }: { post: Post }) {
 
   return (
     <details className={s.admin}>
-      <summary>Team controls — status &amp; official response</summary>
+      <summary className={s.adminSummary}>
+        <span className={s.adminTitle}>
+          <SlidersIcon size={14} />
+          <span>Team controls — status &amp; official response</span>
+        </span>
+        <ChevronDownIcon size={15} className={s.chevron} />
+      </summary>
       <form className={`stack ${s.adminForm}`} onSubmit={onSubmit}>
         <div>
           <label className="small muted" htmlFor="admin-status" style={{ display: 'block', marginBottom: 6 }}>

@@ -1,6 +1,11 @@
 .header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
   border-bottom: 1px solid var(--border);
-  background: var(--bg);
+  background: var(--header-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 .inner {
@@ -8,14 +13,17 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-4);
-  min-height: 60px;
+  min-height: 56px;
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
   color: var(--text);
-  font-size: 1.0625rem;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-size: var(--fs-md);
+  font-weight: 650;
+  letter-spacing: -0.02em;
   white-space: nowrap;
 }
 
@@ -23,37 +31,103 @@
   text-decoration: none;
 }
 
+.brandMark {
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
 .nav {
   display: flex;
   align-items: center;
-  gap: var(--sp-4);
+  gap: var(--sp-2);
   font-size: var(--fs-sm);
   min-width: 0;
+}
+
+.links {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .link {
   display: inline-flex;
   align-items: center;
-  min-height: 32px;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
   font-weight: 500;
   white-space: nowrap;
+  transition:
+    color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
 }
 
-.link:hover,
-.link[data-status='active'] {
+.link:hover {
   color: var(--text);
+  background: var(--surface-2);
   text-decoration: none;
 }
 
 .link[data-status='active'] {
+  color: var(--text);
+  background: var(--surface-2);
   font-weight: 600;
+}
+
+.sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-strong);
+  margin-inline: 2px;
+}
+
+.userGroup {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.userLink {
+  padding-left: 6px;
+}
+
+.signInLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-control);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-xs);
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
+}
+
+.signInLink:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-hover);
+  text-decoration: none;
+}
+
+.signInLink[data-status='active'] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* Display names can be long; the nav must never push the page sideways. */
 .userLabel {
   display: inline-block;
-  max-width: 12rem;
+  max-width: 10rem;
   overflow: hidden;
   text-overflow: ellipsis;
   vertical-align: bottom;
@@ -62,28 +136,24 @@
 @media (max-width: 560px) {
   .inner {
     flex-wrap: wrap;
-    gap: var(--sp-1) var(--sp-4);
+    gap: var(--sp-2);
     padding-block: var(--sp-2);
-    min-height: 56px;
-  }
-
-  .brand {
-    font-size: var(--fs-md);
+    min-height: 52px;
   }
 
   .nav {
-    gap: var(--sp-2);
-    font-size: 0.8125rem;
+    gap: var(--sp-1);
+    font-size: var(--fs-xs);
     margin-left: auto;
   }
 
-  /* Keep "Sign out" at the same optical size as its siblings. */
-  .nav button {
-    font-size: inherit;
+  .link {
+    padding: 0 var(--sp-2);
+    min-height: 32px;
   }
 
-  .link {
-    min-height: 36px;
+  .sep {
+    display: none;
   }
 
   .userLabel {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { CheckIcon } from './Icons'
 import s from './Toast.module.css'
 
 type Item = { id: number; text: string; kind: 'info' | 'error' }
@@ -33,7 +34,8 @@ export function ToastHost() {
       className={`${s.toast} ${item.kind === 'error' ? s.error : ''}`}
       onClick={() => setItem(null)}
     >
-      {item.text}
+      {item.kind === 'info' ? <CheckIcon size={14} className={s.icon} /> : <span className={s.dot} aria-hidden="true" />}
+      <span>{item.text}</span>
     </div>
   )
 }

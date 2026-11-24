@@ -39,7 +39,7 @@ export function App() {
         <QueryErrorResetBoundary>
           {({ reset }) => (
             <ErrorBoundary resetKey={location} onReset={reset}>
-              <Suspense fallback={null}>
+              <Suspense fallback={<PageSkeleton />}>
                 <Switch>
                   <Route path="/" component={Board} />
                   <Route path="/new" component={NewIdea} />
@@ -57,6 +57,18 @@ export function App() {
       </main>
       <ToastHost />
     </>
+  )
+}
+
+function PageSkeleton() {
+  return (
+    <div className="page-skeleton" aria-busy="true" aria-label="Loading">
+      <div className="skel-bar" style={{ width: '42%', height: 28 }} />
+      <div className="skel-bar" style={{ width: '64%', height: 18 }} />
+      <div className="skel-bar" style={{ width: '100%', height: 76, marginTop: 16 }} />
+      <div className="skel-bar" style={{ width: '100%', height: 76 }} />
+      <div className="skel-bar" style={{ width: '100%', height: 76 }} />
+    </div>
   )
 }
 

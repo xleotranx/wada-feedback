@@ -4,6 +4,7 @@ import { Link, Redirect, useLocation } from 'wouter'
 import { meQuery, similarQuery, useCreatePost } from '../api/queries'
 import { Button } from '../components/Button'
 import { Input, Textarea } from '../components/Field'
+import { ArrowLeftIcon, ChevronUpIcon, SparkleIcon } from '../components/Icons'
 import { StatusBadge } from '../components/StatusBadge'
 import { postParam } from '../components/text'
 import { buildUrl } from '../router'
@@ -39,9 +40,10 @@ export function NewIdea() {
   }
 
   return (
-    <div>
+    <div className={s.wrap}>
       <Link href="/" className="back">
-        ← All ideas
+        <ArrowLeftIcon size={15} />
+        <span>All ideas</span>
       </Link>
 
       <header className="page-head">
@@ -49,7 +51,7 @@ export function NewIdea() {
         <p className="lead">Thanks! We read every idea.</p>
       </header>
 
-      <form className={`stack ${s.form}`} onSubmit={onSubmit}>
+      <form className={`stack ${s.formCard}`} onSubmit={onSubmit}>
         <Input
           label="Title"
           placeholder="Short, clear summary"
@@ -65,13 +67,21 @@ export function NewIdea() {
 
         {similar.length > 0 && (
           <aside className={s.similar} aria-label="Similar ideas already posted">
-            <p className={s.heading}>Similar ideas already posted — want to vote on one of these instead?</p>
+            <p className={s.heading}>
+              <SparkleIcon size={14} className={s.headingIcon} />
+              <span>Similar ideas already posted — want to vote on one instead?</span>
+            </p>
             <ul className={s.list}>
               {similar.map((p) => (
                 <li key={p.id} className={s.item}>
                   <div className={s.itemMain}>
-                    <span className={s.votes}>▲ {p.votes}</span>
-                    <Link href={`/p/${postParam(p)}`}>{p.title}</Link>
+                    <span className={s.votes}>
+                      <ChevronUpIcon size={12} />
+                      <span>{p.votes}</span>
+                    </span>
+                    <Link href={`/p/${postParam(p)}`} className={s.itemLink}>
+                      {p.title}
+                    </Link>
                   </div>
                   <StatusBadge status={p.status} />
                 </li>

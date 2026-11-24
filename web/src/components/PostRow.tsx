@@ -2,9 +2,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'wouter'
 import { commentsQuery, postQuery } from '../api/queries'
 import type { Post } from '../api/types'
+import { Avatar } from './Avatar'
+import { CommentIcon } from './Icons'
 import { StatusBadge } from './StatusBadge'
 import { VoteButton } from './VoteButton'
-import { postParam } from './text'
+import { postParam, timeAgo } from './text'
 import s from './PostRow.module.css'
 
 export function PostRow({ post }: { post: Post }) {
@@ -23,16 +25,28 @@ export function PostRow({ post }: { post: Post }) {
         </Link>
         <div className={s.meta}>
           <StatusBadge status={post.status} />
-          {post.comments > 0 && (
-            <>
-              <span className={s.dot} aria-hidden="true">
-                ·
-              </span>
-              <span>{post.comments === 1 ? '1 comment' : `${post.comments} comments`}</span>
-            </>
-          )}
+          <span className={s.authorWrap}>
+            <Avatar name={post.author.name} size="sm" isAdmin={post.author.isAdmin} />
+            <span>{post.author.name}</span>
+          </span>
+          <span className={s.dot} aria-hidden="true">
+            ·
+          </span>
+          <span>{timeAgo(post.createdAt)}</span>
         </div>
       </div>
+      {post.comments > 0 && (
+        <Link
+          href={`/p/${postParam(post)}`}
+          className={s.commentCount}
+          onMouseEnter={prefetch}
+          onFocus={prefetch}
+          aria-label={post.comments === 1 ? '1 comment' : `${post.comments} comments`}
+        >
+          <CommentIcon size={14} />
+          <span>{post.comments}</span>
+        </Link>
+      )}
     </article>
   )
 }
