@@ -11,9 +11,12 @@ import s from './VoteButton.module.css'
 export function VoteButton({
   post,
   size = 'md',
+  showLabel = true,
 }: {
   post: Pick<Post, 'id' | 'title' | 'votes' | 'voted' | 'status' | 'mergedInto'>
   size?: 'md' | 'sm'
+  /** Row lists show the arrow and count only; the label would repeat on every line. */
+  showLabel?: boolean
 }) {
   const { data: me } = useQuery(meQuery)
   const t = useT()
@@ -21,6 +24,7 @@ export function VoteButton({
   const [location, navigate] = useLocation()
   const search = useSearch()
   const closed = isClosed(post.status) || Boolean(post.mergedInto)
+  const labeled = size === 'md' && showLabel
 
   function onClick() {
     if (closed) return
@@ -35,7 +39,14 @@ export function VoteButton({
   return (
     <button
       type="button"
-      className={[s.vote, size === 'sm' && s.sm, post.voted && s.voted].filter(Boolean).join(' ')}
+      className={[
+        s.vote,
+        size === 'sm' && s.sm,
+        size === 'md' && !labeled && s.compact,
+        post.voted && s.voted,
+      ]
+        .filter(Boolean)
+        .join(' ')}
       onClick={onClick}
       disabled={closed}
       aria-pressed={post.voted}
@@ -54,7 +65,7 @@ export function VoteButton({
     >
       <TriangleUpIcon size={size === 'sm' ? 11 : 12} className={s.arrow} />
       <span className={s.count}>{post.votes}</span>
-      {size === 'md' && (
+      {labeled && (
         <span className={s.label}>{closed ? t('vote.closed') : post.voted ? t('vote.voted') : t('vote.vote')}</span>
       )}
     </button>

@@ -1,4 +1,5 @@
 .row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--sp-4);
@@ -11,7 +12,8 @@
   border-bottom: none;
 }
 
-.row:hover {
+.row:hover,
+.row:focus-within {
   background: var(--surface-hover);
 }
 
@@ -31,6 +33,14 @@
   transition: color var(--dur-fast) var(--ease);
 }
 
+/* The title link covers the row so the hover state is honest: the whole row
+   opens the idea. Vote and comment controls sit above this overlay. */
+.title::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
 .title:hover {
   color: var(--accent);
   text-decoration: none;
@@ -45,12 +55,29 @@
   font-size: var(--fs-xs);
   color: var(--muted);
   line-height: 1.4;
+  min-width: 0;
+}
+
+/* Name and timestamp wrap as one unit, so the separator never strands at the
+   end of a line on narrow screens. */
+.byline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .authorWrap {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
+}
+
+.authorName {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dot {
@@ -70,6 +97,8 @@
 }
 
 .commentCount {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 5px;

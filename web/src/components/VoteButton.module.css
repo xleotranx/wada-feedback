@@ -26,6 +26,35 @@
     transform 80ms var(--ease);
 }
 
+/* List rows: the count is the value, the arrow the affordance; the word
+   "Vote" on every row would out-shout the titles. */
+.compact {
+  position: relative;
+  z-index: 1;
+  width: var(--sp-12);
+  min-width: var(--sp-12);
+  min-height: var(--sp-12);
+  gap: 0;
+  padding: var(--sp-1) 0;
+  font-size: var(--fs-md);
+}
+
+.compact:not(.voted) {
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: none;
+}
+
+.compact:not(.voted):hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+/* Keep the voting column solid on closed rows; the muted count and the status
+   badge carry the "can't vote" meaning. */
+.compact:not(.voted):disabled {
+  border-color: var(--border);
+}
+
 .sm {
   flex-direction: row;
   gap: 4px;

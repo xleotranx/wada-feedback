@@ -147,55 +147,71 @@ export function Board() {
           </div>
         </div>
 
-        <nav className={s.statusBar} aria-label={t('board.filterStatus')}>
-          <Link
-            href={buildUrl('/', { sort: search.sort, category: search.category, q: search.q })}
-            className={!search.status ? `${s.statusPill} ${s.statusPillActive}` : s.statusPill}
-            aria-current={!search.status ? 'true' : undefined}
-          >
-            {t('board.all')}
-          </Link>
-          {STATUSES.map((st) => {
-            const isActive = search.status === st
-            return (
-              <Link
-                key={st}
-                href={buildUrl('/', { sort: search.sort, status: st, category: search.category, q: search.q })}
-                className={isActive ? `${s.statusPill} ${s.statusPillActive}` : s.statusPill}
-                data-status={st}
-                aria-current={isActive ? 'true' : undefined}
-              >
-                <span className={`${s.statusDot} ${s[st]}`} aria-hidden="true" />
-                <span>{t(`status.${st}`)}</span>
-              </Link>
-            )
-          })}
-        </nav>
-
-        {categories.length > 0 && (
-          <nav className={s.statusBar} aria-label={t('board.filterCategory')}>
+        {/* Two filter dimensions, one labelled rail: the label names the group,
+            the chips are the values. */}
+        <div className={s.filters}>
+          <span className={s.filterLabel} aria-hidden="true">
+            {t('board.statusLabel')}
+          </span>
+          <nav className={s.chipRow} aria-label={t('board.filterStatus')}>
             <Link
-              href={buildUrl('/', { sort: search.sort, status: search.status, q: search.q })}
-              className={!search.category ? `${s.statusPill} ${s.statusPillActive}` : s.statusPill}
-              aria-current={!search.category ? 'true' : undefined}
+              href={buildUrl('/', { sort: search.sort, category: search.category, q: search.q })}
+              className={!search.status ? `${s.chip} ${s.chipActive}` : s.chip}
+              aria-current={!search.status ? 'true' : undefined}
             >
-              {t('board.allCategories')}
+              {t('board.all')}
             </Link>
-            {categories.map((cat) => {
-              const isActive = search.category === cat.slug
+            {STATUSES.map((st) => {
+              const isActive = search.status === st
               return (
                 <Link
-                  key={cat.id}
-                  href={buildUrl('/', { sort: search.sort, status: search.status, category: cat.slug, q: search.q })}
-                  className={isActive ? `${s.statusPill} ${s.statusPillActive}` : s.statusPill}
+                  key={st}
+                  href={buildUrl('/', { sort: search.sort, status: st, category: search.category, q: search.q })}
+                  className={isActive ? `${s.chip} ${s.chipActive}` : s.chip}
                   aria-current={isActive ? 'true' : undefined}
                 >
-                  <span>{cat.name}</span>
+                  <span className={`${s.statusDot} ${s[st]}`} aria-hidden="true" />
+                  <span>{t(`status.${st}`)}</span>
                 </Link>
               )
             })}
           </nav>
-        )}
+
+          {categories.length > 0 && (
+            <>
+              <span className={s.filterLabel} aria-hidden="true">
+                {t('board.topicLabel')}
+              </span>
+              <nav className={s.chipRow} aria-label={t('board.filterCategory')}>
+                <Link
+                  href={buildUrl('/', { sort: search.sort, status: search.status, q: search.q })}
+                  className={!search.category ? `${s.chip} ${s.chipActive}` : s.chip}
+                  aria-current={!search.category ? 'true' : undefined}
+                >
+                  {t('board.allCategories')}
+                </Link>
+                {categories.map((cat) => {
+                  const isActive = search.category === cat.slug
+                  return (
+                    <Link
+                      key={cat.id}
+                      href={buildUrl('/', {
+                        sort: search.sort,
+                        status: search.status,
+                        category: cat.slug,
+                        q: search.q,
+                      })}
+                      className={isActive ? `${s.chip} ${s.chipActive}` : s.chip}
+                      aria-current={isActive ? 'true' : undefined}
+                    >
+                      <span>{cat.name}</span>
+                    </Link>
+                  )
+                })}
+              </nav>
+            </>
+          )}
+        </div>
       </div>
 
       {posts.length === 0 ? (

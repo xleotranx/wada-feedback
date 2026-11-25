@@ -20,7 +20,7 @@ export function PostRow({ post }: { post: Post }) {
 
   return (
     <article className={s.row}>
-      <VoteButton post={post} />
+      <VoteButton post={post} showLabel={false} />
       <div className={s.body}>
         <Link href={`/p/${postParam(post)}`} className={s.title} onMouseEnter={prefetch} onFocus={prefetch}>
           {post.title}
@@ -28,14 +28,16 @@ export function PostRow({ post }: { post: Post }) {
         <div className={s.meta}>
           <StatusBadge status={post.status} />
           {post.category && <span className={s.category}>{post.category.name}</span>}
-          <span className={s.authorWrap}>
-            <Avatar name={post.author.name} size="sm" isAdmin={post.author.isAdmin} />
-            <span>{post.author.name}</span>
+          <span className={s.byline}>
+            <span className={s.authorWrap}>
+              <Avatar name={post.author.name} size="sm" isAdmin={post.author.isAdmin} />
+              <span className={s.authorName}>{post.author.name}</span>
+            </span>
+            <span className={s.dot} aria-hidden="true">
+              ·
+            </span>
+            <span>{timeAgo(post.createdAt)}</span>
           </span>
-          <span className={s.dot} aria-hidden="true">
-            ·
-          </span>
-          <span>{timeAgo(post.createdAt)}</span>
         </div>
       </div>
       {post.comments > 0 && (

@@ -14,8 +14,8 @@
 .toolbar {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-5);
+  gap: var(--sp-4);
+  margin-bottom: var(--sp-6);
 }
 
 .toolbarTop {
@@ -24,6 +24,26 @@
   justify-content: space-between;
   gap: var(--sp-3);
   flex-wrap: wrap;
+}
+
+/* Sort and search are the view controls; filters get their own labelled rail. */
+.filters {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  column-gap: var(--sp-3);
+  row-gap: var(--sp-2);
+}
+
+/* The label names the dimension; the chips are the values. */
+.filterLabel {
+  padding-top: var(--sp-2);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--subtle);
 }
 
 /* Two mutually exclusive views, one control — reads as a toggle, not as links. */
@@ -139,49 +159,42 @@
   background: var(--surface-2);
 }
 
-.statusBar {
+.chipRow {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  scrollbar-width: none;
+  min-width: 0;
 }
 
-.statusBar::-webkit-scrollbar {
-  display: none;
-}
-
-.statusPill {
+.chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: 28px;
   padding: 0 10px;
   border-radius: var(--radius-pill);
-  border: 1px solid transparent;
-  background: transparent;
   color: var(--muted);
   font-size: var(--fs-xs);
   font-weight: 500;
   white-space: nowrap;
   transition:
     color var(--dur-fast) var(--ease),
-    background var(--dur-fast) var(--ease),
-    border-color var(--dur-fast) var(--ease);
+    background var(--dur-fast) var(--ease);
 }
 
-.statusPill:hover {
+.chip:hover {
   color: var(--text);
   background: var(--surface);
   text-decoration: none;
 }
 
-.statusPillActive {
+/* Selected is a fill, not a raised button: no border or shadow to compete with
+   the content below. */
+.chipActive,
+.chipActive:hover {
   color: var(--text);
-  background: var(--surface-elevated);
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-xs);
+  background: var(--surface-2);
   font-weight: 600;
 }
 
@@ -230,11 +243,15 @@
 }
 
 @media (max-width: 560px) {
-  /* A hidden scrollbar left "Declined" off-screen with nothing to hint at it. */
-  .statusBar {
-    flex-wrap: wrap;
-    row-gap: var(--sp-1);
-    overflow-x: visible;
+  /* Chips wrap on their own; the labels would only add three more lines of
+     chrome above the list. The navs keep their own aria-label. */
+  .filters {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--sp-3);
+  }
+
+  .filterLabel {
+    display: none;
   }
 
   .hero {
@@ -248,10 +265,22 @@
     width: auto;
   }
 
+  /* Matches the 44px segmented control beside it, which is also a comfier tap. */
+  .search {
+    min-height: 44px;
+  }
+
   /* Touch: filters and sort would otherwise be 28px tall. */
-  .statusPill,
+  .chip,
   .segment {
     min-height: 36px;
+  }
+
+  .chip {
+    /* "All" would otherwise shrink into a circle next to the longer statuses. */
+    min-width: var(--sp-12);
+    justify-content: center;
+    padding: 0 var(--sp-3);
   }
 
   .clearBtn {
