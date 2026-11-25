@@ -77,24 +77,6 @@
   font-weight: 600;
 }
 
-.sep {
-  width: 1px;
-  height: 16px;
-  background: var(--border-strong);
-  margin-inline: 2px;
-}
-
-.userGroup {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  min-width: 0;
-}
-
-.userLink {
-  padding-left: 6px;
-}
-
 .signInLink {
   display: inline-flex;
   align-items: center;
@@ -124,13 +106,129 @@
   color: var(--accent);
 }
 
-/* Display names can be long; the nav must never push the page sideways. */
-.userLabel {
-  display: inline-block;
-  max-width: 10rem;
+/* Account: one avatar opens the menu. The name, email, admin link and sign-out
+   live inside the panel instead of taking up the bar. */
+.account {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.accountTrigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 34px;
+  min-width: 40px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  list-style: none;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.accountChevron {
+  color: var(--muted);
+  transition:
+    color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.accountTrigger:hover .accountChevron,
+.account[open] .accountChevron {
+  color: var(--text);
+}
+
+.account[open] .accountChevron {
+  transform: rotate(180deg);
+}
+
+.accountTrigger::-webkit-details-marker {
+  display: none;
+}
+
+.accountTrigger:hover,
+.account[open] .accountTrigger {
+  background: var(--surface-2);
+}
+
+.accountPanel {
+  position: absolute;
+  top: calc(100% + var(--sp-3));
+  right: 0;
+  z-index: 10;
+  width: 240px;
+  max-width: calc(100vw - var(--sp-8));
+  padding: var(--sp-2);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+}
+
+.accountIdentity {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.accountWho {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.accountName {
   overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.3;
   text-overflow: ellipsis;
-  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.accountEmail {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accountItems {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: var(--sp-1);
+}
+
+.accountItem {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 var(--sp-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.accountItem:hover {
+  background: var(--surface-2);
+  text-decoration: none;
 }
 
 @media (max-width: 560px) {
@@ -155,11 +253,7 @@
     min-height: 32px;
   }
 
-  .sep {
-    display: none;
-  }
-
-  .userLabel {
-    max-width: 4.5rem;
+  .accountItem {
+    min-height: 40px;
   }
 }

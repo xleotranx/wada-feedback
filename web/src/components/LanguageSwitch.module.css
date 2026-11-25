@@ -33,9 +33,35 @@
   box-shadow: var(--shadow-xs);
 }
 
+/* In the header the picker is two quiet labels, not a second segmented control. */
+.compact {
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+}
+
 .compact .option {
-  min-height: 24px;
-  padding: 0 var(--sp-2);
+  min-height: 30px;
+  padding: 0 var(--sp-1);
   font-size: var(--fs-xs);
   letter-spacing: 0.02em;
+}
+
+.compact .option:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.compact .active {
+  background: transparent;
+  box-shadow: none;
+}
+
+.divider {
+  color: var(--subtle);
+  font-size: var(--fs-xs);
+  line-height: 1;
+  user-select: none;
 }

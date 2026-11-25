@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 import { Link, useLocation } from 'wouter'
 import { meQuery, useLogout } from '../api/queries'
 import { useT } from '../i18n'
 import { useTheme } from '../theme'
 import { Avatar } from './Avatar'
 import { Button } from './Button'
-import { BrandMark, MoonIcon, SunIcon } from './Icons'
+import { BrandMark, ChevronDownIcon, MoonIcon, SunIcon } from './Icons'
 import { LanguageSwitch } from './LanguageSwitch'
 import { toast } from './Toast'
 import s from './Header.module.css'
@@ -16,9 +17,39 @@ export function Header() {
   const logout = useLogout()
   const [location] = useLocation()
   const { resolved: theme, toggle: toggleTheme } = useTheme()
+  const accountRef = useRef<HTMLDetailsElement>(null)
   const user = me?.user
 
   const active = (path: string) => (location === path ? 'active' : undefined)
+
+  // The account popover behaves like a menu: light-dismiss and Escape close it.
+  useEffect(() => {
+    function onPointerDown(e: PointerEvent) {
+      const el = accountRef.current
+      if (el?.open && !el.contains(e.target as Node)) el.open = false
+    }
+    function onKeyDown(e: KeyboardEvent) {
+      const el = accountRef.current
+      if (e.key !== 'Escape' || !el?.open) return
+      el.open = false
+      el.querySelector('summary')?.focus()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [])
+
+  // Navigations can come from the browser chrome, not only from the menu items.
+  useEffect(() => {
+    if (accountRef.current) accountRef.current.open = false
+  }, [location])
+
+  function closeAccount() {
+    if (accountRef.current) accountRef.current.open = false
+  }
 
   return (
     <header className={s.header}>
@@ -35,37 +66,14 @@ export function Header() {
             <Link href="/roadmap" className={s.link} data-status={active('/roadmap')}>
               {t('common.roadmap')}
             </Link>
-            {user?.isAdmin && (
-              <Link href="/admin" className={s.link} data-status={active('/admin')}>
-                {t('common.admin')}
-              </Link>
-            )}
           </div>
-          <span className={s.sep} aria-hidden="true" />
-          {user ? (
-            <div className={s.userGroup}>
-              <Link
-                href="/settings"
-                className={`${s.link} ${s.userLink}`}
-                data-status={active('/settings')}
-                title={t('header.settingsFor', { email: user.email })}
-              >
-                <Avatar name={user.name || user.email} size="sm" isAdmin={user.isAdmin} />
-                <span className={s.userLabel}>{user.name || user.email}</span>
-              </Link>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => logout.mutate(undefined, { onError: (e) => toast.error(e.message) })}
-              >
-                {t('common.signOut')}
-              </Button>
-            </div>
-          ) : (
+
+          {!user && (
             <Link href="/signin" className={s.signInLink} data-status={active('/signin')}>
               {t('common.signIn')}
             </Link>
           )}
+
           <LanguageSwitch compact />
           <Button
             variant="ghost"
@@ -76,6 +84,48 @@ export function Header() {
           >
             {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
           </Button>
+
+          {user && (
+            <details className={s.account} ref={accountRef}>
+              <summary
+                className={s.accountTrigger}
+                aria-label={t('header.accountMenu')}
+                title={t('header.accountMenu')}
+              >
+                <Avatar name={user.name || user.email} size="sm" isAdmin={user.isAdmin} />
+                <ChevronDownIcon size={11} className={s.accountChevron} />
+              </summary>
+              <div className={s.accountPanel}>
+                <div className={s.accountIdentity}>
+                  <Avatar name={user.name || user.email} size="sm" isAdmin={user.isAdmin} />
+                  <div className={s.accountWho}>
+                    <span className={s.accountName}>{user.name || user.email}</span>
+                    {user.name && <span className={s.accountEmail}>{user.email}</span>}
+                  </div>
+                </div>
+                <div className={s.accountItems}>
+                  {user.isAdmin && (
+                    <Link href="/admin" className={s.accountItem} onClick={closeAccount}>
+                      {t('common.admin')}
+                    </Link>
+                  )}
+                  <Link href="/settings" className={s.accountItem} onClick={closeAccount}>
+                    {t('common.settings')}
+                  </Link>
+                  <button
+                    type="button"
+                    className={s.accountItem}
+                    onClick={() => {
+                      closeAccount()
+                      logout.mutate(undefined, { onError: (e) => toast.error(e.message) })
+                    }}
+                  >
+                    {t('common.signOut')}
+                  </button>
+                </div>
+              </div>
+            </details>
+          )}
         </nav>
       </div>
     </header>

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { Fragment } from 'react'
 import { meQuery, useUpdateMe } from '../api/queries'
 import { LANGS, setLang, useLang, useT, type Lang } from '../i18n'
 import { toast } from './Toast'
@@ -23,20 +24,26 @@ export function LanguageSwitch({ compact = false }: { compact?: boolean }) {
 
   return (
     <div className={`${s.group} ${compact ? s.compact : ''}`} role="radiogroup" aria-label={t('settings.language')}>
-      {LANGS.map((l) => (
-        <button
-          key={l}
-          type="button"
-          role="radio"
-          aria-checked={current === l}
-          aria-label={LABEL[l]}
-          lang={l}
-          title={LABEL[l]}
-          className={`${s.option} ${current === l ? s.active : ''}`}
-          onClick={() => choose(l)}
-        >
-          {compact ? SHORT[l] : LABEL[l]}
-        </button>
+      {LANGS.map((l, i) => (
+        <Fragment key={l}>
+          {compact && i > 0 && (
+            <span className={s.divider} aria-hidden="true">
+              /
+            </span>
+          )}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={current === l}
+            aria-label={LABEL[l]}
+            lang={l}
+            title={LABEL[l]}
+            className={`${s.option} ${current === l ? s.active : ''}`}
+            onClick={() => choose(l)}
+          >
+            {compact ? SHORT[l] : LABEL[l]}
+          </button>
+        </Fragment>
       ))}
     </div>
   )

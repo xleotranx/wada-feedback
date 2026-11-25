@@ -36,7 +36,7 @@ const en = {
   'errorBoundary.pageTitleError': 'Something went wrong',
 
   'header.mainNav': 'Main',
-  'header.settingsFor': 'Your settings — {email}',
+  'header.accountMenu': 'Account menu',
   'header.themeLight': 'Switch to light theme',
   'header.themeDark': 'Switch to dark theme',
 
@@ -352,7 +352,7 @@ const vi: Record<MessageKey, string> = {
   'errorBoundary.pageTitleError': 'Đã có lỗi xảy ra',
 
   'header.mainNav': 'Chính',
-  'header.settingsFor': 'Cài đặt của bạn — {email}',
+  'header.accountMenu': 'Menu tài khoản',
   'header.themeLight': 'Chuyển sang giao diện sáng',
   'header.themeDark': 'Chuyển sang giao diện tối',
 
