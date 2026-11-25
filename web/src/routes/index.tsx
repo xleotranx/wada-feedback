@@ -5,7 +5,7 @@ import { meQuery, postsQuery } from '../api/queries'
 import { isStatus, STATUSES, type BoardSearch } from '../api/types'
 import { Button, buttonClass } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
-import { PlusIcon, SearchIcon, SparkleIcon, XIcon } from '../components/Icons'
+import { ChevronDownIcon, PlusIcon, SearchIcon, SparkleIcon, XIcon } from '../components/Icons'
 import { PostRow } from '../components/PostRow'
 import { useT } from '../i18n'
 import { buildUrl, useDocumentTitle, useSearchParams } from '../router'
@@ -47,6 +47,15 @@ export function Board() {
     return () => clearTimeout(timer)
   }, [q, search.q, search.sort, search.status, search.category, navigate])
 
+  // A topic link can outlive its topic (deleted or renamed). Once the category
+  // list is known, drop the unknown slug rather than showing an empty board
+  // while the picker claims "all topics".
+  useEffect(() => {
+    if (!me?.site || !search.category) return
+    if (categories.some((c) => c.slug === search.category)) return
+    navigate(buildUrl('/', { sort: search.sort, status: search.status, q: search.q }), { replace: true })
+  }, [me?.site, categories, search.category, search.sort, search.status, search.q, navigate])
+
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return
@@ -68,6 +77,7 @@ export function Board() {
   }, [])
 
   const filtered = Boolean(search.status || search.category || search.q)
+  const activeCategory = categories.some((c) => c.slug === search.category) ? (search.category ?? '') : ''
   useDocumentTitle(t('board.pageTitle'))
 
   const heroTitle = me?.site?.heroTitle?.trim() || t('board.heroTitle')
@@ -147,8 +157,8 @@ export function Board() {
           </div>
         </div>
 
-        {/* Two filter dimensions, one labelled rail: the label names the group,
-            the chips are the values. */}
+        {/* Status is a fixed set, so it reads as chips; topics are open-ended,
+            so they get a picker that scales with however many admins add. */}
         <div className={s.filters}>
           <span className={s.filterLabel} aria-hidden="true">
             {t('board.statusLabel')}
@@ -179,36 +189,35 @@ export function Board() {
 
           {categories.length > 0 && (
             <>
-              <span className={s.filterLabel} aria-hidden="true">
+              <label className={`${s.filterLabel} ${s.topicLabel}`} htmlFor="board-topic">
                 {t('board.topicLabel')}
-              </span>
-              <nav className={s.chipRow} aria-label={t('board.filterCategory')}>
-                <Link
-                  href={buildUrl('/', { sort: search.sort, status: search.status, q: search.q })}
-                  className={!search.category ? `${s.chip} ${s.chipActive}` : s.chip}
-                  aria-current={!search.category ? 'true' : undefined}
-                >
-                  {t('board.allCategories')}
-                </Link>
-                {categories.map((cat) => {
-                  const isActive = search.category === cat.slug
-                  return (
-                    <Link
-                      key={cat.id}
-                      href={buildUrl('/', {
+              </label>
+              <div className={s.topicFilter}>
+                <select
+                  id="board-topic"
+                  className={s.topicSelect}
+                  aria-label={t('board.filterCategory')}
+                  value={activeCategory}
+                  onChange={(e) =>
+                    navigate(
+                      buildUrl('/', {
                         sort: search.sort,
                         status: search.status,
-                        category: cat.slug,
+                        category: e.target.value || undefined,
                         q: search.q,
-                      })}
-                      className={isActive ? `${s.chip} ${s.chipActive}` : s.chip}
-                      aria-current={isActive ? 'true' : undefined}
-                    >
-                      <span>{cat.name}</span>
-                    </Link>
-                  )
-                })}
-              </nav>
+                      }),
+                    )
+                  }
+                >
+                  <option value="">{t('board.allCategories')}</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.slug}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDownIcon size={13} className={s.topicChevron} />
+              </div>
             </>
           )}
         </div>

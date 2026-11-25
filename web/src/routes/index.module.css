@@ -46,6 +46,59 @@
   color: var(--subtle);
 }
 
+.topicFilter {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  width: max-content;
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* Topics are an open set, so they get a picker: the toolbar keeps its height
+   whether the admin has added three topics or thirty. */
+.topicSelect {
+  appearance: none;
+  -webkit-appearance: none;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 0 var(--sp-6) 0 10px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-xs);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.topicSelect:hover {
+  border-color: var(--border-hover);
+}
+
+.topicSelect:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--ring);
+}
+
+.topicChevron {
+  position: absolute;
+  right: var(--sp-2);
+  color: var(--muted);
+  pointer-events: none;
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.topicFilter:hover .topicChevron {
+  color: var(--text);
+}
+
 /* Two mutually exclusive views, one control — reads as a toggle, not as links. */
 .segmented {
   display: inline-flex;
@@ -247,11 +300,18 @@
      chrome above the list. The navs keep their own aria-label. */
   .filters {
     grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--sp-3);
+    row-gap: var(--sp-2);
   }
 
   .filterLabel {
     display: none;
+  }
+
+  /* The select needs a label once it sits on its own line: a selected topic
+     name alone ("Idea") doesn't say what it is. */
+  .topicLabel {
+    display: block;
+    padding-top: 0;
   }
 
   .hero {
@@ -272,8 +332,13 @@
 
   /* Touch: filters and sort would otherwise be 28px tall. */
   .chip,
-  .segment {
+  .segment,
+  .topicSelect {
     min-height: 36px;
+  }
+
+  .topicSelect {
+    font-size: var(--fs-sm);
   }
 
   .chip {
