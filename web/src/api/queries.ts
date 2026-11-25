@@ -8,7 +8,21 @@ import {
 } from '@tanstack/react-query'
 import { api } from './client'
 import type { Lang } from '../i18n'
-import type { Activity, BoardSearch, Comment, Me, Post, PostPage, Roadmap, Status, VoteResult } from './types'
+import type {
+  Activity,
+  AdminSettings,
+  AdminUser,
+  Attachment,
+  BoardSearch,
+  Category,
+  Comment,
+  Me,
+  Post,
+  PostPage,
+  Roadmap,
+  Status,
+  VoteResult,
+} from './types'
 
 // ---- queries (shared by route loaders and components) ----
 
@@ -104,10 +118,29 @@ export function useVote() {
 
 // ---- posts ----
 
+export function useUploadAttachment() {
+  return useMutation({
+    mutationFn: (file: File) => api.upload<Attachment>('/attachments', file),
+  })
+}
+
+export function useDeleteAttachment() {
+  return useMutation({
+    mutationFn: (id: number) => api.del<void>(`/attachments/${id}`),
+  })
+}
+
 export function useCreatePost() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { title: string; body: string }) => api.post<Post>('/posts', input),
+    mutationFn: (input: {
+      title: string
+      body: string
+      categoryId?: number | null
+      attachmentIds?: number[]
+      onBehalfOfEmail?: string
+      onBehalfOfName?: string
+    }) => api.post<Post>('/posts', input),
     onSuccess: (p) => {
       qc.setQueryData(['post', p.id], p)
       qc.invalidateQueries({ queryKey: ['posts'] })
@@ -119,7 +152,8 @@ export function useCreatePost() {
 export function useUpdatePost(id: number) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { title: string; body: string }) => api.patch<Post>(`/posts/${id}`, input),
+    mutationFn: (input: { title: string; body: string; categoryId?: number | null; attachmentIds?: number[] }) =>
+      api.patch<Post>(`/posts/${id}`, input),
     onSuccess: (p) => {
       qc.setQueryData(['post', id], p)
       qc.invalidateQueries({ queryKey: ['posts'] })
@@ -144,9 +178,24 @@ export function useDeletePost() {
 export function useSetStatus(id: number) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { status: Status; response: string }) => api.put<Post>(`/posts/${id}/status`, input),
+    mutationFn: (input: { status: Status; response: string; categoryId?: number | null }) =>
+      api.put<Post>(`/posts/${id}/status`, input),
     onSuccess: (p) => {
       qc.setQueryData(['post', id], p)
+      qc.invalidateQueries({ queryKey: ['posts'] })
+      qc.invalidateQueries({ queryKey: ['roadmap'] })
+      qc.invalidateQueries({ queryKey: ['activity'] })
+    },
+  })
+}
+
+export function useMergePost(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (targetId: number) => api.post<Post>(`/posts/${id}/merge`, { targetId }),
+    onSuccess: (p, targetId) => {
+      qc.setQueryData(['post', id], p)
+      qc.invalidateQueries({ queryKey: ['post', targetId] })
       qc.invalidateQueries({ queryKey: ['posts'] })
       qc.invalidateQueries({ queryKey: ['roadmap'] })
       qc.invalidateQueries({ queryKey: ['activity'] })
@@ -159,7 +208,8 @@ export function useSetStatus(id: number) {
 export function useCreateComment(postId: number) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (body: string) => api.post<Comment>(`/posts/${postId}/comments`, { body }),
+    mutationFn: (input: { body: string; attachmentIds?: number[] }) =>
+      api.post<Comment>(`/posts/${postId}/comments`, input),
     onSuccess: (c) => {
       qc.setQueryData<Comment[]>(['comments', postId], (cs) => [...(cs ?? []), c])
       patchPost(qc, postId, (p) => ({ ...p, comments: p.comments + 1 }))
@@ -204,5 +254,75 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => api.post<{ ok: boolean }>('/auth/logout'),
     onSuccess: () => qc.clear(), // drop everything personalised (voted flags, etc.)
+  })
+}
+
+// ---- admin ----
+
+export const adminSettingsQuery = queryOptions({
+  queryKey: ['admin', 'settings'],
+  queryFn: () => api.get<AdminSettings>('/admin/settings'),
+})
+
+export function useUpdateAdminSettings() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: Partial<AdminSettings> & { webhookSecret?: string }) =>
+      api.put<AdminSettings>('/admin/settings', input),
+    onSuccess: (st) => {
+      qc.setQueryData(['admin', 'settings'], st)
+      qc.invalidateQueries({ queryKey: ['me'] })
+    },
+  })
+}
+
+export function useTestWebhook() {
+  return useMutation({
+    mutationFn: () => api.post<{ ok: boolean }>('/admin/webhook/test'),
+  })
+}
+
+export function useCreateCategory() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (name: string) => api.post<Category>('/admin/categories', { name }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['me'] }),
+  })
+}
+
+export function useUpdateCategory() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, name, position }: { id: number; name: string; position?: number }) =>
+      api.patch<Category>(`/admin/categories/${id}`, { name, position }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['me'] })
+      qc.invalidateQueries({ queryKey: ['posts'] })
+    },
+  })
+}
+
+export function useDeleteCategory() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api.del<void>(`/admin/categories/${id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['me'] })
+      qc.invalidateQueries({ queryKey: ['posts'] })
+    },
+  })
+}
+
+export const adminUsersQuery = queryOptions({
+  queryKey: ['admin', 'users'],
+  queryFn: () => api.get<{ users: AdminUser[] }>('/admin/users').then((r) => r.users),
+})
+
+export function useSetUserRole() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, isAdmin }: { id: number; isAdmin: boolean }) =>
+      api.patch<AdminUser>(`/admin/users/${id}/role`, { isAdmin }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'users'] }),
   })
 }

@@ -23,6 +23,9 @@ func (s *Service) ToggleVote(ctx context.Context, u *User, postID int64) (*VoteR
 		if err != nil {
 			return err
 		}
+		if meta.MergedIntoID.Valid {
+			return ErrPostMerged
+		}
 		if Status(meta.Status).Closed() {
 			return ErrPostClosed
 		}

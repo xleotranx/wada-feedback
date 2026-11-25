@@ -88,3 +88,45 @@ func statusEmail(l lang, site, title string, status Status, response, link, unsu
 	body += fmt.Sprintf("\nDon't want these emails? Unsubscribe: %s\n", unsubscribe)
 	return
 }
+
+func newPostAdminEmail(l lang, site, authorName, title, bodyText, link, unsubscribe string) (subject, body string) {
+	if l == langVI {
+		subject = fmt.Sprintf("[%s] Ý tưởng mới: \"%s\"", site, title)
+		body = fmt.Sprintf("%s vừa gửi một phản hồi mới trên %s:\n\n\"%s\"\n", authorName, site, title)
+		if bodyText != "" {
+			body += fmt.Sprintf("\n%s\n", bodyText)
+		}
+		body += fmt.Sprintf("\nXem chi tiết: %s\n", link)
+		body += fmt.Sprintf("\nKhông muốn nhận email này? Huỷ đăng ký: %s\n", unsubscribe)
+		return
+	}
+	subject = fmt.Sprintf("[%s] New feedback: \"%s\"", site, title)
+	body = fmt.Sprintf("%s shared a new item on %s:\n\n\"%s\"\n", authorName, site, title)
+	if bodyText != "" {
+		body += fmt.Sprintf("\n%s\n", bodyText)
+	}
+	body += fmt.Sprintf("\nView it here: %s\n", link)
+	body += fmt.Sprintf("\nDon't want these emails? Unsubscribe: %s\n", unsubscribe)
+	return
+}
+
+func newCommentEmail(l lang, site, commenterName string, isAdmin bool, title, commentBody, link, unsubscribe string) (subject, body string) {
+	if l == langVI {
+		roleNote := ""
+		if isAdmin {
+			roleNote = fmt.Sprintf(" (nhóm %s)", site)
+		}
+		subject = fmt.Sprintf("Bình luận mới trên \"%s\"", title)
+		body = fmt.Sprintf("%s%s đã bình luận về \"%s\":\n\n%s\n\nXem cuộc thảo luận: %s\n\nKhông muốn nhận email này? Huỷ đăng ký: %s\n",
+			commenterName, roleNote, title, commentBody, link, unsubscribe)
+		return
+	}
+	roleNote := ""
+	if isAdmin {
+		roleNote = fmt.Sprintf(" (%s team)", site)
+	}
+	subject = fmt.Sprintf("New comment on \"%s\"", title)
+	body = fmt.Sprintf("%s%s commented on \"%s\":\n\n%s\n\nSee the discussion: %s\n\nDon't want these emails? Unsubscribe: %s\n",
+		commenterName, roleNote, title, commentBody, link, unsubscribe)
+	return
+}

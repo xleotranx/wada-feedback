@@ -171,3 +171,13 @@ export function SlidersIcon(props: IconProps) {
     </Icon>
   )
 }
+
+export function ImageIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="2.25" y="3" width="11.5" height="10" rx="1.75" />
+      <circle cx="5.75" cy="6.25" r="1" fill="currentColor" stroke="none" />
+      <path d="m2.75 11.25 3.25-3 2.25 2 2-1.75 3 2.75" />
+    </Icon>
+  )
+}

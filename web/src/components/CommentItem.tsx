@@ -3,6 +3,7 @@ import type { Comment } from '../api/types'
 import { useT } from '../i18n'
 import { Avatar } from './Avatar'
 import { Button } from './Button'
+import { ImageGallery } from './ImageGallery'
 import { Linkify, timeAgo } from './text'
 import s from './CommentItem.module.css'
 
@@ -43,6 +44,7 @@ export function CommentItem({
       <p className={`${s.body} prose prewrap`}>
         <Linkify text={comment.body} />
       </p>
+      <ImageGallery attachments={comment.attachments} />
       {confirmDelete && (
         <div className={s.confirm} role="group" aria-label={t('comment.confirmGroup')}>
           <span className={s.confirmText}>{t('comment.confirm')}</span>

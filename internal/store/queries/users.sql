@@ -1,6 +1,12 @@
 -- name: GetUserByEmail :one
 SELECT * FROM users WHERE email = ?;
 
+-- name: GetUserByID :one
+SELECT * FROM users WHERE id = ?;
+
+-- name: ListAdmins :many
+SELECT id, email, name, lang, notify_status FROM users WHERE role = 'admin';
+
 -- name: CreateUser :one
 INSERT INTO users (email, role, lang) VALUES (?, ?, ?)
 RETURNING *;
@@ -19,6 +25,15 @@ RETURNING *;
 
 -- name: SetUserRole :exec
 UPDATE users SET role = ? WHERE id = ?;
+
+-- name: ListUsers :many
+SELECT id, email, name, role, created_at
+FROM users
+ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, created_at DESC
+LIMIT 200;
+
+-- name: CountAdmins :one
+SELECT COUNT(*) FROM users WHERE role = 'admin';
 
 -- name: CreateSession :exec
 INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?);

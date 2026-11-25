@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"wada-feedback/internal/mail"
 	"wada-feedback/internal/service"
 	"wada-feedback/internal/store"
+	"wada-feedback/internal/webhook"
 	"wada-feedback/web"
 )
 
@@ -59,11 +61,23 @@ func run() error {
 	mailer := mail.NewAsync(delivery, log)
 	defer mailer.Close()
 
+	wh := webhook.NewAsync(webhook.NewHTTP(), log)
+	defer wh.Close()
+
+	uploadsDir := cfg.UploadsDir
+	if uploadsDir == "" && cfg.DatabasePath != ":memory:" {
+		uploadsDir = filepath.Join(filepath.Dir(cfg.DatabasePath), "uploads")
+	}
+
 	svc := service.New(st, mailer, service.Options{
 		BaseURL:       cfg.BaseURL,
 		SiteName:      cfg.SiteName,
 		AdminEmail:    cfg.AdminEmail,
 		SessionSecret: cfg.SessionSecret,
+		UploadsDir:    uploadsDir,
+		Webhook:       wh,
+		WebhookURL:    cfg.WebhookURL,
+		WebhookSecret: cfg.WebhookSecret,
 	}, log)
 
 	if len(os.Args) > 1 && os.Args[1] == "seed" {

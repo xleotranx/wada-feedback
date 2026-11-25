@@ -67,6 +67,25 @@ func (s *Service) RequestLink(ctx context.Context, rawEmail, redirect, locale st
 	if err != nil {
 		return err
 	}
+	if domains := s.allowedDomains(ctx); len(domains) > 0 && !s.isBootstrapAdmin(email) {
+		isExistingAdmin := false
+		if u, err := s.store.GetUserByEmail(ctx, email); err == nil && u.Role == "admin" {
+			isExistingAdmin = true
+		}
+		if !isExistingAdmin {
+			_, dom, _ := strings.Cut(email, "@")
+			allowed := false
+			for _, d := range domains {
+				if strings.EqualFold(dom, d) {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				return newErr(KindForbidden, "domain_not_allowed", "Sign-in is restricted to approved email domains.")
+			}
+		}
+	}
 	l := parseLang(locale)
 	now := s.Now()
 	n, err := s.store.CountRecentLoginTokens(ctx, db.CountRecentLoginTokensParams{
@@ -90,8 +109,20 @@ func (s *Service) RequestLink(ctx context.Context, rawEmail, redirect, locale st
 		q.Set("redirect", r)
 	}
 	link := s.opts.BaseURL + "/api/auth/verify?" + q.Encode()
-	subject, body := signInEmail(l, s.opts.SiteName, link)
+	subject, body := signInEmail(l, s.SiteNameCtx(ctx), link)
 	return s.mail.Send(ctx, mailer.Message{To: email, Subject: subject, Body: body})
+}
+
+func (s *Service) isBootstrapAdmin(email string) bool {
+	if s.opts.AdminEmail == "" {
+		return false
+	}
+	for _, part := range strings.Split(s.opts.AdminEmail, ",") {
+		if e := strings.TrimSpace(part); e != "" && strings.EqualFold(email, e) {
+			return true
+		}
+	}
+	return false
 }
 
 // VerifyLink consumes a magic-link token and starts a session.
@@ -112,7 +143,7 @@ func (s *Service) VerifyLink(ctx context.Context, token string) (sessionToken st
 			return err
 		}
 		email := tok.Email
-		isAdminEmail := s.opts.AdminEmail != "" && strings.EqualFold(email, s.opts.AdminEmail)
+		isAdminEmail := s.isBootstrapAdmin(email)
 		u, err := q.GetUserByEmail(ctx, email)
 		switch {
 		case isNoRows(err):
@@ -232,15 +263,91 @@ func (s *Service) UpdateName(ctx context.Context, u *User, name string) (*User, 
 	return toUser(row), nil
 }
 
-// Cleanup removes expired sessions and login tokens. Call periodically.
+// Cleanup removes expired sessions, login tokens, and unattached images. Call periodically.
 func (s *Service) Cleanup(ctx context.Context) error {
 	now := s.Now().Unix()
 	if err := s.store.DeleteExpiredSessions(ctx, now); err != nil {
 		return err
 	}
-	return s.store.DeleteOldLoginTokens(ctx, now-int64(24*time.Hour/time.Second))
+	if err := s.store.DeleteOldLoginTokens(ctx, now-int64(24*time.Hour/time.Second)); err != nil {
+		return err
+	}
+	return s.cleanupOrphanAttachments(ctx)
 }
 
 func toUser(u db.User) *User {
 	return &User{ID: u.ID, Email: u.Email, Name: u.Name, IsAdmin: u.Role == "admin", Notify: u.NotifyStatus != 0, Lang: u.Lang}
+}
+
+type AdminUser struct {
+	ID        int64     `json:"id"`
+	Email     string    `json:"email"`
+	Name      string    `json:"name"`
+	IsAdmin   bool      `json:"isAdmin"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+func (s *Service) ListUsers(ctx context.Context, admin *User) ([]AdminUser, error) {
+	if !admin.Admin() {
+		return nil, ErrForbidden
+	}
+	rows, err := s.store.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AdminUser, len(rows))
+	for i, r := range rows {
+		out[i] = AdminUser{
+			ID:        r.ID,
+			Email:     r.Email,
+			Name:      displayName(r.Name),
+			IsAdmin:   r.Role == "admin",
+			CreatedAt: unix(r.CreatedAt),
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) SetUserRole(ctx context.Context, admin *User, targetID int64, isAdmin bool) (*AdminUser, error) {
+	if !admin.Admin() {
+		return nil, ErrForbidden
+	}
+	var updated db.User
+	err := s.store.Tx(ctx, func(q *db.Queries) error {
+		u, err := q.GetUserByID(ctx, targetID)
+		if isNoRows(err) {
+			return ErrUserNotFound
+		}
+		if err != nil {
+			return err
+		}
+		role := "member"
+		if isAdmin {
+			role = "admin"
+		} else if u.Role == "admin" {
+			n, err := q.CountAdmins(ctx)
+			if err != nil {
+				return err
+			}
+			if n <= 1 {
+				return ErrLastAdmin
+			}
+		}
+		if err := q.SetUserRole(ctx, db.SetUserRoleParams{Role: role, ID: targetID}); err != nil {
+			return err
+		}
+		u.Role = role
+		updated = u
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &AdminUser{
+		ID:        updated.ID,
+		Email:     updated.Email,
+		Name:      displayName(updated.Name),
+		IsAdmin:   updated.Role == "admin",
+		CreatedAt: unix(updated.CreatedAt),
+	}, nil
 }

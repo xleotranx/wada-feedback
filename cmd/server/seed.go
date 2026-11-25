@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 
 	"wada-feedback/internal/store"
@@ -44,9 +45,17 @@ func seed(ctx context.Context, st *store.Store) error {
 		{"Bring back the old dashboard", "", "declined", "Thanks for the feedback. We're keeping the new dashboard, but we've added a compact view based on your comments.", 1, nil},
 		{"Keyboard shortcuts for common actions", "Power users would love shortcuts like N for new and / for search.", "open", "", 1, nil},
 	}
+	cats, err := st.ListCategories(ctx)
+	if err != nil {
+		return err
+	}
+	var ideaCatID sql.NullInt64
+	if len(cats) > 0 {
+		ideaCatID = sql.NullInt64{Int64: cats[0].ID, Valid: true}
+	}
 	for i, p := range posts {
 		author := users[i%len(users)]
-		id, err := st.CreatePost(ctx, db.CreatePostParams{AuthorID: author, Title: p.title, Body: p.body})
+		id, err := st.CreatePost(ctx, db.CreatePostParams{AuthorID: author, CategoryID: ideaCatID, Title: p.title, Body: p.body})
 		if err != nil {
 			return err
 		}

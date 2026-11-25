@@ -23,13 +23,14 @@ func (h *Handler) CreateComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Body string `json:"body"`
+		Body          string  `json:"body"`
+		AttachmentIDs []int64 `json:"attachmentIds"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.error(w, r, err)
 		return
 	}
-	c, err := h.svc.CreateComment(r.Context(), currentUser(r), id, in.Body)
+	c, err := h.svc.CreateComment(r.Context(), currentUser(r), id, in.Body, in.AttachmentIDs)
 	if err != nil {
 		h.error(w, r, err)
 		return

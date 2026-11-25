@@ -6,7 +6,10 @@ export default defineConfig({
   server: {
     port: 5173,
     // Same-origin in dev too: no CORS needed.
-    proxy: { '/api': 'http://localhost:8080' },
+    proxy: {
+      '/api': 'http://localhost:8080',
+      '/widget.js': 'http://localhost:8080',
+    },
   },
   build: { outDir: 'dist', emptyOutDir: true },
   test: {

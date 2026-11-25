@@ -8,6 +8,28 @@ import (
 	"database/sql"
 )
 
+type Attachment struct {
+	ID         int64
+	PostID     sql.NullInt64
+	CommentID  sql.NullInt64
+	UploaderID int64
+	Filename   string
+	OrigName   string
+	Mime       string
+	SizeBytes  int64
+	Width      int64
+	Height     int64
+	CreatedAt  int64
+}
+
+type Category struct {
+	ID        int64
+	Slug      string
+	Name      string
+	Position  int64
+	CreatedAt int64
+}
+
 type Comment struct {
 	ID        int64
 	PostID    int64
@@ -37,6 +59,8 @@ type Post struct {
 	CommentCount int64
 	CreatedAt    int64
 	UpdatedAt    int64
+	CategoryID   sql.NullInt64
+	MergedIntoID sql.NullInt64
 }
 
 type PostsFt struct {
@@ -48,6 +72,11 @@ type Session struct {
 	TokenHash string
 	UserID    int64
 	ExpiresAt int64
+}
+
+type SiteSetting struct {
+	Key   string
+	Value string
 }
 
 type User struct {

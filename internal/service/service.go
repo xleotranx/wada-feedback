@@ -2,9 +2,12 @@
 package service
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -12,6 +15,7 @@ import (
 
 	"wada-feedback/internal/mail"
 	"wada-feedback/internal/store"
+	"wada-feedback/internal/webhook"
 )
 
 type Options struct {
@@ -19,6 +23,10 @@ type Options struct {
 	SiteName      string
 	AdminEmail    string
 	SessionSecret string
+	UploadsDir    string
+	Webhook       webhook.Sender
+	WebhookURL    string
+	WebhookSecret string
 }
 
 type Service struct {
@@ -33,10 +41,33 @@ func New(st *store.Store, m mail.Mailer, opts Options, log *slog.Logger) *Servic
 	if opts.SessionSecret == "" {
 		opts.SessionSecret = "dev-only-insecure-secret"
 	}
+	if opts.UploadsDir == "" {
+		opts.UploadsDir = filepath.Join(os.TempDir(), "wada-feedback-uploads")
+	}
 	return &Service{store: st, mail: m, opts: opts, log: log, Now: time.Now}
 }
 
 func (s *Service) SiteName() string { return s.opts.SiteName }
+
+func (s *Service) emitWebhook(ctx context.Context, eventType, postURL, text string, post *webhook.PostPayload, comment *webhook.CommentPayload) {
+	if s.opts.Webhook == nil {
+		return
+	}
+	targetURL, secret := s.webhookConfig(ctx)
+	if targetURL == "" {
+		return
+	}
+	ev := webhook.Event{
+		Type:      eventType,
+		SiteName:  s.SiteNameCtx(ctx),
+		Timestamp: s.Now().UTC().Format(time.RFC3339),
+		URL:       postURL,
+		Text:      text,
+		Post:      post,
+		Comment:   comment,
+	}
+	_ = s.opts.Webhook.Send(ctx, targetURL, secret, ev)
+}
 
 // ---- errors ----
 
@@ -63,15 +94,20 @@ func (e *Error) Error() string { return e.Code + ": " + e.Message }
 func newErr(k Kind, code, msg string) *Error { return &Error{Kind: k, Code: code, Message: msg} }
 
 var (
-	ErrUnauthorized = newErr(KindUnauthorized, "unauthorized", "Please sign in first.")
-	ErrForbidden    = newErr(KindForbidden, "forbidden", "You can't do that.")
-	ErrPostNotFound = newErr(KindNotFound, "post_not_found", "We couldn't find that idea.")
-	ErrCommentGone  = newErr(KindNotFound, "comment_not_found", "We couldn't find that comment.")
-	ErrPostClosed   = newErr(KindConflict, "post_closed", "This idea is closed, so voting and comments are locked.")
-	ErrNotEditable  = newErr(KindForbidden, "post_not_editable", "Ideas can only be changed by their author while they're open.")
-	ErrInvalidLink  = newErr(KindInvalid, "invalid_link", "This sign-in link is invalid or has expired. Please request a new one.")
-	ErrInvalidUnsub = newErr(KindInvalid, "invalid_unsubscribe", "This unsubscribe link is not valid.")
-	ErrTooManyPosts = newErr(KindRateLimited, "too_many_posts", "You've shared a lot of ideas recently. Please try again later.")
+	ErrUnauthorized       = newErr(KindUnauthorized, "unauthorized", "Please sign in first.")
+	ErrForbidden          = newErr(KindForbidden, "forbidden", "You can't do that.")
+	ErrPostNotFound       = newErr(KindNotFound, "post_not_found", "We couldn't find that idea.")
+	ErrCommentGone        = newErr(KindNotFound, "comment_not_found", "We couldn't find that comment.")
+	ErrAttachmentNotFound = newErr(KindNotFound, "attachment_not_found", "We couldn't find that image.")
+	ErrCategoryNotFound   = newErr(KindNotFound, "category_not_found", "We couldn't find that category.")
+	ErrUserNotFound       = newErr(KindNotFound, "user_not_found", "We couldn't find that user.")
+	ErrLastAdmin          = newErr(KindConflict, "last_admin", "At least one admin must remain.")
+	ErrPostMerged         = newErr(KindConflict, "post_merged", "This idea was merged into another one.")
+	ErrPostClosed         = newErr(KindConflict, "post_closed", "This idea is closed, so voting and comments are locked.")
+	ErrNotEditable        = newErr(KindForbidden, "post_not_editable", "Ideas can only be changed by their author while they're open.")
+	ErrInvalidLink        = newErr(KindInvalid, "invalid_link", "This sign-in link is invalid or has expired. Please request a new one.")
+	ErrInvalidUnsub       = newErr(KindInvalid, "invalid_unsubscribe", "This unsubscribe link is not valid.")
+	ErrTooManyPosts       = newErr(KindRateLimited, "too_many_posts", "You've shared a lot of ideas recently. Please try again later.")
 )
 
 func invalid(code, msg string) *Error { return newErr(KindInvalid, code, msg) }

@@ -12,7 +12,7 @@ export function VoteButton({
   post,
   size = 'md',
 }: {
-  post: Pick<Post, 'id' | 'title' | 'votes' | 'voted' | 'status'>
+  post: Pick<Post, 'id' | 'title' | 'votes' | 'voted' | 'status' | 'mergedInto'>
   size?: 'md' | 'sm'
 }) {
   const { data: me } = useQuery(meQuery)
@@ -20,7 +20,7 @@ export function VoteButton({
   const vote = useVote()
   const [location, navigate] = useLocation()
   const search = useSearch()
-  const closed = isClosed(post.status)
+  const closed = isClosed(post.status) || Boolean(post.mergedInto)
 
   function onClick() {
     if (closed) return

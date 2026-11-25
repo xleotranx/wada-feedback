@@ -130,16 +130,20 @@ type PostSummary struct {
 	CreatedAt    int64
 	AuthorName   string
 	Voted        bool
+	CategoryID   sql.NullInt64
+	CategorySlug string
+	CategoryName string
 }
 
 type ListParams struct {
-	Sort       string   // "top" (default) or "new"
-	Statuses   []string // empty = any
-	Query      string   // full-text search; empty = none
-	AfterVotes int64    // cursor for sort=top: keyset below this vote count...
-	AfterID    int64    // ...and this id; cursor for sort=new: only posts with id < AfterID
-	Limit      int
-	ViewerID   int64 // 0 = anonymous
+	Sort         string   // "top" (default) or "new"
+	Statuses     []string // empty = any
+	CategorySlug string   // empty = any
+	Query        string   // full-text search; empty = none
+	AfterVotes   int64    // cursor for sort=top: keyset below this vote count...
+	AfterID      int64    // ...and this id; cursor for sort=new: only posts with id < AfterID
+	Limit        int
+	ViewerID     int64 // 0 = anonymous
 }
 
 func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, error) {
@@ -149,8 +153,11 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 	)
 	b.WriteString(`SELECT p.id, p.title, p.status, p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
-		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?)
-		FROM posts p JOIN users a ON a.id = p.author_id`)
+		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?),
+		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, '')
+		FROM posts p
+		JOIN users a ON a.id = p.author_id
+		LEFT JOIN categories c ON c.id = p.category_id`)
 	args = append(args, p.ViewerID)
 
 	match := FTSQuery(p.Query, false)
@@ -160,12 +167,16 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 	} else if strings.TrimSpace(p.Query) != "" {
 		return []PostSummary{}, nil // query had no searchable words
 	}
-	b.WriteString(` WHERE 1 = 1`)
+	b.WriteString(` WHERE p.merged_into_id IS NULL`)
 	if len(p.Statuses) > 0 {
 		b.WriteString(` AND p.status IN (?` + strings.Repeat(`, ?`, len(p.Statuses)-1) + `)`)
 		for _, st := range p.Statuses {
 			args = append(args, st)
 		}
+	}
+	if p.CategorySlug != "" {
+		b.WriteString(` AND c.slug = ?`)
+		args = append(args, p.CategorySlug)
 	}
 	if p.Sort == "new" {
 		if p.AfterID > 0 {
@@ -193,11 +204,13 @@ func (s *Store) SimilarPosts(ctx context.Context, text string, limit int, viewer
 	}
 	return s.queryPosts(ctx, `SELECT p.id, p.title, p.status, p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
-		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?)
+		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?),
+		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, '')
 		FROM posts_fts f
 		JOIN posts p ON p.id = f.rowid
 		JOIN users a ON a.id = p.author_id
-		WHERE posts_fts MATCH ?
+		LEFT JOIN categories c ON c.id = p.category_id
+		WHERE posts_fts MATCH ? AND p.merged_into_id IS NULL
 		ORDER BY bm25(posts_fts, 3.0, 1.0), p.vote_count DESC
 		LIMIT ?`, viewerID, match, limit)
 }
@@ -206,9 +219,11 @@ func (s *Store) SimilarPosts(ctx context.Context, text string, limit int, viewer
 func (s *Store) ListSubmittedPosts(ctx context.Context, userID int64, limit int) ([]PostSummary, error) {
 	return s.queryPosts(ctx, `SELECT p.id, p.title, p.status, p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
-		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?)
+		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?),
+		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, '')
 		FROM posts p
 		JOIN users a ON a.id = p.author_id
+		LEFT JOIN categories c ON c.id = p.category_id
 		WHERE p.author_id = ?
 		ORDER BY p.id DESC
 		LIMIT ?`, userID, userID, limit)
@@ -218,10 +233,12 @@ func (s *Store) ListSubmittedPosts(ctx context.Context, userID int64, limit int)
 func (s *Store) ListVotedPosts(ctx context.Context, userID int64, limit int) ([]PostSummary, error) {
 	return s.queryPosts(ctx, `SELECT p.id, p.title, p.status, p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
-		1
+		1,
+		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, '')
 		FROM votes v
 		JOIN posts p ON p.id = v.post_id
 		JOIN users a ON a.id = p.author_id
+		LEFT JOIN categories c ON c.id = p.category_id
 		WHERE v.user_id = ?
 		ORDER BY v.created_at DESC, p.id DESC
 		LIMIT ?`, userID, limit)
@@ -237,7 +254,7 @@ func (s *Store) queryPosts(ctx context.Context, query string, args ...any) ([]Po
 	for rows.Next() {
 		var p PostSummary
 		if err := rows.Scan(&p.ID, &p.Title, &p.Status, &p.VoteCount, &p.CommentCount,
-			&p.CreatedAt, &p.AuthorName, &p.Voted); err != nil {
+			&p.CreatedAt, &p.AuthorName, &p.Voted, &p.CategoryID, &p.CategorySlug, &p.CategoryName); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

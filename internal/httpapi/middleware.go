@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
@@ -42,6 +43,16 @@ func (h *Handler) LoadSession(next http.Handler) http.Handler {
 		}
 		if u != nil {
 			r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, u))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (h *Handler) RequireReadAccess(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if currentUser(r) == nil && h.svc.IsPrivateBoard(r.Context()) {
+			h.error(w, r, service.ErrUnauthorized)
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -106,6 +117,19 @@ func requireJSON(next http.Handler) http.Handler {
 	})
 }
 
+// requireFetchHeader is the CSRF guard for multipart uploads, which cannot declare
+// Content-Type: application/json. Plain cross-site HTML forms cannot set custom headers.
+func requireFetchHeader(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Requested-With") != "fetch" {
+			writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type",
+				"Upload requests must include X-Requested-With: fetch.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func noStore(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -113,14 +137,28 @@ func noStore(next http.Handler) http.Handler {
 	})
 }
 
-func securityHeaders(next http.Handler) http.Handler {
+func (h *Handler) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hd := w.Header()
-		hd.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; "+
-			"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
+		frameAncestors := "'none'"
+		allowEmbed := false
+		if r.URL.Path == "/embed" || strings.HasPrefix(r.URL.Path, "/embed/") {
+			if origins := h.svc.EmbedOrigins(r.Context()); origins != "" {
+				allowEmbed = true
+				if origins == "*" {
+					frameAncestors = "*"
+				} else {
+					frameAncestors = "'self' " + origins
+				}
+			}
+		}
+		hd.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; "+
+			"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors "+frameAncestors)
 		hd.Set("X-Content-Type-Options", "nosniff")
 		hd.Set("Referrer-Policy", "strict-origin-when-cross-origin")
-		hd.Set("X-Frame-Options", "DENY")
+		if !allowEmbed {
+			hd.Set("X-Frame-Options", "DENY")
+		}
 		next.ServeHTTP(w, r)
 	})
 }

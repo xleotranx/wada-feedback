@@ -1,6 +1,7 @@
+import { useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation } from 'wouter'
-import { useRequestLink } from '../api/queries'
+import { meQuery, useRequestLink } from '../api/queries'
 import { Button } from '../components/Button'
 import { Input } from '../components/Field'
 import { ArrowLeftIcon, BrandMark } from '../components/Icons'
@@ -29,6 +30,7 @@ export function SignIn() {
   const error = params.error
   const [, navigate] = useLocation()
   const [email, setEmail] = useState(params.email ?? '')
+  const { data: me } = useQuery(meQuery)
   const requestLink = useRequestLink()
   useDocumentTitle(t(signInTitle(params.intent)))
 
@@ -55,7 +57,7 @@ export function SignIn() {
         </div>
         <header className={s.head}>
           <h1 className={s.title}>{t(signInTitle(params.intent))}</h1>
-          <p className="lead">{t('signin.lead')}</p>
+          <p className="lead">{me?.site?.privateBoard ? t('signin.privateLead') : t('signin.lead')}</p>
           {error === 'invalid_link' && (
             <p className="error-text error-note" role="alert">
               {t('signin.expired')}

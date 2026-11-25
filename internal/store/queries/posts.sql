@@ -1,5 +1,5 @@
 -- name: CreatePost :one
-INSERT INTO posts (author_id, title, body) VALUES (?, ?, ?)
+INSERT INTO posts (author_id, category_id, title, body) VALUES (?, ?, ?, ?)
 RETURNING id;
 
 -- name: GetPost :one
@@ -7,17 +7,22 @@ SELECT
     p.*,
     COALESCE(a.name, '') AS author_name,
     COALESCE(r.name, '') AS response_by_name,
+    COALESCE(c.slug, '') AS category_slug,
+    COALESCE(c.name, '') AS category_name,
+    COALESCE(mt.title, '') AS merged_into_title,
     EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = @viewer_id) AS voted
 FROM posts p
 JOIN users a ON a.id = p.author_id
 LEFT JOIN users r ON r.id = p.response_by
+LEFT JOIN categories c ON c.id = p.category_id
+LEFT JOIN posts mt ON mt.id = p.merged_into_id
 WHERE p.id = @id;
 
 -- name: GetPostMeta :one
-SELECT id, author_id, status, title FROM posts WHERE id = ?;
+SELECT id, author_id, status, title, category_id, merged_into_id FROM posts WHERE id = ?;
 
 -- name: UpdatePost :exec
-UPDATE posts SET title = ?, body = ?, updated_at = unixepoch() WHERE id = ?;
+UPDATE posts SET title = ?, body = ?, category_id = ?, updated_at = unixepoch() WHERE id = ?;
 
 -- name: DeletePost :exec
 DELETE FROM posts WHERE id = ?;
@@ -26,6 +31,23 @@ DELETE FROM posts WHERE id = ?;
 UPDATE posts
 SET status = ?, response = ?, response_by = ?, updated_at = unixepoch()
 WHERE id = ?;
+
+-- name: SetPostCategory :exec
+UPDATE posts SET category_id = ?, updated_at = unixepoch() WHERE id = ?;
+
+-- name: MergeVotes :exec
+INSERT OR IGNORE INTO votes (post_id, user_id, created_at)
+SELECT @target_id, v.user_id, v.created_at
+FROM votes v
+WHERE v.post_id = @source_id;
+
+-- name: RecalcVoteCount :exec
+UPDATE posts
+SET vote_count = (SELECT COUNT(*) FROM votes WHERE post_id = @id)
+WHERE id = @id;
+
+-- name: SetPostMergedInto :exec
+UPDATE posts SET merged_into_id = ?, updated_at = unixepoch() WHERE id = ?;
 
 -- name: AddVoteCount :one
 UPDATE posts SET vote_count = vote_count + @delta WHERE id = @id

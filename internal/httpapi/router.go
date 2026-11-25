@@ -55,46 +55,72 @@ func NewRouter(o Options) http.Handler {
 	}
 	r.Use(requestLogger(o.Log),
 		middleware.Recoverer, middleware.CleanPath,
-		middleware.Timeout(15*time.Second), securityHeaders)
+		middleware.Timeout(15*time.Second), h.securityHeaders)
 
 	r.Get("/healthz", h.Health)
+	r.Get("/widget.js", h.WidgetJS)
 
 	r.Route("/api", func(r chi.Router) {
-		r.Use(requireJSON, noStore)
+		r.Use(noStore)
 		r.Use(limit(120, time.Minute))
 		r.Use(h.LoadSession) // sets user in ctx if cookie valid
 
-		r.Get("/me", h.Me)
-		r.With(limit(5, time.Minute)).Post("/auth/magic-link", h.RequestLink)
-		r.Get("/auth/verify", h.VerifyLink)  // ?token=…  → sets cookie, redirects
-		r.Get("/unsubscribe", h.Unsubscribe) // ?u=&token=… → opt out, redirects
-		r.Post("/auth/logout", h.Logout)
-
-		r.Get("/posts", h.ListPosts) // ?sort=top|new&status=&q=&cursor=
-		r.Get("/posts/similar", h.SimilarPosts)
-		r.Get("/posts/{id}", h.GetPost)
-		r.Get("/posts/{id}/comments", h.ListComments)
-		r.Get("/roadmap", h.Roadmap)
-
 		r.Group(func(r chi.Router) {
 			r.Use(h.RequireMember)
-			r.Patch("/me", h.UpdateMe) // display name & email preference
-			r.Get("/me/activity", h.UserActivity)
-			r.Post("/posts", h.CreatePost)
-			r.Patch("/posts/{id}", h.UpdatePost) // own + open only
-			r.Delete("/posts/{id}", h.DeletePost)
-			r.Post("/posts/{id}/vote", h.ToggleVote)
-			r.Post("/posts/{id}/comments", h.CreateComment)
-			r.Delete("/comments/{id}", h.DeleteComment)
+			r.Use(requireFetchHeader)
+			r.With(limit(20, time.Minute)).Post("/attachments", h.UploadAttachment)
 		})
 
 		r.Group(func(r chi.Router) {
-			r.Use(h.RequireAdmin)
-			r.Put("/posts/{id}/status", h.SetStatus) // {status, response}
-		})
+			r.Use(requireJSON)
 
-		r.NotFound(func(w http.ResponseWriter, r *http.Request) {
-			writeError(w, http.StatusNotFound, "not_found", "Not found.")
+			r.Get("/me", h.Me)
+			r.With(limit(5, time.Minute)).Post("/auth/magic-link", h.RequestLink)
+			r.Get("/auth/verify", h.VerifyLink)  // ?token=…  → sets cookie, redirects
+			r.Get("/unsubscribe", h.Unsubscribe) // ?u=&token=… → opt out, redirects
+			r.Post("/auth/logout", h.Logout)
+
+			r.Group(func(r chi.Router) {
+				r.Use(h.RequireReadAccess)
+				r.Get("/posts", h.ListPosts) // ?sort=top|new&status=&category=&q=&cursor=
+				r.Get("/posts/similar", h.SimilarPosts)
+				r.Get("/posts/{id}", h.GetPost)
+				r.Get("/posts/{id}/comments", h.ListComments)
+				r.Get("/roadmap", h.Roadmap)
+				r.Get("/categories", h.ListCategories)
+				r.Get("/attachments/{id}", h.GetAttachment)
+			})
+
+			r.Group(func(r chi.Router) {
+				r.Use(h.RequireMember)
+				r.Patch("/me", h.UpdateMe) // display name & email preference
+				r.Get("/me/activity", h.UserActivity)
+				r.Post("/posts", h.CreatePost)
+				r.Patch("/posts/{id}", h.UpdatePost) // own + open only
+				r.Delete("/posts/{id}", h.DeletePost)
+				r.Post("/posts/{id}/vote", h.ToggleVote)
+				r.Post("/posts/{id}/comments", h.CreateComment)
+				r.Delete("/comments/{id}", h.DeleteComment)
+				r.Delete("/attachments/{id}", h.DeleteAttachment)
+			})
+
+			r.Group(func(r chi.Router) {
+				r.Use(h.RequireAdmin)
+				r.Put("/posts/{id}/status", h.SetStatus) // {status, response, categoryId?}
+				r.Post("/posts/{id}/merge", h.MergePost) // {targetId}
+				r.Get("/admin/settings", h.GetAdminSettings)
+				r.Put("/admin/settings", h.UpdateAdminSettings)
+				r.Post("/admin/webhook/test", h.TestWebhook)
+				r.Post("/admin/categories", h.CreateCategory)
+				r.Patch("/admin/categories/{id}", h.UpdateCategory)
+				r.Delete("/admin/categories/{id}", h.DeleteCategory)
+				r.Get("/admin/users", h.ListUsers)
+				r.Patch("/admin/users/{id}/role", h.SetUserRole)
+			})
+
+			r.NotFound(func(w http.ResponseWriter, r *http.Request) {
+				writeError(w, http.StatusNotFound, "not_found", "Not found.")
+			})
 		})
 	})
 

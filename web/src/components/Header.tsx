@@ -35,6 +35,11 @@ export function Header() {
             <Link href="/roadmap" className={s.link} data-status={active('/roadmap')}>
               {t('common.roadmap')}
             </Link>
+            {user?.isAdmin && (
+              <Link href="/admin" className={s.link} data-status={active('/admin')}>
+                {t('common.admin')}
+              </Link>
+            )}
           </div>
           <span className={s.sep} aria-hidden="true" />
           {user ? (

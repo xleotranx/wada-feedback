@@ -1,14 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Suspense } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { toggleVoted } from './api/queries'
+import { ImageGallery } from './components/ImageGallery'
 import { Linkify } from './components/text'
 import { errorText, getLang, setLang, t } from './i18n'
 import { getReturnLink, rememberReturnPath, safeRedirect } from './router'
 import { validateBoardSearch } from './routes/index'
-import { parsePostId } from './routes/p.$postId'
 import { RoadmapPage, moveTargets } from './routes/roadmap'
+import { AdminPage } from './routes/admin'
+import { NewIdea } from './routes/new'
+import { PostDetail, parsePostId } from './routes/p.$postId'
 import { Settings } from './routes/settings'
 import { signInTitle } from './routes/signin'
 import { getThemePreference, setThemePreference } from './theme'
@@ -25,9 +28,10 @@ describe('toggleVoted (optimistic vote math)', () => {
 describe('validateBoardSearch', () => {
   it('keeps only valid sort, status and non-empty query', () => {
     expect(validateBoardSearch({})).toEqual({})
-    expect(validateBoardSearch({ sort: 'new', status: 'planned', q: '  csv ' })).toEqual({
+    expect(validateBoardSearch({ sort: 'new', status: 'planned', category: 'bug', q: '  csv ' })).toEqual({
       sort: 'new',
       status: 'planned',
+      category: 'bug',
       q: 'csv',
     })
     expect(validateBoardSearch({ sort: 'bogus', status: 'nope', q: '   ' })).toEqual({})
@@ -255,5 +259,189 @@ describe('Settings page', () => {
     )
 
     expect(await screen.findByText('Showing the latest 50 only.')).toBeTruthy()
+  })
+})
+
+describe('ImageGallery', () => {
+  it('opens and closes a lightbox preview for attached images', () => {
+    render(
+      <ImageGallery
+        attachments={[
+          { id: 11, url: '/api/attachments/11', mime: 'image/png', width: 400, height: 300, size: 1024 },
+        ]}
+      />,
+    )
+    const openBtn = screen.getByRole('button', { name: 'View image 1' })
+    fireEvent.click(openBtn)
+    expect(screen.getByRole('dialog', { name: 'Image preview' })).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('AdminPage', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('loads workspace settings, categories, and team and saves updated copy', async () => {
+    let savedSettings: Record<string, unknown> | undefined
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') {
+          return json({
+            user: { id: 1, email: 'boss@acme.com', name: 'Boss', isAdmin: true, notify: true },
+            siteName: 'Acme',
+            site: {
+              siteName: 'Acme',
+              privateBoard: false,
+              categories: [{ id: 1, slug: 'idea', name: 'Idea', position: 0 }],
+            },
+          })
+        }
+        if (url === '/api/admin/settings') {
+          if (init?.method === 'PUT') {
+            savedSettings = JSON.parse(String(init.body)) as Record<string, unknown>
+            return json({ ...savedSettings, webhookSecretSet: false })
+          }
+          return json({
+            siteName: 'Acme',
+            heroTitle: '',
+            heroLead: '',
+            webhookUrl: '',
+            webhookSecretSet: false,
+            notifyAdminsNewPost: true,
+            privateBoard: false,
+            allowedDomains: '',
+            embedOrigins: '',
+          })
+        }
+        if (url === '/api/admin/users') {
+          return json({
+            users: [{ id: 1, email: 'boss@acme.com', name: 'Boss', isAdmin: true, createdAt: '2026-01-01T00:00:00Z' }],
+          })
+        }
+        throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
+      }),
+    )
+
+    const view = render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <AdminPage />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    const scope = within(view.container)
+    const headingInput = await scope.findByLabelText('Board heading')
+    fireEvent.change(headingInput, { target: { value: 'Clinic Feedback' } })
+    fireEvent.click(scope.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect((savedSettings as { heroTitle?: string })?.heroTitle).toBe('Clinic Feedback'))
+    expect(scope.getByText(/widget\.js/)).toBeTruthy()
+  })
+})
+
+describe('NewIdea draft-first flow', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
+
+  it('lets signed-out visitors draft an idea and saves it before sending magic link', async () => {
+    let linkPayload: Record<string, unknown> | undefined
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') {
+          return json({
+            user: null,
+            siteName: 'Acme',
+            site: { siteName: 'Acme', privateBoard: false, categories: [] },
+          })
+        }
+        if (url === '/api/auth/magic-link') {
+          linkPayload = JSON.parse(String(init?.body)) as Record<string, unknown>
+          return json({ ok: true })
+        }
+        throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
+      }),
+    )
+
+    const view = render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <NewIdea />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    const scope = within(view.container)
+    const titleInput = await scope.findByLabelText('Title')
+    fireEvent.change(titleInput, { target: { value: 'Add receipt photo upload' } })
+    fireEvent.change(scope.getByLabelText('Email address'), { target: { value: 'user@example.com' } })
+    fireEvent.click(scope.getByRole('button', { name: 'Email link & continue' }))
+
+    await waitFor(() => expect(linkPayload?.redirect).toBe('/new?resume=1'))
+    expect(JSON.parse(localStorage.getItem('wada_new_draft') ?? '{}').title).toBe('Add receipt photo upload')
+  })
+})
+
+describe('PostDetail merged banner', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('shows merged target link and locks voting when mergedInto is set', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') {
+          return json({
+            user: { id: 2, email: 'lan@example.com', name: 'Lan', isAdmin: false, notify: true },
+            siteName: 'Acme',
+            site: { siteName: 'Acme', privateBoard: false, categories: [] },
+          })
+        }
+        if (url === '/api/posts/1') {
+          return json({
+            id: 1,
+            slug: 'old-idea',
+            title: 'Old idea',
+            status: 'open',
+            mergedInto: { id: 2, slug: 'better-idea', title: 'Better idea' },
+            votes: 1,
+            comments: 0,
+            voted: true,
+            author: { id: 2, name: 'Lan' },
+            createdAt: '2026-01-01T00:00:00Z',
+          })
+        }
+        if (url === '/api/posts/1/comments') {
+          return json({ comments: [] })
+        }
+        throw new Error(`unexpected GET ${url}`)
+      }),
+    )
+
+    window.history.pushState({}, '', '/p/1-old-idea')
+    const { Route } = await import('wouter')
+    const view = render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <Route path="/p/:postId" component={PostDetail} />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    const scope = within(view.container)
+    const link = await scope.findByRole('link', { name: 'Better idea' })
+    expect(link.getAttribute('href')).toBe('/p/2-better-idea')
+    const voteBtn = scope.getByRole('button', { name: /voting closed/ })
+    expect((voteBtn as HTMLButtonElement).disabled).toBe(true)
   })
 })

@@ -10,10 +10,13 @@ import (
 type Config struct {
 	Addr          string
 	DatabasePath  string
+	UploadsDir    string
 	BaseURL       string
 	SessionSecret string
 	AdminEmail    string
 	SMTPURL       string // smtp://user:pass@host:587?from=hello@acme.com ; empty = console mailer
+	WebhookURL    string
+	WebhookSecret string
 	SiteName      string
 	Env           string // dev | prod
 	TrustProxy    bool   // trust X-Forwarded-For / X-Real-IP from a reverse proxy
@@ -25,10 +28,13 @@ func Load() (Config, error) {
 	c := Config{
 		Addr:          env("ADDR", ":8080"),
 		DatabasePath:  env("DATABASE_PATH", "feedback.db"),
+		UploadsDir:    os.Getenv("UPLOADS_DIR"),
 		BaseURL:       strings.TrimRight(env("BASE_URL", "http://localhost:5173"), "/"),
 		SessionSecret: os.Getenv("SESSION_SECRET"),
 		AdminEmail:    strings.ToLower(strings.TrimSpace(os.Getenv("ADMIN_EMAIL"))),
 		SMTPURL:       os.Getenv("SMTP_URL"),
+		WebhookURL:    strings.TrimSpace(os.Getenv("WEBHOOK_URL")),
+		WebhookSecret: os.Getenv("WEBHOOK_SECRET"),
 		SiteName:      env("SITE_NAME", "Feedback"),
 		Env:           env("ENV", "dev"),
 		TrustProxy:    envBool("TRUST_PROXY"),

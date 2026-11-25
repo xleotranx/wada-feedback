@@ -58,18 +58,24 @@ func (q *Queries) CountPostsByAuthorSince(ctx context.Context, arg CountPostsByA
 }
 
 const createPost = `-- name: CreatePost :one
-INSERT INTO posts (author_id, title, body) VALUES (?, ?, ?)
+INSERT INTO posts (author_id, category_id, title, body) VALUES (?, ?, ?, ?)
 RETURNING id
 `
 
 type CreatePostParams struct {
-	AuthorID int64
-	Title    string
-	Body     string
+	AuthorID   int64
+	CategoryID sql.NullInt64
+	Title      string
+	Body       string
 }
 
 func (q *Queries) CreatePost(ctx context.Context, arg CreatePostParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, createPost, arg.AuthorID, arg.Title, arg.Body)
+	row := q.db.QueryRowContext(ctx, createPost,
+		arg.AuthorID,
+		arg.CategoryID,
+		arg.Title,
+		arg.Body,
+	)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
@@ -103,13 +109,18 @@ func (q *Queries) DeleteVote(ctx context.Context, arg DeleteVoteParams) (int64, 
 
 const getPost = `-- name: GetPost :one
 SELECT
-    p.id, p.author_id, p.title, p.body, p.status, p.response, p.response_by, p.vote_count, p.comment_count, p.created_at, p.updated_at,
+    p.id, p.author_id, p.title, p.body, p.status, p.response, p.response_by, p.vote_count, p.comment_count, p.created_at, p.updated_at, p.category_id, p.merged_into_id,
     COALESCE(a.name, '') AS author_name,
     COALESCE(r.name, '') AS response_by_name,
+    COALESCE(c.slug, '') AS category_slug,
+    COALESCE(c.name, '') AS category_name,
+    COALESCE(mt.title, '') AS merged_into_title,
     EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?1) AS voted
 FROM posts p
 JOIN users a ON a.id = p.author_id
 LEFT JOIN users r ON r.id = p.response_by
+LEFT JOIN categories c ON c.id = p.category_id
+LEFT JOIN posts mt ON mt.id = p.merged_into_id
 WHERE p.id = ?2
 `
 
@@ -119,20 +130,25 @@ type GetPostParams struct {
 }
 
 type GetPostRow struct {
-	ID             int64
-	AuthorID       int64
-	Title          string
-	Body           string
-	Status         string
-	Response       string
-	ResponseBy     sql.NullInt64
-	VoteCount      int64
-	CommentCount   int64
-	CreatedAt      int64
-	UpdatedAt      int64
-	AuthorName     string
-	ResponseByName string
-	Voted          bool
+	ID              int64
+	AuthorID        int64
+	Title           string
+	Body            string
+	Status          string
+	Response        string
+	ResponseBy      sql.NullInt64
+	VoteCount       int64
+	CommentCount    int64
+	CreatedAt       int64
+	UpdatedAt       int64
+	CategoryID      sql.NullInt64
+	MergedIntoID    sql.NullInt64
+	AuthorName      string
+	ResponseByName  string
+	CategorySlug    string
+	CategoryName    string
+	MergedIntoTitle string
+	Voted           bool
 }
 
 func (q *Queries) GetPost(ctx context.Context, arg GetPostParams) (GetPostRow, error) {
@@ -150,22 +166,29 @@ func (q *Queries) GetPost(ctx context.Context, arg GetPostParams) (GetPostRow, e
 		&i.CommentCount,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CategoryID,
+		&i.MergedIntoID,
 		&i.AuthorName,
 		&i.ResponseByName,
+		&i.CategorySlug,
+		&i.CategoryName,
+		&i.MergedIntoTitle,
 		&i.Voted,
 	)
 	return i, err
 }
 
 const getPostMeta = `-- name: GetPostMeta :one
-SELECT id, author_id, status, title FROM posts WHERE id = ?
+SELECT id, author_id, status, title, category_id, merged_into_id FROM posts WHERE id = ?
 `
 
 type GetPostMetaRow struct {
-	ID       int64
-	AuthorID int64
-	Status   string
-	Title    string
+	ID           int64
+	AuthorID     int64
+	Status       string
+	Title        string
+	CategoryID   sql.NullInt64
+	MergedIntoID sql.NullInt64
 }
 
 func (q *Queries) GetPostMeta(ctx context.Context, id int64) (GetPostMetaRow, error) {
@@ -176,6 +199,8 @@ func (q *Queries) GetPostMeta(ctx context.Context, id int64) (GetPostMetaRow, er
 		&i.AuthorID,
 		&i.Status,
 		&i.Title,
+		&i.CategoryID,
+		&i.MergedIntoID,
 	)
 	return i, err
 }
@@ -235,6 +260,62 @@ func (q *Queries) ListSubscribers(ctx context.Context, postID int64) ([]ListSubs
 	return items, nil
 }
 
+const mergeVotes = `-- name: MergeVotes :exec
+INSERT OR IGNORE INTO votes (post_id, user_id, created_at)
+SELECT ?1, v.user_id, v.created_at
+FROM votes v
+WHERE v.post_id = ?2
+`
+
+type MergeVotesParams struct {
+	TargetID int64
+	SourceID int64
+}
+
+func (q *Queries) MergeVotes(ctx context.Context, arg MergeVotesParams) error {
+	_, err := q.db.ExecContext(ctx, mergeVotes, arg.TargetID, arg.SourceID)
+	return err
+}
+
+const recalcVoteCount = `-- name: RecalcVoteCount :exec
+UPDATE posts
+SET vote_count = (SELECT COUNT(*) FROM votes WHERE post_id = ?1)
+WHERE id = ?1
+`
+
+func (q *Queries) RecalcVoteCount(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, recalcVoteCount, id)
+	return err
+}
+
+const setPostCategory = `-- name: SetPostCategory :exec
+UPDATE posts SET category_id = ?, updated_at = unixepoch() WHERE id = ?
+`
+
+type SetPostCategoryParams struct {
+	CategoryID sql.NullInt64
+	ID         int64
+}
+
+func (q *Queries) SetPostCategory(ctx context.Context, arg SetPostCategoryParams) error {
+	_, err := q.db.ExecContext(ctx, setPostCategory, arg.CategoryID, arg.ID)
+	return err
+}
+
+const setPostMergedInto = `-- name: SetPostMergedInto :exec
+UPDATE posts SET merged_into_id = ?, updated_at = unixepoch() WHERE id = ?
+`
+
+type SetPostMergedIntoParams struct {
+	MergedIntoID sql.NullInt64
+	ID           int64
+}
+
+func (q *Queries) SetPostMergedInto(ctx context.Context, arg SetPostMergedIntoParams) error {
+	_, err := q.db.ExecContext(ctx, setPostMergedInto, arg.MergedIntoID, arg.ID)
+	return err
+}
+
 const setPostStatus = `-- name: SetPostStatus :exec
 UPDATE posts
 SET status = ?, response = ?, response_by = ?, updated_at = unixepoch()
@@ -259,16 +340,22 @@ func (q *Queries) SetPostStatus(ctx context.Context, arg SetPostStatusParams) er
 }
 
 const updatePost = `-- name: UpdatePost :exec
-UPDATE posts SET title = ?, body = ?, updated_at = unixepoch() WHERE id = ?
+UPDATE posts SET title = ?, body = ?, category_id = ?, updated_at = unixepoch() WHERE id = ?
 `
 
 type UpdatePostParams struct {
-	Title string
-	Body  string
-	ID    int64
+	Title      string
+	Body       string
+	CategoryID sql.NullInt64
+	ID         int64
 }
 
 func (q *Queries) UpdatePost(ctx context.Context, arg UpdatePostParams) error {
-	_, err := q.db.ExecContext(ctx, updatePost, arg.Title, arg.Body, arg.ID)
+	_, err := q.db.ExecContext(ctx, updatePost,
+		arg.Title,
+		arg.Body,
+		arg.CategoryID,
+		arg.ID,
+	)
 	return err
 }

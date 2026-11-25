@@ -25,18 +25,43 @@ export interface Author {
   isAdmin?: boolean
 }
 
+export interface Category {
+  id: number
+  slug: string
+  name: string
+  position?: number
+}
+
+export interface Attachment {
+  id: number
+  url: string
+  mime: string
+  width: number
+  height: number
+  size: number
+}
+
+export interface PostRef {
+  id: number
+  slug: string
+  title: string
+}
+
 export interface Post {
   id: number
   slug: string
   title: string
   body?: string
   status: Status
+  category?: Category
+  mergedInto?: PostRef
   response?: string
   responseBy?: string
   votes: number
   comments: number
   voted: boolean
   author: Author
+  attachments?: Attachment[]
   createdAt: string
   updatedAt?: string
 }
@@ -51,6 +76,7 @@ export interface Comment {
   postId: number
   body: string
   author: Author
+  attachments?: Attachment[]
   createdAt: string
 }
 
@@ -65,14 +91,44 @@ export interface Activity {
   voted: Post[]
 }
 
+export interface PublicSite {
+  siteName: string
+  heroTitle?: string
+  heroLead?: string
+  privateBoard: boolean
+  categories: Category[]
+}
+
 export interface Me {
   user: User | null
   siteName: string
+  site?: PublicSite
+}
+
+export interface AdminSettings {
+  siteName: string
+  heroTitle: string
+  heroLead: string
+  webhookUrl: string
+  webhookSecretSet: boolean
+  notifyAdminsNewPost: boolean
+  privateBoard: boolean
+  allowedDomains: string
+  embedOrigins: string
+}
+
+export interface AdminUser {
+  id: number
+  email: string
+  name: string
+  isAdmin: boolean
+  createdAt: string
 }
 
 export interface BoardSearch {
   sort?: 'top' | 'new'
   status?: Status
+  category?: string
   q?: string
 }
 

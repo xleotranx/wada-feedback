@@ -10,7 +10,16 @@ import (
 )
 
 func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"user": currentUser(r), "siteName": h.svc.SiteName()})
+	site, err := h.svc.GetPublicSite(r.Context(), currentUser(r))
+	if err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"user":     currentUser(r),
+		"siteName": site.SiteName,
+		"site":     site,
+	})
 }
 
 func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +57,12 @@ func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 		}
 		u = nu
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": u, "siteName": h.svc.SiteName()})
+	site, err := h.svc.GetPublicSite(r.Context(), u)
+	if err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": u, "siteName": site.SiteName, "site": site})
 }
 
 // Unsubscribe is opened from an email, so it answers with a redirect, not JSON.

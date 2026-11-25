@@ -4,13 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -41,6 +46,7 @@ func TestHTTPFlow(t *testing.T) {
 	svc := service.New(st, cm, service.Options{
 		BaseURL: "http://example.test", SiteName: "Acme", AdminEmail: "admin@acme.com",
 		SessionSecret: "test-secret-0123456789abcdef0123456789abcdef",
+		UploadsDir:    t.TempDir(),
 	}, log)
 
 	static := fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>SPA</title>")}}
@@ -155,5 +161,111 @@ func TestHTTPFlow(t *testing.T) {
 	// Member cannot access admin endpoint (403).
 	if res, _ := do("PUT", "/api/posts/1/status", map[string]string{"status": "planned"}); res.StatusCode != http.StatusForbidden {
 		t.Fatalf("non-admin set status: %d", res.StatusCode)
+	}
+
+	// Multipart upload without X-Requested-With is blocked by CSRF guard (415).
+	upload := func(withHeader bool) (*http.Response, map[string]any) {
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		fw, _ := mw.CreateFormFile("file", "shot.png")
+		img := image.NewRGBA(image.Rect(0, 0, 10, 10))
+		img.Set(0, 0, color.RGBA{R: 255, A: 255})
+		_ = png.Encode(fw, img)
+		_ = mw.Close()
+		req, _ := http.NewRequest("POST", ts.URL+"/api/attachments", &body)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		if withHeader {
+			req.Header.Set("X-Requested-With", "fetch")
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(res.Body).Decode(&out)
+		return res, out
+	}
+	if res, _ := upload(false); res.StatusCode != http.StatusUnsupportedMediaType {
+		t.Fatalf("upload without fetch header: %d", res.StatusCode)
+	}
+	res, att := upload(true)
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("upload image: %d %+v", res.StatusCode, att)
+	}
+	attID := int64(att["id"].(float64))
+	if res, created := do("POST", "/api/posts", map[string]any{
+		"title":         "Receipt photo issue",
+		"body":          "Looks blurry.",
+		"attachmentIds": []int64{attID},
+	}); res.StatusCode != http.StatusCreated {
+		t.Fatalf("create post with attachment: %d %+v", res.StatusCode, created)
+	}
+	if res, _ := do("GET", att["url"].(string), nil); res.StatusCode != http.StatusOK || res.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("get attachment: %d headers=%v", res.StatusCode, res.Header)
+	}
+
+	// Member cannot access /api/admin/settings (403).
+	if res, _ := do("GET", "/api/admin/settings", nil); res.StatusCode != http.StatusForbidden {
+		t.Fatalf("member admin settings: %d", res.StatusCode)
+	}
+
+	// Admin signs in, updates settings, manages categories, and checks /api/me site payload.
+	if res, _ := do("POST", "/api/auth/magic-link", map[string]string{"email": "admin@acme.com"}); res.StatusCode != 200 {
+		t.Fatalf("admin magic-link: %d", res.StatusCode)
+	}
+	if res, _ := do("GET", verifyRe.FindString(cm.last.Body), nil); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("admin verify: %d", res.StatusCode)
+	}
+	if res, stResp := do("PUT", "/api/admin/settings", map[string]any{
+		"siteName":  "Acme Support",
+		"heroTitle": "Tell us how we can improve",
+	}); res.StatusCode != 200 || stResp["siteName"] != "Acme Support" {
+		t.Fatalf("put admin settings: %d %+v", res.StatusCode, stResp)
+	}
+	if res, meResp := do("GET", "/api/me", nil); res.StatusCode != 200 || meResp["siteName"] != "Acme Support" {
+		t.Fatalf("me after settings update: %d %+v", res.StatusCode, meResp)
+	}
+	if res, cat := do("POST", "/api/admin/categories", map[string]string{"name": "Delivery"}); res.StatusCode != http.StatusCreated || cat["slug"] != "delivery" {
+		t.Fatalf("create category: %d %+v", res.StatusCode, cat)
+	}
+
+	// Widget script and /embed framing CSP headers.
+	if res, _ := do("GET", "/widget.js", nil); res.StatusCode != http.StatusOK ||
+		!strings.Contains(res.Header.Get("Content-Type"), "javascript") ||
+		res.Header.Get("Cross-Origin-Resource-Policy") != "cross-origin" {
+		t.Fatalf("widget.js: %d headers=%v", res.StatusCode, res.Header)
+	}
+	if res, _ := do("GET", "/embed", nil); res.StatusCode != http.StatusOK ||
+		res.Header.Get("X-Frame-Options") != "DENY" ||
+		!strings.Contains(res.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+		t.Fatalf("embed default headers: %v", res.Header)
+	}
+	if res, _ := do("PUT", "/api/admin/settings", map[string]any{
+		"embedOrigins": "https://shop.example.com",
+	}); res.StatusCode != http.StatusOK {
+		t.Fatalf("set embed origins: %d", res.StatusCode)
+	}
+	if res, _ := do("GET", "/embed", nil); res.StatusCode != http.StatusOK ||
+		res.Header.Get("X-Frame-Options") != "" ||
+		!strings.Contains(res.Header.Get("Content-Security-Policy"), "frame-ancestors 'self' https://shop.example.com") {
+		t.Fatalf("embed allowed origin headers: %v", res.Header)
+	}
+
+	// Merge endpoint (admin only) and private board read gate.
+	if res, m := do("POST", "/api/posts/2/merge", map[string]int64{"targetId": 1}); res.StatusCode != http.StatusOK || m["mergedInto"] == nil {
+		t.Fatalf("merge post: %d %+v", res.StatusCode, m)
+	}
+	if res, _ := do("PUT", "/api/admin/settings", map[string]any{"privateBoard": true}); res.StatusCode != http.StatusOK {
+		t.Fatalf("enable private board: %d", res.StatusCode)
+	}
+	if res, _ := do("POST", "/api/auth/logout", nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("logout: %d", res.StatusCode)
+	}
+	if res, _ := do("GET", "/api/posts", nil); res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("private board unauth /api/posts: %d", res.StatusCode)
+	}
+	if res, _ := do("GET", "/api/me", nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("private board /api/me must remain public: %d", res.StatusCode)
 	}
 }

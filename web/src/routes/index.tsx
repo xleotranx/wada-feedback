@@ -1,7 +1,7 @@
-import { useSuspenseInfiniteQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseInfiniteQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'wouter'
-import { postsQuery } from '../api/queries'
+import { meQuery, postsQuery } from '../api/queries'
 import { isStatus, STATUSES, type BoardSearch } from '../api/types'
 import { Button, buttonClass } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -15,6 +15,7 @@ export function validateBoardSearch(raw: Record<string, unknown>): BoardSearch {
   const out: BoardSearch = {}
   if (raw.sort === 'new' || raw.sort === 'top') out.sort = raw.sort
   if (isStatus(raw.status)) out.status = raw.status
+  if (typeof raw.category === 'string' && raw.category.trim()) out.category = raw.category.trim()
   if (typeof raw.q === 'string' && raw.q.trim()) out.q = raw.q.trim()
   return out
 }
@@ -25,6 +26,8 @@ export function Board() {
   const search = useMemo(() => validateBoardSearch(rawSearch), [rawSearch])
   const sort = search.sort ?? 'top'
   const [, navigate] = useLocation()
+  const { data: me } = useQuery(meQuery)
+  const categories = me?.site?.categories ?? []
   const { data, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } =
     useSuspenseInfiniteQuery(postsQuery(search))
   const posts = data.pages.flatMap((p) => p.posts)
@@ -35,11 +38,14 @@ export function Board() {
   useEffect(() => {
     const trimmed = q.trim() || undefined
     if (trimmed === search.q) return
-    const t = setTimeout(() => {
-      navigate(buildUrl('/', { sort: search.sort, status: search.status, q: trimmed }), { replace: true })
+    const timer = setTimeout(() => {
+      navigate(
+        buildUrl('/', { sort: search.sort, status: search.status, category: search.category, q: trimmed }),
+        { replace: true },
+      )
     }, 250)
-    return () => clearTimeout(t)
-  }, [q, search.q, search.sort, search.status, navigate])
+    return () => clearTimeout(timer)
+  }, [q, search.q, search.sort, search.status, search.category, navigate])
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -61,15 +67,18 @@ export function Board() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  const filtered = Boolean(search.status || search.q)
+  const filtered = Boolean(search.status || search.category || search.q)
   useDocumentTitle(t('board.pageTitle'))
+
+  const heroTitle = me?.site?.heroTitle?.trim() || t('board.heroTitle')
+  const heroLead = me?.site?.heroLead?.trim() || t('board.heroLead')
 
   return (
     <div>
       <section className={s.hero}>
         <div className={s.heroCopy}>
-          <h1>{t('board.heroTitle')}</h1>
-          <p className="lead">{t('board.heroLead')}</p>
+          <h1>{heroTitle}</h1>
+          <p className="lead">{heroLead}</p>
         </div>
         <Link href="/new" className={buttonClass('primary')}>
           <PlusIcon size={15} />
@@ -83,14 +92,14 @@ export function Board() {
         <div className={s.toolbarTop}>
           <div className={s.segmented} role="group" aria-label={t('board.sortGroup')}>
             <Link
-              href={buildUrl('/', { status: search.status, q: search.q })}
+              href={buildUrl('/', { status: search.status, category: search.category, q: search.q })}
               className={sort === 'top' ? `${s.segment} ${s.segmentActive}` : s.segment}
               aria-current={sort === 'top' ? 'true' : undefined}
             >
               {t('board.top')}
             </Link>
             <Link
-              href={buildUrl('/', { sort: 'new', status: search.status, q: search.q })}
+              href={buildUrl('/', { sort: 'new', status: search.status, category: search.category, q: search.q })}
               className={sort === 'new' ? `${s.segment} ${s.segmentActive}` : s.segment}
               aria-current={sort === 'new' ? 'true' : undefined}
             >
@@ -140,7 +149,7 @@ export function Board() {
 
         <nav className={s.statusBar} aria-label={t('board.filterStatus')}>
           <Link
-            href={buildUrl('/', { sort: search.sort, q: search.q })}
+            href={buildUrl('/', { sort: search.sort, category: search.category, q: search.q })}
             className={!search.status ? `${s.statusPill} ${s.statusPillActive}` : s.statusPill}
             aria-current={!search.status ? 'true' : undefined}
           >
@@ -151,7 +160,7 @@ export function Board() {
             return (
               <Link
                 key={st}
-                href={buildUrl('/', { sort: search.sort, status: st, q: search.q })}
+                href={buildUrl('/', { sort: search.sort, status: st, category: search.category, q: search.q })}
                 className={isActive ? `${s.statusPill} ${s.statusPillActive}` : s.statusPill}
                 data-status={st}
                 aria-current={isActive ? 'true' : undefined}
@@ -162,6 +171,31 @@ export function Board() {
             )
           })}
         </nav>
+
+        {categories.length > 0 && (
+          <nav className={s.statusBar} aria-label={t('board.filterCategory')}>
+            <Link
+              href={buildUrl('/', { sort: search.sort, status: search.status, q: search.q })}
+              className={!search.category ? `${s.statusPill} ${s.statusPillActive}` : s.statusPill}
+              aria-current={!search.category ? 'true' : undefined}
+            >
+              {t('board.allCategories')}
+            </Link>
+            {categories.map((cat) => {
+              const isActive = search.category === cat.slug
+              return (
+                <Link
+                  key={cat.id}
+                  href={buildUrl('/', { sort: search.sort, status: search.status, category: cat.slug, q: search.q })}
+                  className={isActive ? `${s.statusPill} ${s.statusPillActive}` : s.statusPill}
+                  aria-current={isActive ? 'true' : undefined}
+                >
+                  <span>{cat.name}</span>
+                </Link>
+              )
+            })}
+          </nav>
+        )}
       </div>
 
       {posts.length === 0 ? (

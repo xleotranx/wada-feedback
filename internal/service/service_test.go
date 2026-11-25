@@ -1,12 +1,17 @@
 package service_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"log/slog"
 	"net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -16,12 +21,26 @@ import (
 	"wada-feedback/internal/mail"
 	"wada-feedback/internal/service"
 	"wada-feedback/internal/store"
+	"wada-feedback/internal/webhook"
 )
 
 type fakeMail struct{ sent []mail.Message }
 
 func (f *fakeMail) Send(_ context.Context, m mail.Message) error {
 	f.sent = append(f.sent, m)
+	return nil
+}
+
+type fakeWebhook struct {
+	events []webhook.Event
+	secret string
+	url    string
+}
+
+func (f *fakeWebhook) Send(_ context.Context, targetURL, secret string, ev webhook.Event) error {
+	f.url = targetURL
+	f.secret = secret
+	f.events = append(f.events, ev)
 	return nil
 }
 
@@ -43,7 +62,7 @@ func (f *fakeMail) lastToken(t *testing.T) string {
 	return q.Get("token")
 }
 
-func newTestService(t *testing.T) (*service.Service, *fakeMail) {
+func newTestServiceWithWebhook(t *testing.T) (*service.Service, *fakeMail, *fakeWebhook) {
 	t.Helper()
 	st, err := store.Open(context.Background(), ":memory:")
 	if err != nil {
@@ -51,13 +70,23 @@ func newTestService(t *testing.T) (*service.Service, *fakeMail) {
 	}
 	t.Cleanup(func() { st.Close() })
 	fm := &fakeMail{}
+	fw := &fakeWebhook{}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	svc := service.New(st, fm, service.Options{
 		BaseURL:       "http://localhost:8080",
 		SiteName:      "Acme Feedback",
 		AdminEmail:    "boss@acme.com",
 		SessionSecret: "test-secret-0123456789abcdef0123456789abcdef",
+		UploadsDir:    t.TempDir(),
+		Webhook:       fw,
+		WebhookURL:    "https://hooks.example.test/feedback",
+		WebhookSecret: "wh-secret",
 	}, log)
+	return svc, fm, fw
+}
+
+func newTestService(t *testing.T) (*service.Service, *fakeMail) {
+	svc, fm, _ := newTestServiceWithWebhook(t)
 	return svc, fm
 }
 
@@ -135,11 +164,14 @@ func TestPostLifecycleAndRules(t *testing.T) {
 	admin := signIn(t, svc, fm, "boss@acme.com")
 
 	// Validation: too-short title rejected.
-	_, err := svc.CreatePost(ctx, lan, "hi", "")
+	_, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "hi"})
 	assertCode(t, err, "invalid_title")
 
 	// Creating a post auto-votes for the author (votes = 1, voted = true).
-	p, err := svc.CreatePost(ctx, lan, "Dark mode for the mobile app", "Bright screens hurt at night.")
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{
+		Title: "Dark mode for the mobile app",
+		Body:  "Bright screens hurt at night.",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,9 +197,12 @@ func TestPostLifecycleAndRules(t *testing.T) {
 	_, _ = svc.ToggleVote(ctx, minh, p.ID) // vote back on so Minh is a subscriber
 
 	// Only the author can edit while open.
-	_, err = svc.UpdatePost(ctx, minh, p.ID, "Hijacked title", "")
+	_, err = svc.UpdatePost(ctx, minh, p.ID, service.UpdatePostInput{Title: "Hijacked title"})
 	assertCode(t, err, "post_not_editable")
-	p, err = svc.UpdatePost(ctx, lan, p.ID, "Dark mode for iOS and Android", "Updated details.")
+	p, err = svc.UpdatePost(ctx, lan, p.ID, service.UpdatePostInput{
+		Title: "Dark mode for iOS and Android",
+		Body:  "Updated details.",
+	})
 	if err != nil || p.Title != "Dark mode for iOS and Android" {
 		t.Fatalf("update: %+v err=%v", p, err)
 	}
@@ -185,7 +220,7 @@ func TestPostLifecycleAndRules(t *testing.T) {
 	if got := len(fm.sent) - before; got != 2 {
 		t.Fatalf("status change sent %d emails, want 2 (author + voter)", got)
 	}
-	_, err = svc.UpdatePost(ctx, lan, p.ID, "Try edit after planned", "")
+	_, err = svc.UpdatePost(ctx, lan, p.ID, service.UpdatePostInput{Title: "Try edit after planned"})
 	assertCode(t, err, "post_not_editable")
 	err = svc.DeletePost(ctx, lan, p.ID)
 	assertCode(t, err, "post_not_editable")
@@ -196,10 +231,10 @@ func TestPostLifecycleAndRules(t *testing.T) {
 	}
 	_, err = svc.ToggleVote(ctx, minh, p.ID)
 	assertCode(t, err, "post_closed")
-	_, err = svc.CreateComment(ctx, minh, p.ID, "Too late?")
+	_, err = svc.CreateComment(ctx, minh, p.ID, "Too late?", nil)
 	assertCode(t, err, "post_closed")
 	// Admin can still comment on a closed post, and reopen it.
-	if _, err := svc.CreateComment(ctx, admin, p.ID, "Release notes link."); err != nil {
+	if _, err := svc.CreateComment(ctx, admin, p.ID, "Release notes link.", nil); err != nil {
 		t.Fatalf("admin comment on closed post: %v", err)
 	}
 
@@ -234,7 +269,7 @@ func TestLanguageFollowsTheAccount(t *testing.T) {
 	if admin.Lang != "en" {
 		t.Fatalf("admin lang = %q, want en", admin.Lang)
 	}
-	p, err := svc.CreatePost(ctx, lan, "Export reports to CSV", "")
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Export reports to CSV"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +303,7 @@ func TestNotificationOptOut(t *testing.T) {
 		t.Fatal("new accounts should start subscribed to status emails")
 	}
 
-	p, err := svc.CreatePost(ctx, lan, "Export the roadmap as CSV", "")
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Export the roadmap as CSV"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,11 +392,11 @@ func TestUserActivity(t *testing.T) {
 	lan := signIn(t, svc, fm, "lan@example.com")
 	minh := signIn(t, svc, fm, "minh@example.com")
 
-	p1, err := svc.CreatePost(ctx, lan, "Keyboard shortcuts on board", "")
+	p1, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Keyboard shortcuts on board"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p2, err := svc.CreatePost(ctx, minh, "Slack webhook notifications", "")
+	p2, err := svc.CreatePost(ctx, minh, service.CreatePostInput{Title: "Slack webhook notifications"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +427,7 @@ func TestTopPagingIgnoresVoteChanges(t *testing.T) {
 	// keep each one under the 10-per-hour posting limit.
 	authors := []*service.User{lan, minh, kim}
 	for i := range 25 {
-		if _, err := svc.CreatePost(ctx, authors[i%3], fmt.Sprintf("Idea number %02d", i), ""); err != nil {
+		if _, err := svc.CreatePost(ctx, authors[i%3], service.CreatePostInput{Title: fmt.Sprintf("Idea number %02d", i)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -422,4 +457,324 @@ func TestTopPagingIgnoresVoteChanges(t *testing.T) {
 
 	_, err = svc.ListPosts(ctx, minh, service.ListInput{Cursor: "garbage"})
 	assertCode(t, err, "invalid_cursor")
+}
+
+func makeTestPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.Set(x, y, color.RGBA{R: 80, G: 120, B: 220, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestAttachmentsLifecycle(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	lan := signIn(t, svc, fm, "lan@example.com")
+	minh := signIn(t, svc, fm, "minh@example.com")
+
+	// Reject non-image payload.
+	_, err := svc.UploadAttachment(ctx, lan, "notes.txt", []byte("not an image"))
+	assertCode(t, err, "invalid_image")
+
+	// Large image is resized to max 1600px.
+	big := makeTestPNG(t, 2000, 1000)
+	att1, err := svc.UploadAttachment(ctx, lan, "screenshot.png", big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if att1.Width != 1600 || att1.Height != 800 || att1.Mime != "image/png" {
+		t.Fatalf("resized attachment: %+v", att1)
+	}
+
+	// Unattached image is hidden from other users, visible to uploader.
+	if _, _, err := svc.OpenAttachment(ctx, minh, att1.ID); !errors.Is(err, service.ErrAttachmentNotFound) {
+		t.Fatalf("other user open unattached: %v", err)
+	}
+	if _, diskPath, err := svc.OpenAttachment(ctx, lan, att1.ID); err != nil {
+		t.Fatalf("uploader open unattached: %v", err)
+	} else if _, err := os.Stat(diskPath); err != nil {
+		t.Fatalf("attachment file missing: %v", err)
+	}
+
+	// Minh cannot attach Lan's uploaded image to Minh's post.
+	_, err = svc.CreatePost(ctx, minh, service.CreatePostInput{
+		Title:         "Stolen screenshot",
+		AttachmentIDs: []int64{att1.ID},
+	})
+	assertCode(t, err, "invalid_attachment")
+
+	// Lan attaches image to her post; now everyone can view it.
+	post, err := svc.CreatePost(ctx, lan, service.CreatePostInput{
+		Title:         "Broken print layout",
+		Body:          "See attached screenshot.",
+		AttachmentIDs: []int64{att1.ID},
+	})
+	if err != nil || len(post.Attachments) != 1 || post.Attachments[0].ID != att1.ID {
+		t.Fatalf("post with attachment: %+v err=%v", post, err)
+	}
+	_, diskPath, err := svc.OpenAttachment(ctx, nil, att1.ID)
+	if err != nil {
+		t.Fatalf("public open attached: %v", err)
+	}
+
+	// Minh attaches an image to a comment.
+	att2, err := svc.UploadAttachment(ctx, minh, "reply.png", makeTestPNG(t, 100, 100))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := svc.CreateComment(ctx, minh, post.ID, "Here is mine too", []int64{att2.ID})
+	if err != nil || len(c.Attachments) != 1 {
+		t.Fatalf("comment with attachment: %+v err=%v", c, err)
+	}
+	cs, err := svc.ListComments(ctx, post.ID)
+	if err != nil || len(cs) != 1 || len(cs[0].Attachments) != 1 {
+		t.Fatalf("list comments attachments: %+v err=%v", cs, err)
+	}
+
+	// Deleting the post cleans up attached files on disk.
+	if err := svc.DeletePost(ctx, lan, post.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(diskPath); !os.IsNotExist(err) {
+		t.Fatalf("expected attachment file deleted, stat err=%v", err)
+	}
+}
+
+func TestTwoWayNotificationsAndWebhooks(t *testing.T) {
+	svc, fm, fw := newTestServiceWithWebhook(t)
+	ctx := context.Background()
+
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	lan := signIn(t, svc, fm, "lan@example.com")
+	minh := signIn(t, svc, fm, "minh@example.com")
+
+	// New post alerts admin and emits post.created webhook.
+	before := len(fm.sent)
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Add PDF receipt download"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(fm.sent) - before; got != 1 || fm.sent[len(fm.sent)-1].To != admin.Email {
+		t.Fatalf("new post admin alert: got %d emails (%+v)", got, fm.sent[before:])
+	}
+	if len(fw.events) != 1 || fw.events[0].Type != "post.created" {
+		t.Fatalf("webhook events after create: %+v", fw.events)
+	}
+
+	// Member comment notifies post author + admin (not commenter), and emits comment.created.
+	before = len(fm.sent)
+	if _, err := svc.CreateComment(ctx, minh, p.ID, "Me too!", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(fm.sent) - before; got != 2 {
+		t.Fatalf("member comment emails = %d, want 2 (author + admin)", got)
+	}
+
+	// Admin reply notifies author + prior commenter (not admin).
+	before = len(fm.sent)
+	if _, err := svc.CreateComment(ctx, admin, p.ID, "Working on it!", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(fm.sent) - before; got != 2 {
+		t.Fatalf("admin comment emails = %d, want 2 (author + commenter)", got)
+	}
+
+	// Status change emits post.status_changed webhook.
+	if _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Soon!"); err != nil {
+		t.Fatal(err)
+	}
+	if len(fw.events) != 4 || fw.events[3].Type != "post.status_changed" {
+		t.Fatalf("webhook events after status change: %+v", fw.events)
+	}
+
+	// Opting out stops comment reply emails too.
+	if _, err := svc.SetNotify(ctx, lan, false); err != nil {
+		t.Fatal(err)
+	}
+	before = len(fm.sent)
+	if _, err := svc.CreateComment(ctx, admin, p.ID, "Another update", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(fm.sent) - before; got != 1 || fm.sent[len(fm.sent)-1].To != minh.Email {
+		t.Fatalf("after opt-out emails = %+v, want only minh", fm.sent[before:])
+	}
+}
+
+func TestCategoriesSettingsAndMultiAdmin(t *testing.T) {
+	svc, fm, fw := newTestServiceWithWebhook(t)
+	ctx := context.Background()
+
+	// Comma-separated ADMIN_EMAIL grants admin to both.
+	st, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	fm2 := &fakeMail{}
+	fw2 := &fakeWebhook{}
+	svc2 := service.New(st, fm2, service.Options{
+		BaseURL:       "http://localhost:8080",
+		SiteName:      "Acme",
+		AdminEmail:    "boss@acme.com, ops@acme.com",
+		SessionSecret: "test-secret-0123456789abcdef0123456789abcdef",
+		UploadsDir:    t.TempDir(),
+		Webhook:       fw2,
+	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a1 := signIn(t, svc2, fm2, "boss@acme.com")
+	a2 := signIn(t, svc2, fm2, "ops@acme.com")
+	mem := signIn(t, svc2, fm2, "user@acme.com")
+	if !a1.IsAdmin || !a2.IsAdmin || mem.IsAdmin {
+		t.Fatalf("roles: a1=%v a2=%v mem=%v", a1.IsAdmin, a2.IsAdmin, mem.IsAdmin)
+	}
+
+	// Promote member, then demote both back down; cannot demote the last admin.
+	if u, err := svc2.SetUserRole(ctx, a1, mem.ID, true); err != nil || !u.IsAdmin {
+		t.Fatalf("promote: %+v err=%v", u, err)
+	}
+	if _, err := svc2.SetUserRole(ctx, a1, a2.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc2.SetUserRole(ctx, a1, mem.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc2.SetUserRole(ctx, a1, a1.ID, false); !errors.Is(err, service.ErrLastAdmin) {
+		t.Fatalf("demote last admin: %v", err)
+	}
+
+	// Categories CRUD + filtering + recategorize preserves official response.
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	lan := signIn(t, svc, fm, "lan@example.com")
+	cats, err := svc.ListCategories(ctx)
+	if err != nil || len(cats) != 3 {
+		t.Fatalf("default categories: %+v err=%v", cats, err)
+	}
+	cat, err := svc.CreateCategory(ctx, admin, "Billing & Invoices")
+	if err != nil || cat.Slug != "billing-invoices" {
+		t.Fatalf("create category: %+v err=%v", cat, err)
+	}
+	p1, err := svc.CreatePost(ctx, lan, service.CreatePostInput{
+		Title:      "Invoice PDF missing tax ID",
+		CategoryID: &cat.ID,
+	})
+	if err != nil || p1.Category == nil || p1.Category.ID != cat.ID {
+		t.Fatalf("create post with category: %+v err=%v", p1, err)
+	}
+	if _, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Uncategorized idea"}); err != nil {
+		t.Fatal(err)
+	}
+	filtered, err := svc.ListPosts(ctx, lan, service.ListInput{Category: cat.Slug})
+	if err != nil || len(filtered.Posts) != 1 || filtered.Posts[0].ID != p1.ID {
+		t.Fatalf("filter by category: %+v err=%v", filtered, err)
+	}
+	if _, err := svc.SetStatus(ctx, admin, p1.ID, service.StatusPlanned, "Scheduled"); err != nil {
+		t.Fatal(err)
+	}
+	p1, err = svc.SetPostCategory(ctx, admin, p1.ID, &cats[0].ID)
+	if err != nil || p1.Category == nil || p1.Category.ID != cats[0].ID || p1.Response != "Scheduled" {
+		t.Fatalf("recategorize should preserve response: %+v err=%v", p1, err)
+	}
+
+	// Workspace settings + webhook test.
+	siteName := "Wada Clinic"
+	heroTitle := "Patient Suggestions"
+	embedOrigins := "https://clinic.example.com, https://portal.example.com/"
+	updated, err := svc.UpdateAdminSettings(ctx, admin, service.UpdateSettingsInput{
+		SiteName:     &siteName,
+		HeroTitle:    &heroTitle,
+		EmbedOrigins: &embedOrigins,
+	})
+	if err != nil || updated.SiteName != "Wada Clinic" || updated.EmbedOrigins != "https://clinic.example.com https://portal.example.com" {
+		t.Fatalf("update settings: %+v err=%v", updated, err)
+	}
+	if err := svc.TestWebhook(ctx, admin); err != nil {
+		t.Fatalf("test webhook: %v", err)
+	}
+	if fw.events[len(fw.events)-1].Type != "webhook.test" {
+		t.Fatalf("expected webhook.test event, got %+v", fw.events)
+	}
+}
+
+func TestMergeOnBehalfPrivateAndDomains(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	lan := signIn(t, svc, fm, "lan@example.com")
+	minh := signIn(t, svc, fm, "minh@example.com")
+
+	// Admin posts on behalf of a new customer email; customer is created & auto-voted.
+	src, err := svc.CreatePost(ctx, admin, service.CreatePostInput{
+		Title:           "Customer requested dark print",
+		Body:            "Logged from phone call.",
+		OnBehalfOfEmail: "customer@client.vn",
+		OnBehalfOfName:  "Customer A",
+	})
+	if err != nil || src.Author.Name != "Customer A" || src.Votes != 1 {
+		t.Fatalf("on behalf of: %+v err=%v", src, err)
+	}
+	// Non-admin cannot post on behalf of others.
+	_, err = svc.CreatePost(ctx, lan, service.CreatePostInput{
+		Title:           "Spoofed idea",
+		OnBehalfOfEmail: "other@client.vn",
+	})
+	assertCode(t, err, "forbidden")
+
+	// Target post has Lan's vote; source post has Customer A + Minh's votes.
+	dst, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Better print stylesheet"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ToggleVote(ctx, minh, src.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Lan also votes on source so we verify deduplicated vote sum = 3 (lan, customer, minh).
+	if _, err := svc.ToggleVote(ctx, lan, src.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	merged, err := svc.MergePost(ctx, admin, src.ID, dst.ID)
+	if err != nil || merged.MergedInto == nil || merged.MergedInto.ID != dst.ID {
+		t.Fatalf("merge: %+v err=%v", merged, err)
+	}
+	gotDst, err := svc.GetPost(ctx, lan, dst.ID)
+	if err != nil || gotDst.Votes != 3 {
+		t.Fatalf("target votes after merge = %d (err=%v), want 3", gotDst.Votes, err)
+	}
+	// Merged post is hidden from ListPosts and locked from voting.
+	list, err := svc.ListPosts(ctx, lan, service.ListInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range list.Posts {
+		if item.ID == src.ID {
+			t.Fatalf("merged post %d should be hidden from board list", src.ID)
+		}
+	}
+	_, err = svc.ToggleVote(ctx, minh, src.ID)
+	assertCode(t, err, "post_merged")
+
+	// Allowed email domains restrict new sign-ins but still allow admins.
+	domains := "acme.com"
+	priv := true
+	if _, err := svc.UpdateAdminSettings(ctx, admin, service.UpdateSettingsInput{
+		AllowedDomains: &domains,
+		PrivateBoard:   &priv,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err = svc.RequestLink(ctx, "outsider@gmail.com", "/", "en")
+	assertCode(t, err, "domain_not_allowed")
+	if err := svc.RequestLink(ctx, "staff@acme.com", "/", "en"); err != nil {
+		t.Fatalf("allowed domain rejected: %v", err)
+	}
+	if err := svc.RequestLink(ctx, "boss@acme.com", "/", "en"); err != nil {
+		t.Fatalf("admin should bypass domain allowlist: %v", err)
+	}
 }

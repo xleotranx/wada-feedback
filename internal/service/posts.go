@@ -11,6 +11,7 @@ import (
 	mailer "wada-feedback/internal/mail"
 	"wada-feedback/internal/store"
 	"wada-feedback/internal/store/db"
+	"wada-feedback/internal/webhook"
 )
 
 const (
@@ -23,20 +24,46 @@ const (
 	activityLimit   = 50
 )
 
+type PostRef struct {
+	ID    int64  `json:"id"`
+	Slug  string `json:"slug"`
+	Title string `json:"title"`
+}
+
 type Post struct {
-	ID         int64     `json:"id"`
-	Slug       string    `json:"slug"`
-	Title      string    `json:"title"`
-	Body       string    `json:"body,omitempty"`
-	Status     Status    `json:"status"`
-	Response   string    `json:"response,omitempty"`
-	ResponseBy string    `json:"responseBy,omitempty"`
-	Votes      int64     `json:"votes"`
-	Comments   int64     `json:"comments"`
-	Voted      bool      `json:"voted"`
-	Author     Author    `json:"author"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt,omitzero"`
+	ID          int64        `json:"id"`
+	Slug        string       `json:"slug"`
+	Title       string       `json:"title"`
+	Body        string       `json:"body,omitempty"`
+	Status      Status       `json:"status"`
+	Category    *Category    `json:"category,omitempty"`
+	MergedInto  *PostRef     `json:"mergedInto,omitempty"`
+	Response    string       `json:"response,omitempty"`
+	ResponseBy  string       `json:"responseBy,omitempty"`
+	Votes       int64        `json:"votes"`
+	Comments    int64        `json:"comments"`
+	Voted       bool         `json:"voted"`
+	Author      Author       `json:"author"`
+	Attachments []Attachment `json:"attachments,omitempty"`
+	CreatedAt   time.Time    `json:"createdAt"`
+	UpdatedAt   time.Time    `json:"updatedAt,omitzero"`
+}
+
+type CreatePostInput struct {
+	Title           string
+	Body            string
+	CategoryID      *int64
+	AttachmentIDs   []int64
+	OnBehalfOfEmail string
+	OnBehalfOfName  string
+}
+
+type UpdatePostInput struct {
+	Title         string
+	Body          string
+	CategoryID    *int64
+	CategorySet   bool
+	AttachmentIDs *[]int64
 }
 
 type PostPage struct {
@@ -45,10 +72,11 @@ type PostPage struct {
 }
 
 type ListInput struct {
-	Sort   string // top | new
-	Status string // "" = all
-	Query  string
-	Cursor string
+	Sort     string // top | new
+	Status   string // "" = all
+	Category string // slug, "" = all
+	Query    string
+	Cursor   string
 }
 
 func viewerID(u *User) int64 {
@@ -61,9 +89,14 @@ func viewerID(u *User) int64 {
 func nullInt(v int64) sql.NullInt64 { return sql.NullInt64{Int64: v, Valid: true} }
 
 func fromSummary(p store.PostSummary) Post {
+	var cat *Category
+	if p.CategoryID.Valid && p.CategorySlug != "" {
+		cat = &Category{ID: p.CategoryID.Int64, Slug: p.CategorySlug, Name: p.CategoryName}
+	}
 	return Post{
 		ID: p.ID, Slug: Slug(p.Title), Title: p.Title, Status: Status(p.Status),
-		Votes: p.VoteCount, Comments: p.CommentCount, Voted: p.Voted,
+		Category: cat,
+		Votes:    p.VoteCount, Comments: p.CommentCount, Voted: p.Voted,
 		Author:    Author{Name: displayName(p.AuthorName)},
 		CreatedAt: unix(p.CreatedAt),
 	}
@@ -78,7 +111,7 @@ func fromSummaries(ps []store.PostSummary) []Post {
 }
 
 func (s *Service) ListPosts(ctx context.Context, viewer *User, in ListInput) (*PostPage, error) {
-	p := store.ListParams{Sort: "top", Query: in.Query, Limit: pageSize + 1, ViewerID: viewerID(viewer)}
+	p := store.ListParams{Sort: "top", CategorySlug: strings.TrimSpace(in.Category), Query: in.Query, Limit: pageSize + 1, ViewerID: viewerID(viewer)}
 	if in.Sort == "new" {
 		p.Sort = "new"
 	}
@@ -142,11 +175,26 @@ func (s *Service) GetPost(ctx context.Context, viewer *User, id int64) (*Post, e
 	if err != nil {
 		return nil, err
 	}
+	atts, err := s.store.ListPostAttachments(ctx, nullInt(id))
+	if err != nil {
+		return nil, err
+	}
+	var cat *Category
+	if r.CategoryID.Valid && r.CategorySlug != "" {
+		cat = &Category{ID: r.CategoryID.Int64, Slug: r.CategorySlug, Name: r.CategoryName}
+	}
+	var mergedInto *PostRef
+	if r.MergedIntoID.Valid && r.MergedIntoTitle != "" {
+		mergedInto = &PostRef{ID: r.MergedIntoID.Int64, Slug: Slug(r.MergedIntoTitle), Title: r.MergedIntoTitle}
+	}
 	p := &Post{
 		ID: r.ID, Slug: Slug(r.Title), Title: r.Title, Body: r.Body, Status: Status(r.Status),
-		Response: r.Response, Votes: r.VoteCount, Comments: r.CommentCount, Voted: r.Voted,
-		Author:    Author{ID: r.AuthorID, Name: displayName(r.AuthorName)},
-		CreatedAt: unix(r.CreatedAt),
+		Category:   cat,
+		MergedInto: mergedInto,
+		Response:   r.Response, Votes: r.VoteCount, Comments: r.CommentCount, Voted: r.Voted,
+		Author:      Author{ID: r.AuthorID, Name: displayName(r.AuthorName)},
+		Attachments: toAttachments(atts),
+		CreatedAt:   unix(r.CreatedAt),
 	}
 	if r.Response != "" {
 		p.ResponseBy = r.ResponseByName
@@ -169,10 +217,35 @@ func validatePost(title, body string) (string, string, error) {
 	return title, body, nil
 }
 
-func (s *Service) CreatePost(ctx context.Context, u *User, title, body string) (*Post, error) {
-	title, body, err := validatePost(title, body)
+func (s *Service) resolveCategoryID(ctx context.Context, q *db.Queries, id *int64) (sql.NullInt64, error) {
+	if id == nil || *id <= 0 {
+		return sql.NullInt64{}, nil
+	}
+	if _, err := q.GetCategory(ctx, *id); isNoRows(err) {
+		return sql.NullInt64{}, ErrCategoryNotFound
+	} else if err != nil {
+		return sql.NullInt64{}, err
+	}
+	return nullInt(*id), nil
+}
+
+func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (*Post, error) {
+	title, body, err := validatePost(in.Title, in.Body)
 	if err != nil {
 		return nil, err
+	}
+	onBehalfEmail := strings.TrimSpace(in.OnBehalfOfEmail)
+	onBehalfName := cleanLine(in.OnBehalfOfName)
+	if onBehalfEmail != "" {
+		if !u.Admin() {
+			return nil, ErrForbidden
+		}
+		if onBehalfEmail, err = normalizeEmail(onBehalfEmail); err != nil {
+			return nil, err
+		}
+		if runeLen(onBehalfName) > maxNameLen {
+			return nil, invalid("invalid_name", fmt.Sprintf("Please keep your name under %d characters.", maxNameLen))
+		}
 	}
 	if !u.Admin() {
 		n, err := s.store.CountPostsByAuthorSince(ctx, db.CountPostsByAuthorSinceParams{
@@ -187,12 +260,44 @@ func (s *Service) CreatePost(ctx context.Context, u *User, title, body string) (
 	}
 	var id int64
 	err = s.store.Tx(ctx, func(q *db.Queries) error {
-		var err error
-		if id, err = q.CreatePost(ctx, db.CreatePostParams{AuthorID: u.ID, Title: title, Body: body}); err != nil {
+		catID, err := s.resolveCategoryID(ctx, q, in.CategoryID)
+		if err != nil {
+			return err
+		}
+		authorID := u.ID
+		if onBehalfEmail != "" {
+			target, err := q.GetUserByEmail(ctx, onBehalfEmail)
+			if isNoRows(err) {
+				target, err = q.CreateUser(ctx, db.CreateUserParams{
+					Email: onBehalfEmail,
+					Role:  "member",
+					Lang:  string(langEN),
+				})
+				if err != nil {
+					return err
+				}
+				if onBehalfName != "" {
+					if target, err = q.UpdateUserName(ctx, db.UpdateUserNameParams{Name: onBehalfName, ID: target.ID}); err != nil {
+						return err
+					}
+				}
+			} else if err != nil {
+				return err
+			} else if onBehalfName != "" && target.Name == "" {
+				if target, err = q.UpdateUserName(ctx, db.UpdateUserNameParams{Name: onBehalfName, ID: target.ID}); err != nil {
+					return err
+				}
+			}
+			authorID = target.ID
+		}
+		if id, err = q.CreatePost(ctx, db.CreatePostParams{AuthorID: authorID, CategoryID: catID, Title: title, Body: body}); err != nil {
+			return err
+		}
+		if err := attachIDsToPost(ctx, q, id, u.ID, in.AttachmentIDs); err != nil {
 			return err
 		}
 		// Authors automatically support their own idea.
-		if _, err = q.InsertVote(ctx, db.InsertVoteParams{PostID: id, UserID: u.ID}); err != nil {
+		if _, err = q.InsertVote(ctx, db.InsertVoteParams{PostID: id, UserID: authorID}); err != nil {
 			return err
 		}
 		_, err = q.AddVoteCount(ctx, db.AddVoteCountParams{Delta: 1, ID: id})
@@ -201,7 +306,12 @@ func (s *Service) CreatePost(ctx context.Context, u *User, title, body string) (
 	if err != nil {
 		return nil, err
 	}
-	return s.GetPost(ctx, u, id)
+	post, err := s.GetPost(ctx, u, id)
+	if err != nil {
+		return nil, err
+	}
+	s.notifyNewPost(ctx, u, post)
+	return post, nil
 }
 
 // editablePost loads a post and checks the author-while-open rule.
@@ -216,23 +326,72 @@ func (s *Service) editablePost(ctx context.Context, u *User, id int64, allowAdmi
 	if allowAdmin && u.Admin() {
 		return meta, nil
 	}
+	if meta.MergedIntoID.Valid {
+		return meta, ErrPostMerged
+	}
 	if meta.AuthorID != u.ID || Status(meta.Status) != StatusOpen {
 		return meta, ErrNotEditable
 	}
 	return meta, nil
 }
 
-func (s *Service) UpdatePost(ctx context.Context, u *User, id int64, title, body string) (*Post, error) {
-	title, body, err := validatePost(title, body)
+func (s *Service) UpdatePost(ctx context.Context, u *User, id int64, in UpdatePostInput) (*Post, error) {
+	title, body, err := validatePost(in.Title, in.Body)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.editablePost(ctx, u, id, false); err != nil {
+	meta, err := s.editablePost(ctx, u, id, false)
+	if err != nil {
 		return nil, err
 	}
-	if err := s.store.UpdatePost(ctx, db.UpdatePostParams{Title: title, Body: body, ID: id}); err != nil {
+	var removedFiles []string
+	err = s.store.Tx(ctx, func(q *db.Queries) error {
+		catID := meta.CategoryID
+		if in.CategorySet {
+			if catID, err = s.resolveCategoryID(ctx, q, in.CategoryID); err != nil {
+				return err
+			}
+		}
+		if err := q.UpdatePost(ctx, db.UpdatePostParams{Title: title, Body: body, CategoryID: catID, ID: id}); err != nil {
+			return err
+		}
+		if in.AttachmentIDs == nil {
+			return nil
+		}
+		wanted := dedupeIDs(*in.AttachmentIDs)
+		if len(wanted) > maxPostAttachments {
+			return invalid("too_many_images", fmt.Sprintf("You can attach up to %d images per idea.", maxPostAttachments))
+		}
+		existing, err := q.ListPostAttachments(ctx, nullInt(id))
+		if err != nil {
+			return err
+		}
+		keep := make(map[int64]bool, len(wanted))
+		for _, wid := range wanted {
+			keep[wid] = true
+		}
+		existingSet := make(map[int64]bool, len(existing))
+		for _, ex := range existing {
+			existingSet[ex.ID] = true
+			if !keep[ex.ID] {
+				if _, err := q.DeletePostAttachment(ctx, db.DeletePostAttachmentParams{ID: ex.ID, PostID: nullInt(id)}); err != nil {
+					return err
+				}
+				removedFiles = append(removedFiles, ex.Filename)
+			}
+		}
+		var newIDs []int64
+		for _, wid := range wanted {
+			if !existingSet[wid] {
+				newIDs = append(newIDs, wid)
+			}
+		}
+		return attachIDsToPost(ctx, q, id, u.ID, newIDs)
+	})
+	if err != nil {
 		return nil, err
 	}
+	s.removeFiles(removedFiles)
 	return s.GetPost(ctx, u, id)
 }
 
@@ -240,7 +399,18 @@ func (s *Service) DeletePost(ctx context.Context, u *User, id int64) error {
 	if _, err := s.editablePost(ctx, u, id, true); err != nil {
 		return err
 	}
-	return s.store.DeletePost(ctx, id)
+	files, err := s.store.ListAttachmentFilenamesByPost(ctx, db.ListAttachmentFilenamesByPostParams{
+		PostID:   nullInt(id),
+		PostID_2: id,
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.store.DeletePost(ctx, id); err != nil {
+		return err
+	}
+	s.removeFiles(files)
+	return nil
 }
 
 // SetStatus changes a post's status and official response (admins only) and
@@ -274,8 +444,119 @@ func (s *Service) SetStatus(ctx context.Context, admin *User, id int64, status S
 	}
 	if Status(meta.Status) != status {
 		s.notifyStatusChange(ctx, admin, id, meta.Title, status, response)
+		postURL := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, id, Slug(meta.Title))
+		s.emitWebhook(ctx, "post.status_changed", postURL,
+			fmt.Sprintf("[%s] Status changed to %s: %s", s.SiteNameCtx(ctx), status, meta.Title),
+			&webhook.PostPayload{
+				ID:       id,
+				Title:    meta.Title,
+				Status:   string(status),
+				Response: response,
+				Author:   displayName(admin.Name),
+			}, nil)
 	}
 	return s.GetPost(ctx, admin, id)
+}
+
+func (s *Service) SetPostCategory(ctx context.Context, admin *User, id int64, categoryID *int64) (*Post, error) {
+	if !admin.Admin() {
+		return nil, ErrForbidden
+	}
+	_, err := s.store.GetPostMeta(ctx, id)
+	if isNoRows(err) {
+		return nil, ErrPostNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	catID, err := s.resolveCategoryID(ctx, s.store.Queries, categoryID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.SetPostCategory(ctx, db.SetPostCategoryParams{
+		CategoryID: catID, ID: id,
+	}); err != nil {
+		return nil, err
+	}
+	return s.GetPost(ctx, admin, id)
+}
+
+// MergePost merges sourceID into targetID, transferring unique votes and locking sourceID.
+func (s *Service) MergePost(ctx context.Context, admin *User, sourceID, targetID int64) (*Post, error) {
+	if !admin.Admin() {
+		return nil, ErrForbidden
+	}
+	if sourceID == targetID {
+		return nil, invalid("cannot_merge_self", "You cannot merge an idea into itself.")
+	}
+	err := s.store.Tx(ctx, func(q *db.Queries) error {
+		src, err := q.GetPostMeta(ctx, sourceID)
+		if isNoRows(err) {
+			return ErrPostNotFound
+		}
+		if err != nil {
+			return err
+		}
+		dst, err := q.GetPostMeta(ctx, targetID)
+		if isNoRows(err) {
+			return ErrPostNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if src.MergedIntoID.Valid || dst.MergedIntoID.Valid {
+			return invalid("already_merged", "One of these ideas has already been merged.")
+		}
+		if err := q.MergeVotes(ctx, db.MergeVotesParams{TargetID: targetID, SourceID: sourceID}); err != nil {
+			return err
+		}
+		if err := q.RecalcVoteCount(ctx, targetID); err != nil {
+			return err
+		}
+		return q.SetPostMergedInto(ctx, db.SetPostMergedIntoParams{
+			MergedIntoID: nullInt(targetID),
+			ID:           sourceID,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.GetPost(ctx, admin, sourceID)
+}
+
+func (s *Service) notifyNewPost(ctx context.Context, author *User, p *Post) {
+	postURL := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, p.ID, p.Slug)
+	site := s.SiteNameCtx(ctx)
+	if s.notifyAdminsEnabled(ctx) {
+		admins, err := s.store.ListAdmins(ctx)
+		if err != nil {
+			s.log.Error("list admins", "post", p.ID, "err", err)
+		} else {
+			for _, a := range admins {
+				if a.ID == author.ID || a.NotifyStatus == 0 {
+					continue
+				}
+				unsub := fmt.Sprintf("%s/api/unsubscribe?u=%d&token=%s",
+					s.opts.BaseURL, a.ID, s.UnsubscribeToken(a.ID))
+				subject, body := newPostAdminEmail(parseLang(a.Lang), site, p.Author.Name, p.Title, p.Body, postURL, unsub)
+				_ = s.mail.Send(ctx, mailer.Message{To: a.Email, Subject: subject, Body: body})
+			}
+		}
+	}
+	catName := ""
+	if p.Category != nil {
+		catName = p.Category.Name
+	}
+	s.emitWebhook(ctx, "post.created", postURL,
+		fmt.Sprintf("[%s] New feedback from %s: %s", site, p.Author.Name, p.Title),
+		&webhook.PostPayload{
+			ID:       p.ID,
+			Title:    p.Title,
+			Status:   string(p.Status),
+			Author:   p.Author.Name,
+			Votes:    p.Votes,
+			Category: catName,
+		}, nil)
 }
 
 func (s *Service) notifyStatusChange(ctx context.Context, admin *User, id int64, title string, status Status, response string) {
@@ -284,6 +565,7 @@ func (s *Service) notifyStatusChange(ctx context.Context, admin *User, id int64,
 		s.log.Error("list subscribers", "post", id, "err", err)
 		return
 	}
+	site := s.SiteNameCtx(ctx)
 	link := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, id, Slug(title))
 	for _, sub := range emails {
 		if sub.Email == admin.Email {
@@ -291,7 +573,7 @@ func (s *Service) notifyStatusChange(ctx context.Context, admin *User, id int64,
 		}
 		unsubscribe := fmt.Sprintf("%s/api/unsubscribe?u=%d&token=%s",
 			s.opts.BaseURL, sub.ID, s.UnsubscribeToken(sub.ID))
-		subject, body := statusEmail(parseLang(sub.Lang), s.opts.SiteName, title, status, response, link, unsubscribe)
+		subject, body := statusEmail(parseLang(sub.Lang), site, title, status, response, link, unsubscribe)
 		_ = s.mail.Send(ctx, mailer.Message{To: sub.Email, Subject: subject, Body: body})
 	}
 }

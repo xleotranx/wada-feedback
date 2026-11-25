@@ -1,4 +1,4 @@
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useParams } from 'wouter'
 import { ApiError } from '../api/client'
@@ -6,18 +6,22 @@ import {
   commentsQuery,
   meQuery,
   postQuery,
+  similarQuery,
   useCreateComment,
   useDeleteComment,
   useDeletePost,
+  useMergePost,
   useSetStatus,
   useUpdatePost,
 } from '../api/queries'
-import { isClosed, STATUSES, type Post, type Status } from '../api/types'
+import { isClosed, STATUSES, type Attachment, type Category, type Post, type Status } from '../api/types'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { CommentItem } from '../components/CommentItem'
 import { fieldClass, Input, Textarea } from '../components/Field'
 import { ArrowLeftIcon, ChevronDownIcon, LockIcon, SlidersIcon, SparkleIcon } from '../components/Icons'
+import { ImageGallery } from '../components/ImageGallery'
+import { ImagePicker, useImageUpload } from '../components/ImagePicker'
 import { StatusBadge } from '../components/StatusBadge'
 import { toast } from '../components/Toast'
 import { VoteButton } from '../components/VoteButton'
@@ -50,14 +54,17 @@ export function PostDetail() {
   const backLink = getReturnLink()
 
   const user = me.user
+  const categories = me.site?.categories ?? []
   const isAuthor = Boolean(user && user.id === post.author.id)
-  const canEdit = isAuthor && post.status === 'open'
+  const canEdit = isAuthor && post.status === 'open' && !post.mergedInto
   const canDelete = canEdit || Boolean(user?.isAdmin)
-  const closed = isClosed(post.status)
+  const closed = isClosed(post.status) || Boolean(post.mergedInto)
 
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [commentBody, setCommentBody] = useState('')
+  const [commentImages, setCommentImages] = useState<Attachment[]>([])
+  const { onPaste: onPasteCommentImage } = useImageUpload(commentImages, setCommentImages, 2)
 
   const delPost = useDeletePost()
   const createComment = useCreateComment(post.id)
@@ -65,10 +72,16 @@ export function PostDetail() {
 
   function submitComment() {
     if (!commentBody.trim() || createComment.isPending) return
-    createComment.mutate(commentBody, {
-      onSuccess: () => setCommentBody(''),
-      onError: (err) => toast.error(err.message),
-    })
+    createComment.mutate(
+      { body: commentBody, attachmentIds: commentImages.map((a) => a.id) },
+      {
+        onSuccess: () => {
+          setCommentBody('')
+          setCommentImages([])
+        },
+        onError: (err) => toast.error(err.message),
+      },
+    )
   }
 
   function onComment(e: FormEvent) {
@@ -85,7 +98,7 @@ export function PostDetail() {
 
       {editing ? (
         <div className={s.articleCard}>
-          <EditForm post={post} onDone={() => setEditing(false)} />
+          <EditForm post={post} categories={categories} onDone={() => setEditing(false)} />
         </div>
       ) : (
         <article className={s.articleCard}>
@@ -95,6 +108,7 @@ export function PostDetail() {
               <h1>{post.title}</h1>
               <div className={s.meta}>
                 <StatusBadge status={post.status} />
+                {post.category && <span className={s.category}>{post.category.name}</span>}
                 <span className={s.authorWrap}>
                   <Avatar name={post.author.name} size="sm" isAdmin={post.author.isAdmin} />
                   <span>{post.author.name}</span>
@@ -146,11 +160,20 @@ export function PostDetail() {
             </div>
           )}
 
+          {post.mergedInto && (
+            <aside className={s.mergedBanner} role="status">
+              <span>{t('post.mergedIntoPrefix')} </span>
+              <Link href={`/p/${postParam(post.mergedInto)}`}>{post.mergedInto.title}</Link>
+            </aside>
+          )}
+
           {post.body && (
             <p className={`${s.body} prose prewrap`}>
               <Linkify text={post.body} />
             </p>
           )}
+
+          <ImageGallery attachments={post.attachments} />
 
           {post.response && (
             <aside className={s.response} aria-label={t('post.officialResponse')}>
@@ -169,7 +192,13 @@ export function PostDetail() {
         </article>
       )}
 
-      {user?.isAdmin && <AdminBox key={`${post.status}:${post.response ?? ''}`} post={post} />}
+      {user?.isAdmin && (
+        <AdminBox
+          key={`${post.status}:${post.category?.id ?? 0}:${post.response ?? ''}`}
+          post={post}
+          categories={categories}
+        />
+      )}
 
       <section className={s.comments} aria-label={t('post.commentsAria')}>
         <div className={s.commentsHeader}>
@@ -213,7 +242,7 @@ export function PostDetail() {
               {t('post.signInSuffix')}
             </p>
           ) : (
-            <form className={s.composer} onSubmit={onComment}>
+            <form className={s.composer} onSubmit={onComment} onPaste={onPasteCommentImage}>
               <Textarea
                 label={<span className="visually-hidden">{t('post.commentLabel')}</span>}
                 placeholder={t('post.commentPlaceholder')}
@@ -229,6 +258,7 @@ export function PostDetail() {
                 counter
                 style={{ minHeight: 96 }}
               />
+              <ImagePicker items={commentImages} onChange={setCommentImages} max={2} compact />
               <div className={s.composerFoot}>
                 <span className={s.shortcutHint} aria-hidden="true">
                   <kbd className="kbd">{modKey}</kbd>
@@ -247,16 +277,31 @@ export function PostDetail() {
   )
 }
 
-function EditForm({ post, onDone }: { post: Post; onDone: () => void }) {
+function EditForm({
+  post,
+  categories,
+  onDone,
+}: {
+  post: Post
+  categories: Category[]
+  onDone: () => void
+}) {
   const t = useT()
   const [title, setTitle] = useState(post.title)
   const [body, setBody] = useState(post.body ?? '')
+  const [categoryId, setCategoryId] = useState(post.category ? String(post.category.id) : '')
+  const [attachments, setAttachments] = useState<Attachment[]>(post.attachments ?? [])
   const update = useUpdatePost(post.id)
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
     update.mutate(
-      { title, body },
+      {
+        title,
+        body,
+        categoryId: categoryId ? Number(categoryId) : null,
+        attachmentIds: attachments.map((a) => a.id),
+      },
       {
         onSuccess: () => {
           toast.info(t('post.saved'))
@@ -279,6 +324,26 @@ function EditForm({ post, onDone }: { post: Post; onDone: () => void }) {
         autoFocus
         hint={title.trim() && title.trim().length < 5 ? t('new.titleMin') : undefined}
       />
+      {categories.length > 0 && (
+        <div>
+          <label className="small muted" htmlFor="edit-category" style={{ display: 'block', marginBottom: 6 }}>
+            {t('new.categoryLabel')}
+          </label>
+          <select
+            id="edit-category"
+            className={fieldClass}
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+          >
+            <option value="">{t('new.categoryNone')}</option>
+            {categories.map((c) => (
+              <option key={c.id} value={String(c.id)}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <Textarea
         label={t('post.detailsLabel')}
         value={body}
@@ -286,6 +351,7 @@ function EditForm({ post, onDone }: { post: Post; onDone: () => void }) {
         maxLength={5000}
         counter
       />
+      <ImagePicker items={attachments} onChange={setAttachments} max={3} deferDelete />
       {update.error && <p className="error-text">{update.error.message}</p>}
       <div className={s.actions}>
         <Button variant="secondary" onClick={onDone}>
@@ -299,16 +365,21 @@ function EditForm({ post, onDone }: { post: Post; onDone: () => void }) {
   )
 }
 
-function AdminBox({ post }: { post: Post }) {
+function AdminBox({ post, categories }: { post: Post; categories: Category[] }) {
   const t = useT()
   const [status, setStatus] = useState<Status>(post.status)
+  const [categoryId, setCategoryId] = useState(post.category ? String(post.category.id) : '')
   const [response, setResponse] = useState(post.response ?? '')
+  const [mergeQuery, setMergeQuery] = useState('')
   const save = useSetStatus(post.id)
+  const merge = useMergePost(post.id)
+  const { data: candidates = [] } = useQuery(similarQuery(mergeQuery))
+  const mergeCandidates = candidates.filter((c) => c.id !== post.id)
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
     save.mutate(
-      { status, response },
+      { status, response, categoryId: categoryId ? Number(categoryId) : null },
       {
         onSuccess: () => toast.info(t('admin.updated')),
         onError: (err) => toast.error(err.message),
@@ -343,6 +414,26 @@ function AdminBox({ post }: { post: Post }) {
             ))}
           </select>
         </div>
+        {categories.length > 0 && (
+          <div>
+            <label className="small muted" htmlFor="admin-category" style={{ display: 'block', marginBottom: 6 }}>
+              {t('new.categoryLabel')}
+            </label>
+            <select
+              id="admin-category"
+              className={fieldClass}
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+            >
+              <option value="">{t('new.categoryNone')}</option>
+              {categories.map((c) => (
+                <option key={c.id} value={String(c.id)}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <Textarea
           label={t('admin.responseLabel')}
           placeholder={t('admin.responsePlaceholder')}
@@ -357,6 +448,43 @@ function AdminBox({ post }: { post: Post }) {
             {t('admin.saveStatus')}
           </Button>
         </div>
+
+        {!post.mergedInto && (
+          <div className={s.mergeBox}>
+            <Input
+              label={t('admin.mergeLabel')}
+              placeholder={t('admin.mergePlaceholder')}
+              value={mergeQuery}
+              onChange={(e) => setMergeQuery(e.target.value)}
+            />
+            {mergeCandidates.length > 0 && (
+              <div className={s.mergeList}>
+                {mergeCandidates.map((cand) => (
+                  <div key={cand.id} className={s.mergeItem}>
+                    <span>{cand.title}</span>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      loading={merge.isPending}
+                      onClick={() =>
+                        merge.mutate(cand.id, {
+                          onSuccess: () => {
+                            setMergeQuery('')
+                            toast.info(t('admin.merged'))
+                          },
+                          onError: (err) => toast.error(err.message),
+                        })
+                      }
+                    >
+                      {t('admin.mergeBtn')}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </form>
     </details>
   )

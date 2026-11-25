@@ -1,15 +1,36 @@
 package httpapi
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 
 	"wada-feedback/internal/service"
 )
 
+type optionalID struct {
+	Set   bool
+	Value *int64
+}
+
+func (o *optionalID) UnmarshalJSON(data []byte) error {
+	o.Set = true
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		o.Value = nil
+		return nil
+	}
+	var v int64
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	o.Value = &v
+	return nil
+}
+
 func (h *Handler) ListPosts(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	page, err := h.svc.ListPosts(r.Context(), currentUser(r), service.ListInput{
-		Sort: q.Get("sort"), Status: q.Get("status"), Query: q.Get("q"), Cursor: q.Get("cursor"),
+		Sort: q.Get("sort"), Status: q.Get("status"), Category: q.Get("category"), Query: q.Get("q"), Cursor: q.Get("cursor"),
 	})
 	if err != nil {
 		h.error(w, r, err)
@@ -42,8 +63,12 @@ func (h *Handler) GetPost(w http.ResponseWriter, r *http.Request) {
 }
 
 type postInput struct {
-	Title string `json:"title"`
-	Body  string `json:"body"`
+	Title           string     `json:"title"`
+	Body            string     `json:"body"`
+	CategoryID      optionalID `json:"categoryId"`
+	AttachmentIDs   *[]int64   `json:"attachmentIds"`
+	OnBehalfOfEmail string     `json:"onBehalfOfEmail"`
+	OnBehalfOfName  string     `json:"onBehalfOfName"`
 }
 
 func (h *Handler) CreatePost(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +77,18 @@ func (h *Handler) CreatePost(w http.ResponseWriter, r *http.Request) {
 		h.error(w, r, err)
 		return
 	}
-	p, err := h.svc.CreatePost(r.Context(), currentUser(r), in.Title, in.Body)
+	var attIDs []int64
+	if in.AttachmentIDs != nil {
+		attIDs = *in.AttachmentIDs
+	}
+	p, err := h.svc.CreatePost(r.Context(), currentUser(r), service.CreatePostInput{
+		Title:           in.Title,
+		Body:            in.Body,
+		CategoryID:      in.CategoryID.Value,
+		AttachmentIDs:   attIDs,
+		OnBehalfOfEmail: in.OnBehalfOfEmail,
+		OnBehalfOfName:  in.OnBehalfOfName,
+	})
 	if err != nil {
 		h.error(w, r, err)
 		return
@@ -71,7 +107,13 @@ func (h *Handler) UpdatePost(w http.ResponseWriter, r *http.Request) {
 		h.error(w, r, err)
 		return
 	}
-	p, err := h.svc.UpdatePost(r.Context(), currentUser(r), id, in.Title, in.Body)
+	p, err := h.svc.UpdatePost(r.Context(), currentUser(r), id, service.UpdatePostInput{
+		Title:         in.Title,
+		Body:          in.Body,
+		CategoryID:    in.CategoryID.Value,
+		CategorySet:   in.CategoryID.Set,
+		AttachmentIDs: in.AttachmentIDs,
+	})
 	if err != nil {
 		h.error(w, r, err)
 		return
@@ -132,14 +174,42 @@ func (h *Handler) SetStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Status   service.Status `json:"status"`
-		Response string         `json:"response"`
+		Status     service.Status `json:"status"`
+		Response   string         `json:"response"`
+		CategoryID optionalID     `json:"categoryId"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.error(w, r, err)
 		return
 	}
+	if in.CategoryID.Set {
+		if _, err := h.svc.SetPostCategory(r.Context(), currentUser(r), id, in.CategoryID.Value); err != nil {
+			h.error(w, r, err)
+			return
+		}
+	}
 	p, err := h.svc.SetStatus(r.Context(), currentUser(r), id, in.Status, in.Response)
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (h *Handler) MergePost(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	var in struct {
+		TargetID int64 `json:"targetId"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.error(w, r, err)
+		return
+	}
+	p, err := h.svc.MergePost(r.Context(), currentUser(r), id, in.TargetID)
 	if err != nil {
 		h.error(w, r, err)
 		return

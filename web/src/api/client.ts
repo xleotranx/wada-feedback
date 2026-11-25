@@ -44,10 +44,34 @@ async function request<T>(method: string, path: string, body?: unknown, params?:
   return data as T
 }
 
+async function uploadFile<T>(path: string, file: File): Promise<T> {
+  const form = new FormData()
+  form.append('file', file)
+  let res: Response
+  try {
+    res = await fetch('/api' + path, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'fetch', Accept: 'application/json' },
+      body: form,
+    })
+  } catch {
+    throw new ApiError(0, 'network', t('error.network'))
+  }
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    const e = data?.error
+    const code = e?.code ?? 'unknown'
+    throw new ApiError(res.status, code, errorText(code, e?.message))
+  }
+  return data as T
+}
+
 export const api = {
   get: <T>(path: string, params?: Params) => request<T>('GET', path, undefined, params),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
   patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, body),
   del: <T>(path: string) => request<T>('DELETE', path),
+  upload: <T>(path: string, file: File) => uploadFile<T>(path, file),
 }

@@ -9,23 +9,19 @@ file. No Redis, no queue, no external services.
 
 ## Features
 
-- **Board** — list of ideas with `Top` / `New` sorting, status filter, and full-text search.
-- **Share an idea** — title + plain-text description, with similar ideas suggested while typing.
-- **Vote** — one toggle per member per idea, with optimistic UI updates.
-- **Discuss** — flat comments on every idea.
-- **Roadmap** — ideas grouped into Planned / In progress / Done; admins move a card
-  between columns in place, with the same status email.
-- **Passwordless sign-in** — email a one-time magic link; no passwords, no OAuth setup.
+- **Board** — list of ideas with `Top` / `New` sorting, status & topic/category filters, and full-text search.
+- **Share an idea (draft-first)** — title + plain-text description + topic + up to 3 photos/screenshots (click, drop, or paste), with similar ideas suggested while typing. Visitors can write their draft first and verify by email at the bottom.
+- **Image attachments** — PNG, JPEG, and GIF uploads resized (≤1600 px) and re-encoded in pure Go (stripping EXIF metadata), stored alongside SQLite.
+- **Vote & Discuss** — one vote per member per idea with optimistic UI updates, plus flat comments with optional image attachments.
+- **Roadmap** — ideas grouped into Planned / In progress / Done; admins move a card between columns in place.
+- **Passwordless sign-in** — email a one-time magic link; no passwords, no OAuth setup. Supports multiple admins (`ADMIN_EMAIL` comma-separated or promoted in `/admin`) and optional email-domain allowlists.
+- **Two-way notifications & webhooks** — email alerts for admins on new posts, authors/commenters on replies, and voters on status changes (with one-click unsubscribe), plus HMAC-signed JSON webhooks (`post.created`, `comment.created`, `post.status_changed`) for Slack, Discord, Teams, or n8n.
+- **Admin console (`/admin`)** — customize site name & board hero copy, manage topics/categories, configure webhooks & private-board/domain rules, promote admins, and copy the embed widget snippet.
+- **Embeddable widget** — drop `<script src="…/widget.js" defer></script>` on any site to open `/embed` in a modal (guarded by configured `embedOrigins` CSP `frame-ancestors`).
+- **Triage tools** — merge duplicate posts (transferring unique votes and linking the duplicate) and post on behalf of a customer so they receive status updates.
 - **Light and dark** — follows your system theme; the header toggle overrides it and is remembered.
-- **English and Vietnamese** — the interface follows the browser language; the picker sits in the
-  header and in Settings, is remembered per device, and signed-in users also store it on their
-  account so their emails arrive in it. Ideas and comments are shown as written.
-- **Close the loop** — admins set status and write an official response inline; the author
-  and everyone who voted get an email when the status changes, with a one-click
-  unsubscribe link.
-- **Settings** — set your display name, theme and language preferences, status emails, and browse ideas you shared or voted on (`/settings`).
-- **Guardrails** — closed ideas stop accepting votes (comments are admin-only), plus rate
-  limits, security headers, and a 64 KB request-body cap.
+- **English and Vietnamese** — UI and notification emails in both languages.
+- **Guardrails** — closed/merged ideas stop accepting votes (comments are admin-only), plus rate limits, security headers, and request-body caps.
 
 Statuses: `open` → `planned` → `in_progress` → `done`, or `declined`. `done` and `declined`
 are closed; admins can reopen and move freely between statuses.
@@ -93,10 +89,13 @@ Everything is configured through environment variables; there is no config file.
 |---|---|---|
 | `ADDR` | `:8080` | HTTP listen address |
 | `DATABASE_PATH` | `feedback.db` | SQLite file; created and migrated automatically |
+| `UPLOADS_DIR` | `<db-dir>/uploads` | Local directory for uploaded images |
 | `BASE_URL` | `http://localhost:5173` | Public origin. Used in magic links and notification links — set it to your HTTPS origin in production |
 | `SESSION_SECRET` | _(empty)_ | HMAC key for token hashes. **Required** (≥ 32 chars) when `ENV=prod` |
-| `ADMIN_EMAIL` | _(empty)_ | Signing in with this address grants the admin role |
+| `ADMIN_EMAIL` | _(empty)_ | Comma-separated email address(es) granted the admin role on sign-in |
 | `SMTP_URL` | _(empty)_ | `smtp://user:pass@host:587?from=Feedback%20<hello@example.com>`; empty = console mailer. **Required** when `ENV=prod` |
+| `WEBHOOK_URL` | _(empty)_ | Default outbound webhook URL (can also be edited in `/admin`) |
+| `WEBHOOK_SECRET` | _(empty)_ | Optional HMAC-SHA256 secret sent in `X-Webhook-Signature` |
 | `SITE_NAME` | `Feedback` | Product name shown in the UI and emails |
 | `ENV` | `dev` | `dev` or `prod`; production enables JSON logs and stricter config checks |
 | `TRUST_PROXY` | `false` | Set `true` when behind a reverse proxy to trust `X-Forwarded-For` / `X-Real-IP` for rate limits & logs |
@@ -151,20 +150,31 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share o
 | `GET` | `/api/posts/similar` | public | Similar ideas by title (`q`) |
 | `GET` | `/api/posts/{id}` | public | Idea detail |
 | `GET` | `/api/posts/{id}/comments` | public | Comments |
-| `GET` | `/api/roadmap` | public | Ideas grouped by roadmap status |
+| `GET` | `/api/roadmap` | public* | Ideas grouped by roadmap status |
+| `GET` | `/api/categories` | public* | Topic categories |
+| `GET` | `/api/attachments/{id}` | public* | Stream attached image |
+| `POST` | `/api/attachments` | member | Upload PNG/JPEG/GIF image (`X-Requested-With: fetch`) |
+| `DELETE` | `/api/attachments/{id}` | member | Delete unattached/own image |
 | `PATCH` | `/api/me` | member | Set display name, email preference (`notify`) and/or `lang` (`en` / `vi`) |
 | `GET` | `/api/me/activity` | member | Ideas submitted and voted on by the current user |
-| `POST` | `/api/posts` | member | Create an idea |
+| `POST` | `/api/posts` | member | Create an idea (admins may pass `onBehalfOfEmail`) |
 | `PATCH` | `/api/posts/{id}` | member | Edit own open idea |
 | `DELETE` | `/api/posts/{id}` | member | Delete own open idea (admins: any) |
 | `POST` | `/api/posts/{id}/vote` | member | Toggle vote |
 | `POST` | `/api/posts/{id}/comments` | member | Add a comment |
 | `DELETE` | `/api/comments/{id}` | member | Delete own comment (admins: any) |
-| `PUT` | `/api/posts/{id}/status` | admin | Set status and official response |
+| `PUT` | `/api/posts/{id}/status` | admin | Set status, topic, and official response |
+| `POST` | `/api/posts/{id}/merge` | admin | Merge duplicate idea into `targetId` |
+| `GET` / `PUT` | `/api/admin/settings` | admin | Read/update workspace settings |
+| `POST` | `/api/admin/webhook/test` | admin | Send a test webhook event |
+| `POST` / `PATCH` / `DELETE` | `/api/admin/categories` | admin | Create, update, or delete topic categories |
+| `GET` / `PATCH` | `/api/admin/users` | admin | List users and promote/demote admins |
 
-`GET /healthz` is outside `/api` and reports database health.
+`*` Public routes return `401` when **Private workspace** is enabled in `/admin`.
 
-Frontend routes: `/` (board), `/new`, `/p/:postId`, `/roadmap`, `/signin`,
+`GET /healthz` is outside `/api` and reports database health. `GET /widget.js` serves the embeddable feedback button.
+
+Frontend routes: `/` (board), `/new`, `/p/:postId`, `/roadmap`, `/admin`, `/embed`, `/signin`,
 `/signin/check`, `/welcome` (set display name), `/settings` (display name, email
 preference), `/unsubscribed`.
 

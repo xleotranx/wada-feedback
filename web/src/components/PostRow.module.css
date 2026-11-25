@@ -57,6 +57,18 @@
   color: var(--subtle);
 }
 
+.category {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px var(--sp-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+
 .commentCount {
   display: inline-flex;
   align-items: center;

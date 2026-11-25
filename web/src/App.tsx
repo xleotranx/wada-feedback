@@ -1,6 +1,6 @@
-import { QueryErrorResetBoundary, useQueryClient } from '@tanstack/react-query'
+import { QueryErrorResetBoundary, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { Component, Suspense, useEffect, useRef, type ReactNode } from 'react'
-import { Link, Route, Switch, useLocation } from 'wouter'
+import { Link, Redirect, Route, Switch, useLocation } from 'wouter'
 import { ApiError } from './api/client'
 import { meQuery } from './api/queries'
 import { Button, buttonClass } from './components/Button'
@@ -8,8 +8,10 @@ import { EmptyState } from './components/EmptyState'
 import { Header } from './components/Header'
 import { ToastHost } from './components/Toast'
 import { t, useT } from './i18n'
-import { rememberReturnPath, useDocumentTitle } from './router'
+import { buildUrl, rememberReturnPath, useDocumentTitle } from './router'
 import { Board } from './routes/index'
+import { AdminPage } from './routes/admin'
+import { EmbedPage } from './routes/embed'
 import { NewIdea } from './routes/new'
 import { PostDetail } from './routes/p.$postId'
 import { RoadmapPage } from './routes/roadmap'
@@ -49,22 +51,26 @@ export function App() {
     requestAnimationFrame(() => window.scrollTo(0, scrollY.get(location) ?? 0))
   }, [location])
 
+  const isEmbed = location === '/embed'
+
   return (
     <>
       <a href="#main" className="skip-link">
         {t('common.skipToContent')}
       </a>
-      <Header />
+      {!isEmbed && <Header />}
       <main id="main" className="container" ref={mainRef} tabIndex={-1}>
         <QueryErrorResetBoundary>
           {({ reset }) => (
             <ErrorBoundary resetKey={location} onReset={reset}>
               <Suspense fallback={<PageSkeleton />}>
                 <Switch>
-                  <Route path="/" component={Board} />
-                  <Route path="/new" component={NewIdea} />
-                  <Route path="/p/:postId" component={PostDetail} />
-                  <Route path="/roadmap" component={RoadmapPage} />
+                  <Route path="/">{() => <PrivateGate><Board /></PrivateGate>}</Route>
+                  <Route path="/new">{() => <PrivateGate><NewIdea /></PrivateGate>}</Route>
+                  <Route path="/p/:postId">{() => <PrivateGate><PostDetail /></PrivateGate>}</Route>
+                  <Route path="/roadmap">{() => <PrivateGate><RoadmapPage /></PrivateGate>}</Route>
+                  <Route path="/admin" component={AdminPage} />
+                  <Route path="/embed">{() => <PrivateGate><EmbedPage /></PrivateGate>}</Route>
                   <Route path="/signin" component={SignIn} />
                   <Route path="/signin/check" component={CheckInbox} />
                   <Route path="/welcome" component={Welcome} />
@@ -80,6 +86,15 @@ export function App() {
       <ToastHost />
     </>
   )
+}
+
+function PrivateGate({ children }: { children: ReactNode }) {
+  const { data: me } = useSuspenseQuery(meQuery)
+  const [location] = useLocation()
+  if (me.site?.privateBoard && !me.user) {
+    return <Redirect to={buildUrl('/signin', { redirect: location })} replace />
+  }
+  return <>{children}</>
 }
 
 function PageSkeleton() {

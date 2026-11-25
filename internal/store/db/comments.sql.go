@@ -59,6 +59,43 @@ func (q *Queries) GetComment(ctx context.Context, id int64) (Comment, error) {
 	return i, err
 }
 
+const listCommentSubscribers = `-- name: ListCommentSubscribers :many
+SELECT DISTINCT u.id, u.email, u.lang
+FROM users u
+WHERE u.notify_status = 1
+  AND (u.id = (SELECT author_id FROM posts WHERE posts.id = ?1)
+       OR u.id IN (SELECT author_id FROM comments WHERE comments.post_id = ?1))
+`
+
+type ListCommentSubscribersRow struct {
+	ID    int64
+	Email string
+	Lang  string
+}
+
+func (q *Queries) ListCommentSubscribers(ctx context.Context, postID int64) ([]ListCommentSubscribersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCommentSubscribers, postID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCommentSubscribersRow{}
+	for rows.Next() {
+		var i ListCommentSubscribersRow
+		if err := rows.Scan(&i.ID, &i.Email, &i.Lang); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listComments = `-- name: ListComments :many
 SELECT c.id, c.post_id, c.author_id, c.body, c.created_at, COALESCE(u.name, '') AS author_name, u.role AS author_role
 FROM comments c

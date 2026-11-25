@@ -1,0 +1,185 @@
+import { useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useState, type FormEvent } from 'react'
+import { Link, Redirect } from 'wouter'
+import { meQuery, postsQuery, useCreatePost, useRequestLink } from '../api/queries'
+import { Button } from '../components/Button'
+import { fieldClass, Input, Textarea } from '../components/Field'
+import { PostRow } from '../components/PostRow'
+import { toast } from '../components/Toast'
+import { postParam } from '../components/text'
+import { getLang, useT } from '../i18n'
+import { buildUrl, useDocumentTitle } from '../router'
+import s from './embed.module.css'
+
+type EmbedTab = 'top' | 'new'
+
+export function EmbedPage() {
+  const t = useT()
+  const { data: me } = useSuspenseQuery(meQuery)
+  const [tab, setTab] = useState<EmbedTab>('top')
+  useDocumentTitle(me.siteName || 'Feedback')
+
+  if (me.site?.privateBoard && !me.user) {
+    return <Redirect to={buildUrl('/signin', { redirect: '/embed' })} replace />
+  }
+
+  return (
+    <div className={s.wrap}>
+      <header className={s.head}>
+        <span className={s.brand}>{me.siteName || 'Feedback'}</span>
+        <a href="/" target="_blank" rel="noopener noreferrer" className={s.extLink}>
+          {t('embed.openBoard')}
+        </a>
+      </header>
+
+      <div className={s.tabs} role="tablist" aria-label={t('embed.tabsAria')}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'top'}
+          className={`${s.tab} ${tab === 'top' ? s.tabActive : ''}`}
+          onClick={() => setTab('top')}
+        >
+          {t('embed.topIdeas')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'new'}
+          className={`${s.tab} ${tab === 'new' ? s.tabActive : ''}`}
+          onClick={() => setTab('new')}
+        >
+          {t('board.shareIdea')}
+        </button>
+      </div>
+
+      {tab === 'top' ? <EmbedTopList /> : <EmbedForm onCreated={() => setTab('top')} />}
+    </div>
+  )
+}
+
+function EmbedTopList() {
+  const t = useT()
+  const { data } = useSuspenseInfiniteQuery(postsQuery({ sort: 'top' }))
+  const posts = data.pages.flatMap((p) => p.posts).slice(0, 10)
+  if (posts.length === 0) {
+    return <p className="muted small">{t('board.emptyTitle')}</p>
+  }
+  return (
+    <div className={s.listCard}>
+      {posts.map((p) => (
+        <PostRow key={p.id} post={p} />
+      ))}
+    </div>
+  )
+}
+
+function EmbedForm({ onCreated }: { onCreated: () => void }) {
+  const t = useT()
+  const { data: me } = useSuspenseQuery(meQuery)
+  const categories = me.site?.categories ?? []
+  const [title, setTitle] = useState('')
+  const [body, setBody] = useState('')
+  const [categoryId, setCategoryId] = useState('')
+  const [email, setEmail] = useState('')
+  const [sent, setSent] = useState(false)
+  const create = useCreatePost()
+  const reqLink = useRequestLink()
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (!me.user) {
+      reqLink.mutate(
+        { email, redirect: '/embed', lang: getLang() },
+        { onSuccess: () => setSent(true) },
+      )
+      return
+    }
+    create.mutate(
+      { title, body, categoryId: categoryId ? Number(categoryId) : null },
+      {
+        onSuccess: (p) => {
+          toast.info(t('embed.posted'))
+          setTitle('')
+          setBody('')
+          onCreated()
+          void postParam(p)
+        },
+      },
+    )
+  }
+
+  if (sent) {
+    return (
+      <div className={s.formCard}>
+        <p className="small">
+          {t('check.leadPrefix')} <strong>{email}</strong>
+          {t('check.leadSuffix')}
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <form className={`stack ${s.formCard}`} onSubmit={onSubmit}>
+      {me.user ? (
+        <>
+          <Input
+            label={t('new.titleLabel')}
+            placeholder={t('new.titlePlaceholder')}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            minLength={5}
+            maxLength={120}
+            required
+          />
+          {categories.length > 0 && (
+            <select
+              className={fieldClass}
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+              aria-label={t('new.categoryLabel')}
+            >
+              <option value="">{t('new.categoryNone')}</option>
+              {categories.map((c) => (
+                <option key={c.id} value={String(c.id)}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <Textarea
+            label={t('new.bodyLabel')}
+            placeholder={t('new.bodyPlaceholder')}
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            maxLength={5000}
+          />
+          {create.error && <p className="error-text">{create.error.message}</p>}
+          <Button type="submit" loading={create.isPending} disabled={title.trim().length < 5}>
+            {t('new.submit')}
+          </Button>
+        </>
+      ) : (
+        <>
+          <p className="muted small">{t('signin.lead')}</p>
+          <Input
+            label={t('signin.emailLabel')}
+            type="email"
+            placeholder={t('signin.emailPlaceholder')}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            error={reqLink.error?.message}
+            required
+          />
+          <Button type="submit" loading={reqLink.isPending} disabled={!email.trim()}>
+            {t('signin.submit')}
+          </Button>
+          <p className="muted small">
+            <Link href="/signin?redirect=/embed">{t('common.signIn')}</Link>
+          </p>
+        </>
+      )}
+    </form>
+  )
+}
