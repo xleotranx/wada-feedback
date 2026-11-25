@@ -320,10 +320,9 @@ select {
   padding-inline: var(--sp-5);
 }
 
-/* The roadmap needs a wider canvas than reading pages. The header follows the
-   page width so the brand and the page title keep sharing one left edge. */
-.container:has(> .wide),
-body:has(main .wide) header .container {
+/* The roadmap needs a wider canvas than reading pages, but the header keeps the
+   reading width on every route so it doesn't shift between pages. */
+.container:has(> .wide) {
   max-width: var(--content-wide);
 }
 
