@@ -320,8 +320,10 @@ select {
   padding-inline: var(--sp-5);
 }
 
-/* The roadmap needs a wider canvas than reading pages, but the header keeps the
-   reading width on every route so it doesn't shift between pages. */
+/* The roadmap needs a wider canvas than reading pages. The header spans the
+   widest canvas on every route: its width never shifts between pages, and no
+   page content can extend past the bar. */
+header .container,
 .container:has(> .wide) {
   max-width: var(--content-wide);
 }

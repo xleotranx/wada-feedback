@@ -136,7 +136,7 @@ type PostSummary struct {
 }
 
 type ListParams struct {
-	Sort         string   // "top" (default) or "new"
+	Sort         string   // "top" (default), "new", or "updated" (last status/response change first)
 	Statuses     []string // empty = any
 	CategorySlug string   // empty = any
 	Query        string   // full-text search; empty = none
@@ -178,7 +178,12 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 		b.WriteString(` AND c.slug = ?`)
 		args = append(args, p.CategorySlug)
 	}
-	if p.Sort == "new" {
+	if p.Sort == "updated" {
+		// Roadmap changelog: order by the last change to the post, which is when
+		// an idea was shipped or received its official response.
+		b.WriteString(` ORDER BY p.updated_at DESC, p.id DESC LIMIT ?`)
+		args = append(args, p.Limit)
+	} else if p.Sort == "new" {
 		if p.AfterID > 0 {
 			b.WriteString(` AND p.id < ?`)
 			args = append(args, p.AfterID)

@@ -21,6 +21,7 @@ import type {
   PostPage,
   Roadmap,
   Status,
+  StatusResult,
   VoteResult,
 } from './types'
 
@@ -179,7 +180,7 @@ export function useSetStatus(id: number) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (input: { status: Status; response: string; categoryId?: number | null }) =>
-      api.put<Post>(`/posts/${id}/status`, input),
+      api.put<StatusResult>(`/posts/${id}/status`, input),
     onSuccess: (p) => {
       qc.setQueryData(['post', id], p)
       qc.invalidateQueries({ queryKey: ['posts'] })

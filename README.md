@@ -13,7 +13,7 @@ file. No Redis, no queue, no external services.
 - **Share an idea (draft-first)** — title + plain-text description + topic + up to 3 photos/screenshots (click, drop, or paste), with similar ideas suggested while typing. Visitors can write their draft first and verify by email at the bottom.
 - **Image attachments** — PNG, JPEG, and GIF uploads resized (≤1600 px) and re-encoded in pure Go (stripping EXIF metadata), stored alongside SQLite.
 - **Vote & Discuss** — one vote per member per idea with optimistic UI updates, plus flat comments with optional image attachments.
-- **Roadmap** — ideas grouped into Planned / In progress / Done; admins move a card between columns in place.
+- **Roadmap** — ideas grouped into Planned / In progress / Done (newest shipped first); admins move a card between columns in place, and each column links to the full list on the board.
 - **Passwordless sign-in** — email a one-time magic link; no passwords, no OAuth setup. Supports multiple admins (`ADMIN_EMAIL` comma-separated or promoted in `/admin`) and optional email-domain allowlists.
 - **Two-way notifications & webhooks** — email alerts for admins on new posts, authors/commenters on replies, and voters on status changes (with one-click unsubscribe), plus HMAC-signed JSON webhooks (`post.created`, `comment.created`, `post.status_changed`) for Slack, Discord, Teams, or n8n.
 - **Admin console (`/admin`)** — customize site name & board hero copy, manage topics/categories, configure webhooks & private-board/domain rules, promote admins, and copy the embed widget snippet.

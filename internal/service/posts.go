@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	mailer "wada-feedback/internal/mail"
@@ -15,13 +16,14 @@ import (
 )
 
 const (
-	pageSize        = 20
-	minTitleLen     = 5
-	maxTitleLen     = 120
-	maxBodyLen      = 5000
-	maxPostsPerHour = 10
-	roadmapLimit    = 50
-	activityLimit   = 50
+	pageSize         = 20
+	minTitleLen      = 5
+	maxTitleLen      = 120
+	maxBodyLen       = 5000
+	maxPostsPerHour  = 10
+	roadmapLimit     = 50
+	roadmapDoneLimit = 8 // the changelog column stays short; the board holds the rest
+	activityLimit    = 50
 )
 
 type PostRef struct {
@@ -414,24 +416,26 @@ func (s *Service) DeletePost(ctx context.Context, u *User, id int64) error {
 }
 
 // SetStatus changes a post's status and official response (admins only) and
-// emails the author and voters when the status actually changes.
-func (s *Service) SetStatus(ctx context.Context, admin *User, id int64, status Status, response string) (*Post, error) {
+// emails the author and voters when the status actually changes. The report
+// says how many of those emails were delivered, so the admin is told what
+// happened instead of a promise.
+func (s *Service) SetStatus(ctx context.Context, admin *User, id int64, status Status, response string) (*Post, NotifyReport, error) {
 	if !admin.Admin() {
-		return nil, ErrForbidden
+		return nil, NotifyReport{}, ErrForbidden
 	}
 	if !status.Valid() {
-		return nil, invalid("invalid_status", "Unknown status.")
+		return nil, NotifyReport{}, invalid("invalid_status", "Unknown status.")
 	}
 	response = cleanText(response)
 	if runeLen(response) > maxBodyLen {
-		return nil, invalid("invalid_response", fmt.Sprintf("Please keep the response under %d characters.", maxBodyLen))
+		return nil, NotifyReport{}, invalid("invalid_response", fmt.Sprintf("Please keep the response under %d characters.", maxBodyLen))
 	}
 	meta, err := s.store.GetPostMeta(ctx, id)
 	if isNoRows(err) {
-		return nil, ErrPostNotFound
+		return nil, NotifyReport{}, ErrPostNotFound
 	}
 	if err != nil {
-		return nil, err
+		return nil, NotifyReport{}, err
 	}
 	responseBy := sql.NullInt64{}
 	if response != "" {
@@ -440,10 +444,11 @@ func (s *Service) SetStatus(ctx context.Context, admin *User, id int64, status S
 	if err := s.store.SetPostStatus(ctx, db.SetPostStatusParams{
 		Status: string(status), Response: response, ResponseBy: responseBy, ID: id,
 	}); err != nil {
-		return nil, err
+		return nil, NotifyReport{}, err
 	}
+	var report NotifyReport
 	if Status(meta.Status) != status {
-		s.notifyStatusChange(ctx, admin, id, meta.Title, status, response)
+		report = s.notifyStatusChange(ctx, admin, id, meta.Title, status, response)
 		postURL := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, id, Slug(meta.Title))
 		s.emitWebhook(ctx, "post.status_changed", postURL,
 			fmt.Sprintf("[%s] Status changed to %s: %s", s.SiteNameCtx(ctx), status, meta.Title),
@@ -455,7 +460,8 @@ func (s *Service) SetStatus(ctx context.Context, admin *User, id int64, status S
 				Author:   displayName(admin.Name),
 			}, nil)
 	}
-	return s.GetPost(ctx, admin, id)
+	p, err := s.GetPost(ctx, admin, id)
+	return p, report, err
 }
 
 func (s *Service) SetPostCategory(ctx context.Context, admin *User, id int64, categoryID *int64) (*Post, error) {
@@ -559,23 +565,78 @@ func (s *Service) notifyNewPost(ctx context.Context, author *User, p *Post) {
 		}, nil)
 }
 
-func (s *Service) notifyStatusChange(ctx context.Context, admin *User, id int64, title string, status Status, response string) {
-	emails, err := s.store.ListSubscribers(ctx, id)
+// NotifyReport is the outcome of a status-change broadcast: how many emails
+// reached their recipient and how many failed.
+type NotifyReport struct {
+	Notified int `json:"notified"`
+	Failed   int `json:"failed"`
+}
+
+// notifyStatusChange emails the author and everyone who voted (respecting the
+// notify preference). Delivery is synchronous here, unlike the rest of the
+// app's mail: the admin needs to know whether the people they just informed
+// were actually reached, and the async queue swallows errors.
+func (s *Service) notifyStatusChange(ctx context.Context, admin *User, id int64, title string, status Status, response string) NotifyReport {
+	subs, err := s.store.ListSubscribers(ctx, id)
 	if err != nil {
 		s.log.Error("list subscribers", "post", id, "err", err)
-		return
+		return NotifyReport{}
 	}
 	site := s.SiteNameCtx(ctx)
 	link := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, id, Slug(title))
-	for _, sub := range emails {
+	msgs := make([]mailer.Message, 0, len(subs))
+	for _, sub := range subs {
 		if sub.Email == admin.Email {
 			continue
 		}
 		unsubscribe := fmt.Sprintf("%s/api/unsubscribe?u=%d&token=%s",
 			s.opts.BaseURL, sub.ID, s.UnsubscribeToken(sub.ID))
 		subject, body := statusEmail(parseLang(sub.Lang), site, title, status, response, link, unsubscribe)
-		_ = s.mail.Send(ctx, mailer.Message{To: sub.Email, Subject: subject, Body: body})
+		msgs = append(msgs, mailer.Message{To: sub.Email, Subject: subject, Body: body})
 	}
+	if len(msgs) == 0 {
+		return NotifyReport{}
+	}
+
+	// Keep the admin's request bounded even when the SMTP server hangs.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	direct := s.directMailer()
+	var (
+		mu  sync.Mutex
+		wg  sync.WaitGroup
+		rep NotifyReport
+		sem = make(chan struct{}, 4) // a few connections at a time, not one per recipient
+	)
+	for _, m := range msgs {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(m mailer.Message) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if err := direct.Send(ctx, m); err != nil {
+				s.log.Error("send status email", "to", m.To, "err", err)
+				mu.Lock()
+				rep.Failed++
+				mu.Unlock()
+				return
+			}
+			mu.Lock()
+			rep.Notified++
+			mu.Unlock()
+		}(m)
+	}
+	wg.Wait()
+	return rep
+}
+
+// directMailer returns the mailer that reports delivery errors synchronously,
+// bypassing the async queue when the configured mailer is wrapped in one.
+func (s *Service) directMailer() mailer.Mailer {
+	if d, ok := s.mail.(interface{ Direct() mailer.Mailer }); ok {
+		return d.Direct()
+	}
+	return s.mail
 }
 
 type Roadmap struct {
@@ -585,9 +646,9 @@ type Roadmap struct {
 }
 
 func (s *Service) Roadmap(ctx context.Context, viewer *User) (*Roadmap, error) {
-	list := func(st Status) ([]Post, error) {
+	list := func(st Status, sort string, limit int) ([]Post, error) {
 		rows, err := s.store.ListPosts(ctx, store.ListParams{
-			Statuses: []string{string(st)}, Limit: roadmapLimit, ViewerID: viewerID(viewer),
+			Sort: sort, Statuses: []string{string(st)}, Limit: limit, ViewerID: viewerID(viewer),
 		})
 		return fromSummaries(rows), err
 	}
@@ -595,13 +656,15 @@ func (s *Service) Roadmap(ctx context.Context, viewer *User) (*Roadmap, error) {
 		r   Roadmap
 		err error
 	)
-	if r.Planned, err = list(StatusPlanned); err != nil {
+	// Planned and in progress are ranked by demand; done reads as a changelog,
+	// so it shows the most recently shipped ideas, not the most popular ones.
+	if r.Planned, err = list(StatusPlanned, "", roadmapLimit); err != nil {
 		return nil, err
 	}
-	if r.InProgress, err = list(StatusInProgress); err != nil {
+	if r.InProgress, err = list(StatusInProgress, "", roadmapLimit); err != nil {
 		return nil, err
 	}
-	if r.Done, err = list(StatusDone); err != nil {
+	if r.Done, err = list(StatusDone, "updated", roadmapDoneLimit); err != nil {
 		return nil, err
 	}
 	return &r, nil

@@ -1,14 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { Suspense } from 'react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { Suspense, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { toggleVoted } from './api/queries'
 import { ImageGallery } from './components/ImageGallery'
+import { ToastHost } from './components/Toast'
 import { Linkify } from './components/text'
 import { errorText, getLang, setLang, t } from './i18n'
 import { getReturnLink, rememberReturnPath, safeRedirect } from './router'
 import { validateBoardSearch } from './routes/index'
-import { RoadmapPage, moveTargets } from './routes/roadmap'
+import { RoadmapPage, columnLink, moveTargets } from './routes/roadmap'
 import { AdminPage } from './routes/admin'
 import { NewIdea } from './routes/new'
 import { PostDetail, parsePostId } from './routes/p.$postId'
@@ -63,6 +64,15 @@ describe('moveTargets', () => {
     expect(moveTargets('in_progress')).toEqual(['planned', 'done'])
     expect(moveTargets('done')).toEqual(['planned', 'in_progress'])
     expect(moveTargets('open')).toEqual(['planned', 'in_progress', 'done'])
+  })
+})
+
+describe('columnLink', () => {
+  it('sends each column to its full list on the board', () => {
+    expect(columnLink('planned')).toBe('/?status=planned')
+    expect(columnLink('in_progress')).toBe('/?status=in_progress')
+    // Shipped ideas read newest-first on the board too.
+    expect(columnLink('done')).toBe('/?status=done&sort=new')
   })
 })
 
@@ -142,7 +152,7 @@ describe('roadmap move (admin)', () => {
         if (url === '/api/roadmap') return json({ planned: [post], inProgress: [], done: [] })
         if (url === '/api/posts/1/status' && init?.method === 'PUT') {
           putBody = JSON.parse(String(init.body))
-          return json({ ...post, status: 'done' })
+          return json({ ...post, status: 'done', notified: 1, failed: 0 })
         }
         if (url === '/api/posts/1') return json(post)
         throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
@@ -162,7 +172,91 @@ describe('roadmap move (admin)', () => {
     await waitFor(() => expect(response.value).toBe('On the Q1 list.'))
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    // Moving emails voters, so the first click asks and the second sends.
+    fireEvent.click(await screen.findByRole('button', { name: 'Move to Done' }))
     await waitFor(() => expect(putBody).toEqual({ status: 'done', response: 'On the Q1 list.' }))
+  })
+})
+
+describe('roadmap states', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  const post = (over: Record<string, unknown> = {}) => ({
+    id: 1,
+    slug: 'csv-export',
+    title: 'CSV export',
+    status: 'planned',
+    votes: 3,
+    comments: 0,
+    voted: false,
+    author: { id: 2, name: 'Lan' },
+    createdAt: '2026-01-01T00:00:00Z',
+    ...over,
+  })
+
+  const user = { id: 9, email: 'a@b.co', name: 'Admin', isAdmin: true }
+
+  function stubRoadmap(roadmap: unknown) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') return json({ user, siteName: 'Acme' })
+        if (url === '/api/roadmap') return json(roadmap)
+        throw new Error(`unexpected ${url}`)
+      }),
+    )
+  }
+
+  function renderRoadmap(extra?: ReactNode) {
+    return render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <RoadmapPage />
+        </Suspense>
+        {extra}
+      </QueryClientProvider>,
+    )
+  }
+
+  it('turns an empty roadmap into one first-run message with a way to start', async () => {
+    stubRoadmap({ planned: [], inProgress: [], done: [] })
+    renderRoadmap()
+    expect(await screen.findByText('Nothing on the roadmap yet.')).toBeTruthy()
+    expect(screen.getByRole('link', { name: /Share an idea/ }).getAttribute('href')).toBe('/new')
+  })
+
+  it('links the short done column to the full shipped history on the board', async () => {
+    stubRoadmap({ planned: [], inProgress: [], done: [post({ status: 'done' })] })
+    renderRoadmap()
+    const link = await screen.findByRole('link', { name: 'All shipped ideas' })
+    expect(link.getAttribute('href')).toBe('/?status=done&sort=new')
+  })
+
+  it('tells the admin when the notification emails could not be sent', async () => {
+    const p = post()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') return json({ user, siteName: 'Acme' })
+        if (url === '/api/roadmap') return json({ planned: [p], inProgress: [], done: [] })
+        if (url === '/api/posts/1') return json(p)
+        if (url === '/api/posts/1/status' && init?.method === 'PUT') {
+          return json({ ...p, status: 'done', notified: 0, failed: 2 })
+        }
+        throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
+      }),
+    )
+    renderRoadmap(<ToastHost />)
+    fireEvent.click(await screen.findByText('Move'))
+    await screen.findByLabelText('Official response (optional)')
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Move to Done' }))
+    expect(await screen.findByText(/could not be sent/)).toBeTruthy()
   })
 })
 

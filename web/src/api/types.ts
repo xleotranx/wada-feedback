@@ -71,6 +71,12 @@ export interface PostPage {
   nextCursor?: string
 }
 
+/** A status change returns the post plus what happened to the notification emails. */
+export interface StatusResult extends Post {
+  notified: number
+  failed: number
+}
+
 export interface Comment {
   id: number
   postId: number

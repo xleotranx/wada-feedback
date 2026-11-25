@@ -155,6 +155,10 @@ func (a *Async) run() {
 	}
 }
 
+// Direct returns the wrapped mailer for callers that must observe delivery
+// errors instead of having them logged in the background.
+func (a *Async) Direct() Mailer { return a.next }
+
 // Send enqueues the message. It never blocks: if the buffer is full the email is dropped.
 func (a *Async) Send(_ context.Context, m Message) error {
 	select {

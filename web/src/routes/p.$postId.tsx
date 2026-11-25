@@ -382,7 +382,10 @@ function AdminBox({ post, categories }: { post: Post; categories: Category[] }) 
     save.mutate(
       { status, response, categoryId: categoryId ? Number(categoryId) : null },
       {
-        onSuccess: () => toast.info(t('admin.updated')),
+        onSuccess: (res) => {
+          if (res.failed > 0) toast.error(t('admin.updatedEmailFailed', { n: res.failed }))
+          else toast.info(t('admin.updated'))
+        },
         onError: (err) => toast.error(err.message),
       },
     )

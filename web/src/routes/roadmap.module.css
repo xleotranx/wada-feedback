@@ -1,26 +1,24 @@
 .grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-5);
+  gap: var(--sp-6);
   align-items: start;
 }
 
+/* Columns are labelled groups, not panels: the head's hairline does the
+   dividing, and the cards are the only raised surfaces on the page. */
 .col {
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
-  padding: var(--sp-3);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  min-width: 0;
 }
 
 .colHead {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  /* Side padding matches the card's, so the badge and count line up with the card titles. */
-  padding: var(--sp-1) var(--sp-3) var(--sp-2);
+  padding-bottom: var(--sp-2);
   border-bottom: 1px solid var(--border);
 }
 
@@ -46,11 +44,9 @@
 }
 
 .card {
-  position: relative;
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-3);
+  flex-direction: column;
+  gap: var(--sp-2);
   padding: var(--sp-3);
   background: var(--surface-elevated);
   border: 1px solid var(--border);
@@ -61,14 +57,16 @@
     box-shadow var(--dur-fast) var(--ease);
 }
 
-/* The open move popover must paint over the cards below it. */
-.card:has(details[open]) {
-  z-index: 2;
-}
-
 .card:hover {
   border-color: var(--border-strong);
   box-shadow: var(--shadow-sm);
+}
+
+.cardTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
 }
 
 .cardMain {
@@ -79,10 +77,12 @@
   flex: 1;
 }
 
+/* Same size as a board row: one idea reads the same on both pages. */
 .title {
   color: var(--text);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
   font-weight: 550;
+  letter-spacing: -0.01em;
   line-height: 1.4;
   overflow-wrap: anywhere;
   transition: color var(--dur-fast) var(--ease);
@@ -103,53 +103,91 @@
 }
 
 .empty {
-  padding: var(--sp-6) var(--sp-4);
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius);
+  padding: var(--sp-4) 0;
   color: var(--muted);
-  text-align: center;
 }
 
-/* Admin-only move control, a popover hanging off the card. */
+/* The full list behind a column lives on the board: no silent truncation. */
+.seeAll {
+  align-self: flex-start;
+  padding: var(--sp-1) 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.seeAll:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+/* Admin-only control: a real button, revealed on hover or keyboard focus so
+   the public card keeps its reading order. */
 .move {
   display: block;
-}
-
-/* Author display beats the UA rule in older engines; keep the panel hidden while closed. */
-.move:not([open]) .panel {
-  display: none;
 }
 
 .summary {
   list-style: none;
   width: fit-content;
-  /* Pull the ghost button's padding back to the card's text edge. */
-  margin-left: calc(-1 * var(--sp-2));
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
 }
 
 .summary::-webkit-details-marker {
   display: none;
 }
 
+.card:hover .summary,
+.card:focus-within .summary,
+.move[open] .summary {
+  opacity: 1;
+}
+
+.summaryChevron {
+  color: var(--muted);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.move[open] .summaryChevron {
+  transform: rotate(180deg);
+}
+
+/* The panel opens inside the card instead of floating: it covers nothing at
+   any column or width, and it never detaches from the button that opened it. */
 .panel {
-  position: absolute;
-  top: calc(100% + var(--sp-2));
-  left: 0;
-  right: 0;
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
+  margin-top: var(--sp-2);
   padding: var(--sp-3);
-  background: var(--surface-elevated);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: var(--shadow-lg);
 }
 
-.moveLabel {
+.move:not([open]) .panel {
+  display: none;
+}
+
+.moveLabel,
+.moveNote,
+.confirmText {
   margin: 0;
   font-size: var(--fs-xs);
+  line-height: var(--lh-body);
   color: var(--muted);
+}
+
+.moveNote,
+.confirmText {
+  color: var(--subtle);
+}
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
 }
 
 .moveTargets {
@@ -158,20 +196,38 @@
   gap: var(--sp-2);
 }
 
-.moveNote {
-  margin: 0;
-  font-size: var(--fs-xs);
-  line-height: var(--lh-body);
-  color: var(--subtle);
+.skeletonCols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-6);
+}
+
+.skeletonCol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
 }
 
 @media (max-width: 800px) {
-  .grid {
+  .grid,
+  .skeletonCols {
     grid-template-columns: 1fr;
     gap: var(--sp-5);
   }
 
-  .title {
-    font-size: var(--fs-md);
+  /* Touch: the admin control is always visible and comfortably tappable. */
+  .card .move .summary {
+    opacity: 1;
+    min-height: 44px;
+  }
+
+  .panel .moveTargets button {
+    min-height: 44px;
+  }
+}
+
+@media (hover: none) {
+  .card .move .summary {
+    opacity: 1;
   }
 }

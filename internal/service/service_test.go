@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,9 +25,14 @@ import (
 	"wada-feedback/internal/webhook"
 )
 
-type fakeMail struct{ sent []mail.Message }
+type fakeMail struct {
+	mu   sync.Mutex
+	sent []mail.Message
+}
 
 func (f *fakeMail) Send(_ context.Context, m mail.Message) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.sent = append(f.sent, m)
 	return nil
 }
@@ -48,6 +54,8 @@ var linkRe = regexp.MustCompile(`https?://\S+/api/auth/verify\?(\S+)`)
 
 func (f *fakeMail) lastToken(t *testing.T) string {
 	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if len(f.sent) == 0 {
 		t.Fatal("expected an email to be sent")
 	}
@@ -208,12 +216,12 @@ func TestPostLifecycleAndRules(t *testing.T) {
 	}
 
 	// Non-admin cannot change status.
-	_, err = svc.SetStatus(ctx, lan, p.ID, service.StatusPlanned, "sure")
+	_, _, err = svc.SetStatus(ctx, lan, p.ID, service.StatusPlanned, "sure")
 	assertCode(t, err, "forbidden")
 
 	// Admin moves to planned → author and voter both get an email; author can no longer edit/delete.
 	before := len(fm.sent)
-	p, err = svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Starting in Q1!")
+	p, _, err = svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Starting in Q1!")
 	if err != nil || p.Status != service.StatusPlanned || p.Response != "Starting in Q1!" {
 		t.Fatalf("set status: %+v err=%v", p, err)
 	}
@@ -226,7 +234,7 @@ func TestPostLifecycleAndRules(t *testing.T) {
 	assertCode(t, err, "post_not_editable")
 
 	// Closing the post (done/declined) locks voting and member comments.
-	if _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, "Shipped!"); err != nil {
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, "Shipped!"); err != nil {
 		t.Fatal(err)
 	}
 	_, err = svc.ToggleVote(ctx, minh, p.ID)
@@ -274,7 +282,7 @@ func TestLanguageFollowsTheAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := len(fm.sent)
-	if _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(fm.sent) - before; got != 1 {
@@ -313,7 +321,7 @@ func TestNotificationOptOut(t *testing.T) {
 
 	// Author + voter both get the status email, and it carries an unsubscribe link.
 	before := len(fm.sent)
-	if _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(fm.sent) - before; got != 2 {
@@ -340,7 +348,7 @@ func TestNotificationOptOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	before = len(fm.sent)
-	if _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusInProgress, ""); err != nil {
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusInProgress, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(fm.sent) - before; got != 1 {
@@ -355,7 +363,7 @@ func TestNotificationOptOut(t *testing.T) {
 		}
 	}
 	before = len(fm.sent)
-	if _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, ""); err != nil {
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(fm.sent) - before; got != 2 {
@@ -588,7 +596,7 @@ func TestTwoWayNotificationsAndWebhooks(t *testing.T) {
 	}
 
 	// Status change emits post.status_changed webhook.
-	if _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Soon!"); err != nil {
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Soon!"); err != nil {
 		t.Fatal(err)
 	}
 	if len(fw.events) != 4 || fw.events[3].Type != "post.status_changed" {
@@ -674,7 +682,7 @@ func TestCategoriesSettingsAndMultiAdmin(t *testing.T) {
 	if err != nil || len(filtered.Posts) != 1 || filtered.Posts[0].ID != p1.ID {
 		t.Fatalf("filter by category: %+v err=%v", filtered, err)
 	}
-	if _, err := svc.SetStatus(ctx, admin, p1.ID, service.StatusPlanned, "Scheduled"); err != nil {
+	if _, _, err := svc.SetStatus(ctx, admin, p1.ID, service.StatusPlanned, "Scheduled"); err != nil {
 		t.Fatal(err)
 	}
 	p1, err = svc.SetPostCategory(ctx, admin, p1.ID, &cats[0].ID)
@@ -776,5 +784,159 @@ func TestMergeOnBehalfPrivateAndDomains(t *testing.T) {
 	}
 	if err := svc.RequestLink(ctx, "boss@acme.com", "/", "en"); err != nil {
 		t.Fatalf("admin should bypass domain allowlist: %v", err)
+	}
+}
+
+// toggleMail can simulate an SMTP server that is down, so tests can assert what
+// the admin is told after a status change.
+type toggleMail struct {
+	mu   sync.Mutex
+	down bool
+	sent []mail.Message
+}
+
+func (m *toggleMail) Send(_ context.Context, msg mail.Message) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.down {
+		return errors.New("smtp down")
+	}
+	m.sent = append(m.sent, msg)
+	return nil
+}
+
+func (m *toggleMail) setDown(down bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.down = down
+}
+
+func (m *toggleMail) lastToken(t *testing.T) string {
+	t.Helper()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.sent) == 0 {
+		t.Fatal("expected an email to be sent")
+	}
+	return verifyToken(t, m.sent[len(m.sent)-1].Body)
+}
+
+func verifyToken(t *testing.T, body string) string {
+	t.Helper()
+	m := linkRe.FindStringSubmatch(body)
+	if len(m) < 2 {
+		t.Fatalf("no verify link in body: %s", body)
+	}
+	q, err := url.ParseQuery(m[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q.Get("token")
+}
+
+func newTestServiceWithStore(t *testing.T, m mail.Mailer) (*service.Service, *store.Store) {
+	t.Helper()
+	st, err := store.Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return service.New(st, m, service.Options{
+		BaseURL:       "http://localhost:8080",
+		SiteName:      "Acme Feedback",
+		AdminEmail:    "boss@acme.com",
+		SessionSecret: "test-secret-0123456789abcdef0123456789abcdef",
+		UploadsDir:    t.TempDir(),
+	}, slog.New(slog.NewTextHandler(io.Discard, nil))), st
+}
+
+// A failed broadcast must be reported, not swallowed: the admin acted on the
+// promise that voters would hear about the move.
+func TestStatusChangeReportsEmailDelivery(t *testing.T) {
+	fm := &toggleMail{}
+	svc, _ := newTestServiceWithStore(t, fm)
+	ctx := context.Background()
+
+	signInWith := func(email string) *service.User {
+		t.Helper()
+		if err := svc.RequestLink(ctx, email, "/", "en"); err != nil {
+			t.Fatal(err)
+		}
+		_, u, _, err := svc.VerifyLink(ctx, fm.lastToken(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	admin := signInWith("boss@acme.com")
+	lan := signInWith("lan@example.com")
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Export reports to CSV"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fm.setDown(true)
+	moved, report, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Soon!")
+	if err != nil {
+		t.Fatalf("set status with failing mail: %v", err)
+	}
+	if moved.Status != service.StatusPlanned {
+		t.Fatalf("status = %q, want planned", moved.Status)
+	}
+	if report.Notified != 0 || report.Failed != 1 {
+		t.Fatalf("report = %+v, want 0 notified / 1 failed (the author)", report)
+	}
+
+	fm.setDown(false)
+	_, report, err = svc.SetStatus(ctx, admin, p.ID, service.StatusInProgress, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Notified != 1 || report.Failed != 0 {
+		t.Fatalf("report = %+v, want 1 notified / 0 failed", report)
+	}
+}
+
+// Done is a changelog: the newest shipped ideas, not the most voted ones, and
+// a short list so the column stays readable.
+func TestRoadmapDoneIsRecentAndShort(t *testing.T) {
+	fm := &fakeMail{}
+	svc, st := newTestServiceWithStore(t, fm)
+	ctx := context.Background()
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	lan := signIn(t, svc, fm, "lan@example.com")
+
+	var ids []int64
+	for i := 0; i < 9; i++ {
+		p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{
+			Title: fmt.Sprintf("Shipped idea number %d", i),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, ""); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, p.ID)
+	}
+	// Shipping order is the status-change time (updated_at), not the idea's age.
+	for i, id := range ids {
+		if _, err := st.DB.ExecContext(ctx, `UPDATE posts SET updated_at = ? WHERE id = ?`, 1000+i, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rm, err := svc.Roadmap(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rm.Done) != 8 {
+		t.Fatalf("done column has %d ideas, want 8", len(rm.Done))
+	}
+	for i, p := range rm.Done {
+		want := ids[len(ids)-1-i] // most recently shipped first; the oldest of nine is cut
+		if p.ID != want {
+			t.Fatalf("done[%d] = %d, want %d (recently shipped first)", i, p.ID, want)
+		}
 	}
 }

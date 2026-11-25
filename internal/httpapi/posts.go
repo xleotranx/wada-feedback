@@ -188,12 +188,18 @@ func (h *Handler) SetStatus(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	p, err := h.svc.SetStatus(r.Context(), currentUser(r), id, in.Status, in.Response)
+	p, report, err := h.svc.SetStatus(r.Context(), currentUser(r), id, in.Status, in.Response)
 	if err != nil {
 		h.error(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, p)
+	// Flattened onto the post so existing readers of the post fields keep
+	// working; the notification counts are additive.
+	writeJSON(w, http.StatusOK, struct {
+		*service.Post
+		Notified int `json:"notified"`
+		Failed   int `json:"failed"`
+	}{Post: p, Notified: report.Notified, Failed: report.Failed})
 }
 
 func (h *Handler) MergePost(w http.ResponseWriter, r *http.Request) {
