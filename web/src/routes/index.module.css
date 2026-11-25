@@ -14,7 +14,7 @@
 .toolbar {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: var(--sp-3);
   margin-bottom: var(--sp-6);
 }
 
@@ -26,54 +26,41 @@
   flex-wrap: wrap;
 }
 
-/* Sort and search are the view controls; filters get their own labelled rail. */
-.filters {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: start;
-  column-gap: var(--sp-3);
-  row-gap: var(--sp-2);
-}
-
-/* The label names the dimension; the chips are the values. */
-.filterLabel {
-  padding-top: var(--sp-2);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  line-height: 1;
-  text-transform: uppercase;
-  color: var(--subtle);
+.toolbarControls {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .topicFilter {
   position: relative;
   display: inline-flex;
   align-items: center;
-  justify-self: start;
-  width: max-content;
   max-width: 100%;
   min-width: 0;
 }
 
-/* Topics are an open set, so they get a picker: the toolbar keeps its height
-   whether the admin has added three topics or thirty. */
+/* Topics are an open set, so they get a picker matching the height of Sort & Search. */
 .topicSelect {
   appearance: none;
   -webkit-appearance: none;
   max-width: 100%;
-  min-height: 28px;
+  min-height: 36px;
   padding: 0 var(--sp-6) 0 var(--sp-3);
   background: var(--surface-elevated);
   border: 1px solid var(--border-control);
   border-radius: var(--radius);
   box-shadow: var(--shadow-xs);
   color: var(--text);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: 500;
   cursor: pointer;
   transition:
     border-color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
     box-shadow var(--dur-fast) var(--ease);
 }
 
@@ -85,6 +72,12 @@
   outline: none;
   border-color: var(--accent);
   box-shadow: var(--ring);
+}
+
+.topicSelectActive {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .topicChevron {
@@ -99,9 +92,15 @@
   color: var(--text);
 }
 
+.topicFilter:has(.topicSelectActive) .topicChevron {
+  color: var(--accent);
+}
+
 /* Two mutually exclusive views, one control — reads as a toggle, not as links. */
 .segmented {
   display: inline-flex;
+  align-items: stretch;
+  height: 36px;
   padding: var(--sp-1);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -111,7 +110,6 @@
 .segment {
   display: inline-flex;
   align-items: center;
-  min-height: 28px;
   padding: 0 var(--sp-3);
   border-radius: var(--radius-sm);
   font-size: var(--fs-sm);
@@ -212,12 +210,29 @@
   background: var(--surface-2);
 }
 
+.statusBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
 .chipRow {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
+  flex-wrap: nowrap;
+  gap: var(--sp-1);
   min-width: 0;
+  padding: var(--sp-1) 0;
+  margin: calc(-1 * var(--sp-1)) 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.chipRow::-webkit-scrollbar {
+  display: none;
 }
 
 .chip {
@@ -231,9 +246,33 @@
   font-size: var(--fs-xs);
   font-weight: 500;
   white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.resetLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
   transition:
     color var(--dur-fast) var(--ease),
     background var(--dur-fast) var(--ease);
+}
+
+.resetLink:hover {
+  color: var(--text);
+  background: var(--surface-2);
+  text-decoration: none;
 }
 
 .chip:hover {
@@ -242,12 +281,13 @@
   text-decoration: none;
 }
 
-/* Selected is a fill, not a raised button: no border or shadow to compete with
-   the content below. */
+/* Selected is a recessed pill with a hairline edge: crisp in grayscale without
+   competing with the elevated card below. */
 .chipActive,
 .chipActive:hover {
   color: var(--text);
   background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
   font-weight: 600;
 }
 
@@ -296,24 +336,6 @@
 }
 
 @media (max-width: 560px) {
-  /* Chips wrap on their own; the labels would only add three more lines of
-     chrome above the list. The navs keep their own aria-label. */
-  .filters {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--sp-2);
-  }
-
-  .filterLabel {
-    display: none;
-  }
-
-  /* The select needs a label once it sits on its own line: a selected topic
-     name alone ("Idea") doesn't say what it is. */
-  .topicLabel {
-    display: block;
-    padding-top: 0;
-  }
-
   .hero {
     align-items: flex-start;
     margin-bottom: var(--sp-6);
@@ -325,20 +347,18 @@
     width: auto;
   }
 
-  /* Matches the 44px segmented control beside it, which is also a comfier tap. */
-  .search {
+  /* Matches the 44px segmented control and topic select beside it. */
+  .segmented,
+  .search,
+  .topicSelect {
+    height: 44px;
     min-height: 44px;
   }
 
-  /* Touch: filters and sort would otherwise be 28px tall. */
+  /* Touch: status chips stay comfortably tappable. */
   .chip,
-  .segment,
-  .topicSelect {
+  .resetLink {
     min-height: 36px;
-  }
-
-  .topicSelect {
-    font-size: var(--fs-sm);
   }
 
   .chip {

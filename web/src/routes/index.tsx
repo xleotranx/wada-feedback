@@ -100,21 +100,52 @@ export function Board() {
 
       <div className={s.toolbar}>
         <div className={s.toolbarTop}>
-          <div className={s.segmented} role="group" aria-label={t('board.sortGroup')}>
-            <Link
-              href={buildUrl('/', { status: search.status, category: search.category, q: search.q })}
-              className={sort === 'top' ? `${s.segment} ${s.segmentActive}` : s.segment}
-              aria-current={sort === 'top' ? 'true' : undefined}
-            >
-              {t('board.top')}
-            </Link>
-            <Link
-              href={buildUrl('/', { sort: 'new', status: search.status, category: search.category, q: search.q })}
-              className={sort === 'new' ? `${s.segment} ${s.segmentActive}` : s.segment}
-              aria-current={sort === 'new' ? 'true' : undefined}
-            >
-              {t('board.new')}
-            </Link>
+          <div className={s.toolbarControls}>
+            <div className={s.segmented} role="group" aria-label={t('board.sortGroup')}>
+              <Link
+                href={buildUrl('/', { status: search.status, category: search.category, q: search.q })}
+                className={sort === 'top' ? `${s.segment} ${s.segmentActive}` : s.segment}
+                aria-current={sort === 'top' ? 'true' : undefined}
+              >
+                {t('board.top')}
+              </Link>
+              <Link
+                href={buildUrl('/', { sort: 'new', status: search.status, category: search.category, q: search.q })}
+                className={sort === 'new' ? `${s.segment} ${s.segmentActive}` : s.segment}
+                aria-current={sort === 'new' ? 'true' : undefined}
+              >
+                {t('board.new')}
+              </Link>
+            </div>
+
+            {categories.length > 0 && (
+              <div className={s.topicFilter}>
+                <select
+                  id="board-topic"
+                  className={activeCategory ? `${s.topicSelect} ${s.topicSelectActive}` : s.topicSelect}
+                  aria-label={t('board.filterCategory')}
+                  value={activeCategory}
+                  onChange={(e) =>
+                    navigate(
+                      buildUrl('/', {
+                        sort: search.sort,
+                        status: search.status,
+                        category: e.target.value || undefined,
+                        q: search.q,
+                      }),
+                    )
+                  }
+                >
+                  <option value="">{t('board.allCategories')}</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.slug}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDownIcon size={13} className={s.topicChevron} />
+              </div>
+            )}
           </div>
 
           <div className={s.searchWrap}>
@@ -157,12 +188,7 @@ export function Board() {
           </div>
         </div>
 
-        {/* Status is a fixed set, so it reads as chips; topics are open-ended,
-            so they get a picker that scales with however many admins add. */}
-        <div className={s.filters}>
-          <span className={s.filterLabel} aria-hidden="true">
-            {t('board.statusLabel')}
-          </span>
+        <div className={s.statusBar}>
           <nav className={s.chipRow} aria-label={t('board.filterStatus')}>
             <Link
               href={buildUrl('/', { sort: search.sort, category: search.category, q: search.q })}
@@ -187,38 +213,10 @@ export function Board() {
             })}
           </nav>
 
-          {categories.length > 0 && (
-            <>
-              <label className={`${s.filterLabel} ${s.topicLabel}`} htmlFor="board-topic">
-                {t('board.topicLabel')}
-              </label>
-              <div className={s.topicFilter}>
-                <select
-                  id="board-topic"
-                  className={s.topicSelect}
-                  aria-label={t('board.filterCategory')}
-                  value={activeCategory}
-                  onChange={(e) =>
-                    navigate(
-                      buildUrl('/', {
-                        sort: search.sort,
-                        status: search.status,
-                        category: e.target.value || undefined,
-                        q: search.q,
-                      }),
-                    )
-                  }
-                >
-                  <option value="">{t('board.allCategories')}</option>
-                  {categories.map((cat) => (
-                    <option key={cat.id} value={cat.slug}>
-                      {cat.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDownIcon size={13} className={s.topicChevron} />
-              </div>
-            </>
+          {filtered && (
+            <Link href={buildUrl('/', { sort: search.sort })} className={s.resetLink}>
+              {t('board.clearFilters')}
+            </Link>
           )}
         </div>
       </div>
