@@ -1,14 +1,14 @@
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--sp-2);
 }
 
 /* Labels support the value; they never compete with it. */
 .label {
   font-size: var(--fs-sm);
   font-weight: 500;
-  color: var(--text);
+  color: var(--muted);
   line-height: 1.4;
 }
 

@@ -57,7 +57,7 @@
 
 .sm {
   flex-direction: row;
-  gap: 4px;
+  gap: var(--sp-1);
   min-width: auto;
   min-height: 28px;
   padding: 0 var(--sp-2);

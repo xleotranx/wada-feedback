@@ -2,7 +2,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--sp-2);
   min-height: 36px;
   padding: 0 var(--sp-4);
   border: 1px solid transparent;
@@ -31,6 +31,7 @@
 
 /* Inline actions in dense rows: still tappable, compact height. */
 .sm {
+  gap: var(--sp-1);
   min-height: 28px;
   padding: 0 var(--sp-2);
   border-radius: var(--radius-sm);

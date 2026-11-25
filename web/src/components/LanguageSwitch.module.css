@@ -1,6 +1,6 @@
 .group {
   display: inline-flex;
-  padding: 2px;
+  padding: var(--sp-1);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -36,7 +36,7 @@
 /* In the header the picker is two quiet labels, not a second segmented control. */
 .compact {
   align-items: center;
-  gap: 2px;
+  gap: var(--sp-1);
   padding: 0;
   background: transparent;
   border-color: transparent;

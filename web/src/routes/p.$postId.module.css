@@ -20,7 +20,7 @@
 .meta {
   display: flex;
   align-items: center;
-  gap: 6px var(--sp-2);
+  gap: var(--sp-1) var(--sp-2);
   flex-wrap: wrap;
   margin-top: var(--sp-3);
   font-size: var(--fs-xs);
@@ -31,7 +31,7 @@
 .authorWrap {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--sp-1);
   color: var(--text);
   font-weight: 500;
 }
@@ -97,7 +97,7 @@
 .responseHead {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-2);
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--accent);
@@ -199,7 +199,7 @@
 .shortcutHint {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   font-size: var(--fs-xs);
   color: var(--subtle);
 }
@@ -207,7 +207,7 @@
 .closedNote {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-2);
   font-size: var(--fs-sm);
   color: var(--muted);
 }

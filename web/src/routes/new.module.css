@@ -21,7 +21,7 @@
 .heading {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-2);
   color: var(--muted);
   font-size: var(--fs-xs);
   font-weight: 500;
@@ -61,13 +61,14 @@
 .votes {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px 6px;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-2);
   border-radius: var(--radius-xs);
   background: var(--surface-elevated);
   border: 1px solid var(--border);
   font-size: var(--fs-xs);
   font-weight: 600;
+  line-height: var(--lh-body);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;

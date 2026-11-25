@@ -7,7 +7,7 @@
   align-items: center;
   gap: var(--sp-2);
   max-width: 22.5rem;
-  padding: 10px var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
   background: var(--ink);
   color: var(--ink-contrast);
   border: 1px solid var(--border);
@@ -21,7 +21,7 @@
 }
 
 .icon {
-  color: var(--s-done);
+  color: var(--toast-done);
   flex-shrink: 0;
 }
 
@@ -36,7 +36,7 @@
 .error {
   background: var(--danger);
   border-color: var(--danger-border);
-  color: #ffffff;
+  color: var(--danger-contrast);
 }
 
 /* Errors stay until dismissed, so they need a target you can reach with a keyboard. */
@@ -58,7 +58,7 @@
 
 .close:hover {
   opacity: 1;
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--toast-close-hover);
 }
 
 @keyframes toast-in {

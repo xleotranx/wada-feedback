@@ -63,7 +63,7 @@
   -webkit-appearance: none;
   max-width: 100%;
   min-height: 28px;
-  padding: 0 var(--sp-6) 0 10px;
+  padding: 0 var(--sp-6) 0 var(--sp-3);
   background: var(--surface-elevated);
   border: 1px solid var(--border-control);
   border-radius: var(--radius);
@@ -102,7 +102,7 @@
 /* Two mutually exclusive views, one control — reads as a toggle, not as links. */
 .segmented {
   display: inline-flex;
-  padding: 3px;
+  padding: var(--sp-1);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -143,7 +143,7 @@
 
 .searchIcon {
   position: absolute;
-  left: 10px;
+  left: var(--sp-3);
   color: var(--subtle);
   pointer-events: none;
 }
@@ -151,7 +151,7 @@
 .search {
   width: 100%;
   min-height: 36px;
-  padding: 0 32px 0 32px;
+  padding: 0 var(--sp-8);
   font-size: var(--fs-sm);
   background: var(--surface-elevated);
   border: 1px solid var(--border-control);
@@ -185,12 +185,12 @@
 
 .searchKbd {
   position: absolute;
-  right: 8px;
+  right: var(--sp-2);
 }
 
 .clearBtn {
   position: absolute;
-  right: 6px;
+  right: var(--sp-2);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -216,16 +216,16 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--sp-2);
   min-width: 0;
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-1);
   min-height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--sp-3);
   border-radius: var(--radius-pill);
   color: var(--muted);
   font-size: var(--fs-xs);

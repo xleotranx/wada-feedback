@@ -27,7 +27,7 @@
 
 .tabs {
   display: inline-flex;
-  padding: 3px;
+  padding: var(--sp-1);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);

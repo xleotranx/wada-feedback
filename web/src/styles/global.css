@@ -7,7 +7,7 @@
    surface  canvas -> elevated -> inset -> hover (hairline border hierarchy)
    ink      primary CTA obsidian/chalk + indigo signature accent
    status   5 semantic status pairs (foreground + soft pill background)
-   type     12 / 13.5 / 15 / 18 / 28
+   type     12 / 13.5 / 15 / 18 / 22 / 28
    space    4 / 8 / 12 / 16 / 20 / 24 / 32 / 40 / 48 / 64
    radius   4 / 6 / 8 / 12 / 999
    ========================================================================== */
@@ -59,8 +59,13 @@
   --accent-border: rgba(79, 70, 229, 0.28);
 
   --danger: #dc2626;
+  --danger-contrast: #ffffff;
   --danger-soft: #fef2f2;
   --danger-border: rgba(220, 38, 38, 0.24);
+
+  /* Inverted toast accents (sit on --ink / --danger surfaces) */
+  --toast-done: #4ade80;
+  --toast-close-hover: rgba(255, 255, 255, 0.16);
 
   /* Status pairs: >= 4.5:1 foreground on pill background */
   --s-open: #4b5563;
@@ -80,6 +85,7 @@
   --fs-sm: 0.84375rem;
   --fs-md: 0.9375rem;
   --fs-lg: 1.125rem;
+  --fs-title: 1.375rem;
   --fs-xl: 1.75rem;
   --lh-tight: 1.2;
   --lh-body: 1.6;
@@ -151,8 +157,12 @@
   --accent-border: rgba(129, 140, 248, 0.32);
 
   --danger: #f87171;
+  --danger-contrast: #0b0c0e;
   --danger-soft: rgba(248, 113, 113, 0.12);
   --danger-border: rgba(248, 113, 113, 0.28);
+
+  --toast-done: #15803d;
+  --toast-close-hover: rgba(11, 12, 14, 0.14);
 
   --s-open: #a1a9b8;
   --s-open-bg: rgba(161, 169, 184, 0.12);
@@ -202,8 +212,12 @@
     --accent-border: rgba(129, 140, 248, 0.32);
 
     --danger: #f87171;
+    --danger-contrast: #0b0c0e;
     --danger-soft: rgba(248, 113, 113, 0.12);
     --danger-border: rgba(248, 113, 113, 0.28);
+
+    --toast-done: #15803d;
+    --toast-close-hover: rgba(11, 12, 14, 0.14);
 
     --s-open: #a1a9b8;
     --s-open-bg: rgba(161, 169, 184, 0.12);
@@ -419,9 +433,9 @@ main.container {
   justify-content: center;
   min-width: 20px;
   height: 20px;
-  padding: 0 5px;
+  padding: 0 var(--sp-1);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.6875rem;
+  font-size: var(--fs-xs);
   font-weight: 500;
   line-height: 1;
   color: var(--subtle);
