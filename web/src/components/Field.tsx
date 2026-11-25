@@ -27,6 +27,8 @@ export function Input({ label, hint, error, counter, className, ...rest }: Field
   const id = useId()
   const metaId = id + '-meta'
   const count = counter ? String(rest.value ?? '').length : undefined
+  const showCount = count !== undefined && rest.maxLength !== undefined && count > rest.maxLength * 0.8
+  const hasMeta = Boolean(hint || error || showCount)
   return (
     <div className={s.field}>
       {label && <label className={s.label} htmlFor={id}>{label}</label>}
@@ -34,10 +36,10 @@ export function Input({ label, hint, error, counter, className, ...rest }: Field
         id={id}
         className={[s.control, error && s.invalid, className].filter(Boolean).join(' ')}
         aria-invalid={error ? true : undefined}
-        aria-describedby={metaId}
+        aria-describedby={hasMeta ? metaId : undefined}
         {...rest}
       />
-      <Meta id={metaId} hint={hint} error={error} count={count} max={rest.maxLength} />
+      {hasMeta && <Meta id={metaId} hint={hint} error={error} count={count} max={rest.maxLength} />}
     </div>
   )
 }
@@ -46,6 +48,8 @@ export function Textarea({ label, hint, error, counter, className, ...rest }: Fi
   const id = useId()
   const metaId = id + '-meta'
   const count = counter ? String(rest.value ?? '').length : undefined
+  const showCount = count !== undefined && rest.maxLength !== undefined && count > rest.maxLength * 0.8
+  const hasMeta = Boolean(hint || error || showCount)
   return (
     <div className={s.field}>
       {label && <label className={s.label} htmlFor={id}>{label}</label>}
@@ -53,10 +57,10 @@ export function Textarea({ label, hint, error, counter, className, ...rest }: Fi
         id={id}
         className={[s.control, error && s.invalid, className].filter(Boolean).join(' ')}
         aria-invalid={error ? true : undefined}
-        aria-describedby={metaId}
+        aria-describedby={hasMeta ? metaId : undefined}
         {...rest}
       />
-      <Meta id={metaId} hint={hint} error={error} count={count} max={rest.maxLength} />
+      {hasMeta && <Meta id={metaId} hint={hint} error={error} count={count} max={rest.maxLength} />}
     </div>
   )
 }

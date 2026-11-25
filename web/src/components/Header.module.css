@@ -226,9 +226,14 @@
     color var(--dur-fast) var(--ease);
 }
 
-.accountItem:hover {
+.accountItem:hover,
+.accountItem[aria-current='page'] {
   background: var(--surface-2);
   text-decoration: none;
+}
+
+.accountItem[aria-current='page'] {
+  font-weight: 600;
 }
 
 @media (max-width: 560px) {

@@ -371,6 +371,7 @@ function AdminBox({ post, categories }: { post: Post; categories: Category[] }) 
   const [categoryId, setCategoryId] = useState(post.category ? String(post.category.id) : '')
   const [response, setResponse] = useState(post.response ?? '')
   const [mergeQuery, setMergeQuery] = useState('')
+  const [confirmMerge, setConfirmMerge] = useState<{ id: number; title: string } | null>(null)
   const save = useSetStatus(post.id)
   const merge = useMergePost(post.id)
   const { data: candidates = [] } = useQuery(similarQuery(mergeQuery))
@@ -466,21 +467,39 @@ function AdminBox({ post, categories }: { post: Post; categories: Category[] }) 
                       type="button"
                       variant="secondary"
                       size="sm"
-                      loading={merge.isPending}
-                      onClick={() =>
-                        merge.mutate(cand.id, {
-                          onSuccess: () => {
-                            setMergeQuery('')
-                            toast.info(t('admin.merged'))
-                          },
-                          onError: (err) => toast.error(err.message),
-                        })
-                      }
+                      disabled={merge.isPending}
+                      onClick={() => setConfirmMerge({ id: cand.id, title: cand.title })}
                     >
                       {t('admin.mergeBtn')}
                     </Button>
                   </div>
                 ))}
+              </div>
+            )}
+            {confirmMerge && (
+              <div className={s.confirm} role="group" aria-label={t('admin.mergeBtn')}>
+                <span className={s.confirmText}>{t('admin.mergeConfirm', { title: confirmMerge.title })}</span>
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  loading={merge.isPending}
+                  onClick={() =>
+                    merge.mutate(confirmMerge.id, {
+                      onSuccess: () => {
+                        setConfirmMerge(null)
+                        setMergeQuery('')
+                        toast.info(t('admin.merged'))
+                      },
+                      onError: (err) => toast.error(err.message),
+                    })
+                  }
+                >
+                  {t('admin.yesMerge')}
+                </Button>
+                <Button type="button" variant="ghost" size="sm" autoFocus onClick={() => setConfirmMerge(null)}>
+                  {t('comment.cancel')}
+                </Button>
               </div>
             )}
           </div>

@@ -276,6 +276,7 @@ describe('ImageGallery', () => {
     expect(screen.getByRole('dialog', { name: 'Image preview' })).toBeTruthy()
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(openBtn)
   })
 })
 

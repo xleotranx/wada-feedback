@@ -60,16 +60,31 @@ export function Header() {
         </Link>
         <nav className={s.nav} aria-label={t('header.mainNav')}>
           <div className={s.links}>
-            <Link href="/" className={s.link} data-status={active('/')}>
+            <Link
+              href="/"
+              className={s.link}
+              data-status={active('/')}
+              aria-current={location === '/' ? 'page' : undefined}
+            >
               {t('common.ideas')}
             </Link>
-            <Link href="/roadmap" className={s.link} data-status={active('/roadmap')}>
+            <Link
+              href="/roadmap"
+              className={s.link}
+              data-status={active('/roadmap')}
+              aria-current={location === '/roadmap' ? 'page' : undefined}
+            >
               {t('common.roadmap')}
             </Link>
           </div>
 
           {!user && (
-            <Link href="/signin" className={s.signInLink} data-status={active('/signin')}>
+            <Link
+              href="/signin"
+              className={s.signInLink}
+              data-status={active('/signin')}
+              aria-current={location === '/signin' ? 'page' : undefined}
+            >
               {t('common.signIn')}
             </Link>
           )}
@@ -105,11 +120,21 @@ export function Header() {
                 </div>
                 <div className={s.accountItems}>
                   {user.isAdmin && (
-                    <Link href="/admin" className={s.accountItem} onClick={closeAccount}>
+                    <Link
+                      href="/admin"
+                      className={s.accountItem}
+                      aria-current={location === '/admin' ? 'page' : undefined}
+                      onClick={closeAccount}
+                    >
                       {t('common.admin')}
                     </Link>
                   )}
-                  <Link href="/settings" className={s.accountItem} onClick={closeAccount}>
+                  <Link
+                    href="/settings"
+                    className={s.accountItem}
+                    aria-current={location === '/settings' ? 'page' : undefined}
+                    onClick={closeAccount}
+                  >
                     {t('common.settings')}
                   </Link>
                   <button

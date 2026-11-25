@@ -96,6 +96,17 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
   const save = useUpdateAdminSettings()
   const testWh = useTestWebhook()
 
+  const webhookDirty = webhookUrl !== initial.webhookUrl || webhookSecret.trim() !== ''
+  const dirty =
+    siteName !== initial.siteName ||
+    heroTitle !== initial.heroTitle ||
+    heroLead !== initial.heroLead ||
+    webhookDirty ||
+    notifyAdmins !== initial.notifyAdminsNewPost ||
+    privateBoard !== initial.privateBoard ||
+    allowedDomains !== initial.allowedDomains ||
+    embedOrigins !== initial.embedOrigins
+
   function onSubmit(e: FormEvent) {
     e.preventDefault()
     save.mutate(
@@ -176,12 +187,13 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
           hint={t('adminConsole.webhookSecretHint')}
         />
         <div className={s.actions}>
+          {webhookDirty && <span className="muted small">{t('adminConsole.webhookSaveFirst')}</span>}
           <Button
             type="button"
             variant="secondary"
             size="sm"
             loading={testWh.isPending}
-            disabled={!webhookUrl.trim()}
+            disabled={!webhookUrl.trim() || webhookDirty}
             onClick={() =>
               testWh.mutate(undefined, {
                 onSuccess: () => toast.info(t('adminConsole.webhookTestOk')),
@@ -221,13 +233,20 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
           onChange={(e) => setEmbedOrigins(e.target.value)}
           hint={t('adminConsole.embedOriginsHint')}
         />
-        {save.error && <p className="error-text">{save.error.message}</p>}
-        <div className={s.actions}>
-          <Button type="submit" loading={save.isPending}>
-            {t('common.saveChanges')}
-          </Button>
-        </div>
       </section>
+
+      <div className={s.saveBar}>
+        <span className="small muted" role="status">
+          {save.error ? (
+            <span className="error-text">{save.error.message}</span>
+          ) : dirty ? (
+            t('adminConsole.unsavedChanges')
+          ) : null}
+        </span>
+        <Button type="submit" loading={save.isPending}>
+          {t('common.saveChanges')}
+        </Button>
+      </div>
     </form>
   )
 }
@@ -303,25 +322,71 @@ function CategoryRow({
 }) {
   const t = useT()
   const [name, setName] = useState(cat.name)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const dirty = name.trim() !== '' && name.trim() !== cat.name
   return (
-    <div className={s.catRow}>
-      <input
-        className="small"
-        style={{ background: 'transparent', border: 'none', flex: 1, minWidth: 100 }}
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        maxLength={40}
-        aria-label={cat.name}
-      />
-      <span className={s.catSlug}>{cat.slug}</span>
-      {dirty && (
-        <Button type="button" variant="secondary" size="sm" onClick={() => onSave(name)}>
-          {t('common.save')}
-        </Button>
+    <div className={s.catItem}>
+      <div className={s.catRow}>
+        <input
+          className="small"
+          style={{ background: 'transparent', border: 'none', flex: 1, minWidth: 100 }}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={40}
+          aria-label={cat.name}
+        />
+        <span className={s.catSlug}>{cat.slug}</span>
+        {dirty && (
+          <Button type="button" variant="secondary" size="sm" onClick={() => onSave(name)}>
+            {t('common.save')}
+          </Button>
+        )}
+        {!confirmDelete && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDelete(true)}>
+            {t('common.delete')}
+          </Button>
+        )}
+      </div>
+      {confirmDelete && (
+        <div className={s.confirm} role="group" aria-label={t('comment.confirmGroup')}>
+          <span className={s.confirmText}>{t('adminConsole.categoryDeleteConfirm', { name: cat.name })}</span>
+          <Button
+            type="button"
+            variant="danger"
+            size="sm"
+            onClick={() => {
+              setConfirmDelete(false)
+              onDelete()
+            }}
+          >
+            {t('comment.yesDelete')}
+          </Button>
+          <Button type="button" variant="ghost" size="sm" autoFocus onClick={() => setConfirmDelete(false)}>
+            {t('comment.cancel')}
+          </Button>
+        </div>
       )}
-      <Button type="button" variant="ghost" size="sm" onClick={onDelete}>
-        {t('common.delete')}
+    </div>
+  )
+}
+
+function CopySnippet({ value }: { value: string }) {
+  const t = useT()
+  const [copied, setCopied] = useState(false)
+
+  function onCopy() {
+    void navigator.clipboard?.writeText(value).then(() => {
+      setCopied(true)
+      toast.info(t('common.copied'))
+      setTimeout(() => setCopied(false), 2000)
+    })
+  }
+
+  return (
+    <div className={s.snippetRow}>
+      <pre className={s.snippet}>{value}</pre>
+      <Button type="button" variant="secondary" size="sm" onClick={onCopy}>
+        {copied ? t('common.copied') : t('common.copy')}
       </Button>
     </div>
   )
@@ -337,9 +402,9 @@ function EmbedCard() {
     <section className={s.card}>
       <h2 className={s.sectionTitle}>{t('adminConsole.embed')}</h2>
       <p className="muted small">{t('adminConsole.embedHint')}</p>
-      <pre className={s.snippet}>{snippet}</pre>
+      <CopySnippet value={snippet} />
       <p className="muted small">{t('adminConsole.directLinkHint')}</p>
-      <pre className={s.snippet}>{directNew}</pre>
+      <CopySnippet value={directNew} />
     </section>
   )
 }
@@ -347,39 +412,74 @@ function EmbedCard() {
 function TeamCard({ users, currentUserId }: { users: AdminUser[]; currentUserId: number }) {
   const t = useT()
   const setRole = useSetUserRole()
+  const [confirmRemoveId, setConfirmRemoveId] = useState<number | null>(null)
+
+  function updateRole(id: number, isAdmin: boolean) {
+    setRole.mutate(
+      { id, isAdmin },
+      {
+        onSuccess: () => {
+          setConfirmRemoveId(null)
+          toast.info(t('adminConsole.roleUpdated'))
+        },
+        onError: (err) => toast.error(err.message),
+      },
+    )
+  }
 
   return (
     <section className={s.card}>
       <h2 className={s.sectionTitle}>{t('adminConsole.team')}</h2>
       <p className="muted small">{t('adminConsole.teamHint')}</p>
       <div>
-        {users.map((u) => (
-          <div key={u.id} className={s.userRow}>
-            <div className={s.userInfo}>
-              <div className={s.userName}>
-                {u.name} {u.id === currentUserId ? `(${t('adminConsole.you')})` : ''}
+        {users.map((u) => {
+          const confirming = confirmRemoveId === u.id
+          return (
+            <div key={u.id} className={s.userBlock}>
+              <div className={s.userRow}>
+                <div className={s.userInfo}>
+                  <div className={s.userName}>
+                    {u.name} {u.id === currentUserId ? `(${t('adminConsole.you')})` : ''}
+                  </div>
+                  <div className={s.userEmail}>{u.email}</div>
+                </div>
+                {!confirming && (
+                  <Button
+                    type="button"
+                    variant={u.isAdmin ? 'secondary' : 'ghost'}
+                    size="sm"
+                    disabled={setRole.isPending}
+                    onClick={() => {
+                      if (u.isAdmin) setConfirmRemoveId(u.id)
+                      else updateRole(u.id, true)
+                    }}
+                  >
+                    {u.isAdmin ? t('adminConsole.removeAdmin') : t('adminConsole.makeAdmin')}
+                  </Button>
+                )}
               </div>
-              <div className={s.userEmail}>{u.email}</div>
+              {confirming && (
+                <div className={s.confirm} role="group" aria-label={t('adminConsole.removeAdmin')}>
+                  <span className={s.confirmText}>
+                    {t('adminConsole.removeAdminConfirm', { name: u.name || u.email })}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    loading={setRole.isPending}
+                    onClick={() => updateRole(u.id, false)}
+                  >
+                    {t('adminConsole.yesRemoveAdmin')}
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" autoFocus onClick={() => setConfirmRemoveId(null)}>
+                    {t('comment.cancel')}
+                  </Button>
+                </div>
+              )}
             </div>
-            <Button
-              type="button"
-              variant={u.isAdmin ? 'secondary' : 'ghost'}
-              size="sm"
-              disabled={setRole.isPending}
-              onClick={() =>
-                setRole.mutate(
-                  { id: u.id, isAdmin: !u.isAdmin },
-                  {
-                    onSuccess: () => toast.info(t('adminConsole.roleUpdated')),
-                    onError: (err) => toast.error(err.message),
-                  },
-                )
-              }
-            >
-              {u.isAdmin ? t('adminConsole.removeAdmin') : t('adminConsole.makeAdmin')}
-            </Button>
-          </div>
-        ))}
+          )
+        })}
       </div>
     </section>
   )

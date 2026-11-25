@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Attachment } from '../api/types'
 import { useT } from '../i18n'
 import { XIcon } from './Icons'
@@ -7,15 +7,21 @@ import s from './ImageGallery.module.css'
 export function ImageGallery({ attachments }: { attachments?: Attachment[] }) {
   const t = useT()
   const [open, setOpen] = useState<Attachment | null>(null)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+
+  const close = useCallback(() => {
+    setOpen(null)
+    triggerRef.current?.focus()
+  }, [])
 
   useEffect(() => {
     if (!open) return
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(null)
+      if (e.key === 'Escape') close()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open])
+  }, [open, close])
 
   if (!attachments || attachments.length === 0) return null
 
@@ -27,7 +33,10 @@ export function ImageGallery({ attachments }: { attachments?: Attachment[] }) {
             key={att.id}
             type="button"
             className={s.thumbBtn}
-            onClick={() => setOpen(att)}
+            onClick={(e) => {
+              triggerRef.current = e.currentTarget
+              setOpen(att)
+            }}
             aria-label={t('images.openAria', { n: idx + 1 })}
           >
             <img src={att.url} alt="" className={s.thumbImg} loading="lazy" />
@@ -41,13 +50,13 @@ export function ImageGallery({ attachments }: { attachments?: Attachment[] }) {
           role="dialog"
           aria-modal="true"
           aria-label={t('images.previewAria')}
-          onClick={() => setOpen(null)}
+          onClick={close}
         >
           <div className={s.dialog} onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               className={s.closeBtn}
-              onClick={() => setOpen(null)}
+              onClick={close}
               aria-label={t('images.close')}
               autoFocus
             >
