@@ -50,6 +50,10 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		sqlDB.Close()
 		return nil, err
 	}
+	if err := flattenMergeChains(ctx, sqlDB); err != nil {
+		sqlDB.Close()
+		return nil, err
+	}
 	return &Store{DB: sqlDB, Queries: db.New(sqlDB)}, nil
 }
 
@@ -105,6 +109,34 @@ func migrate(ctx context.Context, sqlDB *sql.DB) error {
 
 func (s *Store) Close() error { return s.DB.Close() }
 
+// flattenMergeChains repairs databases created before merge links were kept
+// one level deep. New merges flatten their sources in the same transaction;
+// this is only for files that already contain A -> B -> C links.
+func flattenMergeChains(ctx context.Context, sqlDB *sql.DB) error {
+	for range 128 {
+		res, err := sqlDB.ExecContext(ctx, `
+			UPDATE posts AS p
+			SET merged_into_id = (
+				SELECT next.merged_into_id FROM posts AS next WHERE next.id = p.merged_into_id
+			)
+			WHERE p.merged_into_id IS NOT NULL
+			  AND (
+				SELECT next.merged_into_id FROM posts AS next WHERE next.id = p.merged_into_id
+			  ) IS NOT NULL`)
+		if err != nil {
+			return fmt.Errorf("flatten merge chains: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("flatten merge chains: %w", err)
+		}
+		if n == 0 {
+			return nil
+		}
+	}
+	return fmt.Errorf("flatten merge chains: links did not stabilise (possible cycle)")
+}
+
 // Tx runs fn inside a transaction. It commits if fn returns nil, otherwise rolls back.
 func (s *Store) Tx(ctx context.Context, fn func(q *db.Queries) error) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -140,8 +172,9 @@ type ListParams struct {
 	Statuses     []string // empty = any
 	CategorySlug string   // empty = any
 	Query        string   // full-text search; empty = none
-	AfterVotes   int64    // cursor for sort=top: keyset below this vote count...
+	AfterVotes   int64    // legacy cursor for sort=top: keyset below this vote count...
 	AfterID      int64    // ...and this id; cursor for sort=new: only posts with id < AfterID
+	ExcludeIDs   []int64  // sort=top cursor: posts already shown, never return them again
 	Limit        int
 	ViewerID     int64 // 0 = anonymous
 }
@@ -155,9 +188,7 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 		COALESCE(a.name, ''),
 		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?),
 		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, '')
-		FROM posts p
-		JOIN users a ON a.id = p.author_id
-		LEFT JOIN categories c ON c.id = p.category_id`)
+		FROM posts p`)
 	args = append(args, p.ViewerID)
 
 	match := FTSQuery(p.Query, false)
@@ -167,7 +198,22 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 	} else if strings.TrimSpace(p.Query) != "" {
 		return []PostSummary{}, nil // query had no searchable words
 	}
-	b.WriteString(` WHERE p.merged_into_id IS NULL`)
+	// Without a hint SQLite drives these unfiltered sorts from the
+	// merged_into_id index and builds a temp B-tree over every post. The
+	// matching order index already exists, so pin it for those cases.
+	if match == "" && len(p.Statuses) == 0 && p.CategorySlug == "" {
+		switch p.Sort {
+		case "updated":
+			b.WriteString(` INDEXED BY posts_updated`)
+		case "new":
+			// The planner already walks posts_merged_into backwards in id order.
+		default:
+			b.WriteString(` INDEXED BY posts_votes`)
+		}
+	}
+	b.WriteString(` JOIN users a ON a.id = p.author_id
+		LEFT JOIN categories c ON c.id = p.category_id
+		WHERE p.merged_into_id IS NULL`)
 	if len(p.Statuses) > 0 {
 		b.WriteString(` AND p.status IN (?` + strings.Repeat(`, ?`, len(p.Statuses)-1) + `)`)
 		for _, st := range p.Statuses {
@@ -191,7 +237,13 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 		b.WriteString(` ORDER BY p.id DESC LIMIT ?`)
 		args = append(args, p.Limit)
 	} else {
-		if p.AfterID > 0 {
+		if len(p.ExcludeIDs) > 0 {
+			b.WriteString(` AND p.id NOT IN (?` + strings.Repeat(`, ?`, len(p.ExcludeIDs)-1) + `)`)
+			for _, id := range p.ExcludeIDs {
+				args = append(args, id)
+			}
+		} else if p.AfterID > 0 {
+			// Legacy cursor issued before the seen-id format.
 			b.WriteString(` AND (p.vote_count < ? OR (p.vote_count = ? AND p.id < ?))`)
 			args = append(args, p.AfterVotes, p.AfterVotes, p.AfterID)
 		}
@@ -229,23 +281,37 @@ func (s *Store) ListSubmittedPosts(ctx context.Context, userID int64, limit int)
 		FROM posts p
 		JOIN users a ON a.id = p.author_id
 		LEFT JOIN categories c ON c.id = p.category_id
-		WHERE p.author_id = ?
+		WHERE p.author_id = ? AND p.merged_into_id IS NULL
 		ORDER BY p.id DESC
 		LIMIT ?`, userID, userID, limit)
 }
 
 // ListVotedPosts returns up to limit posts voted on by userID, most recently voted first.
+// Votes on merged duplicates are followed to the final canonical post, so activity
+// never shows an idea that the board hides.
 func (s *Store) ListVotedPosts(ctx context.Context, userID int64, limit int) ([]PostSummary, error) {
-	return s.queryPosts(ctx, `SELECT p.id, p.title, p.status, p.vote_count, p.comment_count, p.created_at,
+	return s.queryPosts(ctx, `WITH RECURSIVE walk(id, created_at) AS (
+			SELECT v.post_id, v.created_at FROM votes v WHERE v.user_id = ?
+			UNION ALL
+			SELECT p.merged_into_id, w.created_at
+			FROM walk w JOIN posts p ON p.id = w.id
+			WHERE p.merged_into_id IS NOT NULL
+		),
+		effective(post_id, voted_at) AS (
+			SELECT w.id, MAX(w.created_at)
+			FROM walk w JOIN posts p ON p.id = w.id
+			WHERE p.merged_into_id IS NULL
+			GROUP BY w.id
+		)
+		SELECT p.id, p.title, p.status, p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
 		1,
 		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, '')
-		FROM votes v
-		JOIN posts p ON p.id = v.post_id
+		FROM effective e
+		JOIN posts p ON p.id = e.post_id
 		JOIN users a ON a.id = p.author_id
 		LEFT JOIN categories c ON c.id = p.category_id
-		WHERE v.user_id = ?
-		ORDER BY v.created_at DESC, p.id DESC
+		ORDER BY e.voted_at DESC, p.id DESC
 		LIMIT ?`, userID, limit)
 }
 

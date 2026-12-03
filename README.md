@@ -187,6 +187,9 @@ make test
 Backend tests use real in-memory SQLite instead of mocks. The frontend runs
 `tsc --noEmit` plus Vitest and Testing Library.
 
+The state invariants behind those tests, the executable properties that check
+them, and the known counterexamples are listed in `INVARIANTS.md`.
+
 ## Production
 
 ```bash

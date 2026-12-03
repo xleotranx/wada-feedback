@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -123,14 +124,23 @@ func (s *Service) ListPosts(ctx context.Context, viewer *User, in ListInput) (*P
 		}
 		p.Statuses = []string{in.Status}
 	}
+	var seen []int64
 	if in.Cursor != "" {
-		if p.Sort == "new" {
+		ids, isSeenCursor, err := decodeSeenCursor(in.Cursor)
+		if isSeenCursor {
+			if err != nil {
+				return nil, invalid("invalid_cursor", "Invalid page cursor.")
+			}
+			seen = ids
+			p.ExcludeIDs = ids
+		} else if p.Sort == "new" {
 			n, err := strconv.ParseInt(in.Cursor, 10, 64)
 			if err != nil || n < 0 {
 				return nil, invalid("invalid_cursor", "Invalid page cursor.")
 			}
 			p.AfterID = n
 		} else {
+			// Cursor from before the seen-id format.
 			votes, id, ok := strings.Cut(in.Cursor, ":")
 			v, verr := strconv.ParseInt(votes, 10, 64)
 			top, ierr := strconv.ParseInt(id, 10, 64)
@@ -147,11 +157,23 @@ func (s *Service) ListPosts(ctx context.Context, viewer *User, in ListInput) (*P
 	page := &PostPage{}
 	if len(rows) > pageSize {
 		rows = rows[:pageSize]
-		last := rows[len(rows)-1]
 		if p.Sort == "new" {
-			page.NextCursor = strconv.FormatInt(last.ID, 10)
+			page.NextCursor = strconv.FormatInt(rows[len(rows)-1].ID, 10)
 		} else {
-			page.NextCursor = fmt.Sprintf("%d:%d", last.VoteCount, last.ID)
+			// The next page is the current top among posts not yet shown, so
+			// vote changes cannot repeat a row or hide one behind the cursor.
+			for _, row := range rows {
+				seen = append(seen, row.ID)
+			}
+			next, err := encodeSeenCursor(seen)
+			if errors.Is(err, errBadCursor) {
+				// Too many pages for one stateless cursor; stop rather than
+				// hand the client a token we cannot bind or read back.
+				next = ""
+			} else if err != nil {
+				return nil, err
+			}
+			page.NextCursor = next
 		}
 	}
 	page.Posts = fromSummaries(rows)
@@ -401,14 +423,36 @@ func (s *Service) DeletePost(ctx context.Context, u *User, id int64) error {
 	if _, err := s.editablePost(ctx, u, id, true); err != nil {
 		return err
 	}
-	files, err := s.store.ListAttachmentFilenamesByPost(ctx, db.ListAttachmentFilenamesByPostParams{
-		PostID:   nullInt(id),
-		PostID_2: id,
+	var files []string
+	err := s.store.Tx(ctx, func(q *db.Queries) error {
+		sources, err := q.ListMergedSourceIDs(ctx, nullInt(id))
+		if err != nil {
+			return err
+		}
+		if len(sources) > 0 && !u.Admin() {
+			return ErrPostHasMerged
+		}
+		ids := append([]int64{id}, sources...)
+		for _, pid := range ids {
+			got, err := q.ListAttachmentFilenamesByPost(ctx, db.ListAttachmentFilenamesByPostParams{
+				PostID:   nullInt(pid),
+				PostID_2: pid,
+			})
+			if err != nil {
+				return err
+			}
+			files = append(files, got...)
+		}
+		// Merged sources are duplicates of this post and would otherwise be
+		// released by ON DELETE SET NULL, so remove them with their target.
+		for _, sid := range sources {
+			if err := q.DeletePost(ctx, sid); err != nil {
+				return err
+			}
+		}
+		return q.DeletePost(ctx, id)
 	})
 	if err != nil {
-		return err
-	}
-	if err := s.store.DeletePost(ctx, id); err != nil {
 		return err
 	}
 	s.removeFiles(files)
@@ -512,6 +556,15 @@ func (s *Service) MergePost(ctx context.Context, admin *User, sourceID, targetID
 		}
 		if src.MergedIntoID.Valid || dst.MergedIntoID.Valid {
 			return invalid("already_merged", "One of these ideas has already been merged.")
+		}
+		// Keep the graph one level deep: anything already merged into the source
+		// now points straight at the new target. This also makes delete/cascade
+		// and GetPost's single join correct for every historical merge.
+		if err := q.FlattenMergedInto(ctx, db.FlattenMergedIntoParams{
+			TargetID: nullInt(targetID),
+			SourceID: nullInt(sourceID),
+		}); err != nil {
+			return err
 		}
 		if err := q.MergeVotes(ctx, db.MergeVotesParams{TargetID: targetID, SourceID: sourceID}); err != nil {
 			return err

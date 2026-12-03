@@ -41,6 +41,12 @@ SELECT @target_id, v.user_id, v.created_at
 FROM votes v
 WHERE v.post_id = @source_id;
 
+-- name: FlattenMergedInto :exec
+UPDATE posts SET merged_into_id = @target_id WHERE merged_into_id = @source_id;
+
+-- name: ListMergedSourceIDs :many
+SELECT id FROM posts WHERE merged_into_id = ? ORDER BY id;
+
 -- name: RecalcVoteCount :exec
 UPDATE posts
 SET vote_count = (SELECT COUNT(*) FROM votes WHERE post_id = @id)

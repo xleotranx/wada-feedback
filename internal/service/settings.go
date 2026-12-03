@@ -56,6 +56,11 @@ type UpdateSettingsInput struct {
 }
 
 func (s *Service) settingsMap(ctx context.Context) map[string]string {
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	if s.settings != nil {
+		return s.settings
+	}
 	rows, err := s.store.ListSettings(ctx)
 	if err != nil {
 		s.log.Error("list settings", "err", err)
@@ -65,7 +70,16 @@ func (s *Service) settingsMap(ctx context.Context) map[string]string {
 	for _, r := range rows {
 		m[r.Key] = r.Value
 	}
+	s.settings = m
 	return m
+}
+
+// invalidateSettings drops the cached copy; the next read reloads it. Call
+// after a committed settings write so the same process sees the change.
+func (s *Service) invalidateSettings() {
+	s.settingsMu.Lock()
+	s.settings = nil
+	s.settingsMu.Unlock()
 }
 
 func (s *Service) SiteNameCtx(ctx context.Context) string {
@@ -242,6 +256,7 @@ func (s *Service) UpdateAdminSettings(ctx context.Context, admin *User, in Updat
 	}); err != nil {
 		return nil, err
 	}
+	s.invalidateSettings()
 	return s.GetAdminSettings(ctx, admin)
 }
 

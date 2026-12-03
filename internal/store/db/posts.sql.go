@@ -107,6 +107,20 @@ func (q *Queries) DeleteVote(ctx context.Context, arg DeleteVoteParams) (int64, 
 	return result.RowsAffected()
 }
 
+const flattenMergedInto = `-- name: FlattenMergedInto :exec
+UPDATE posts SET merged_into_id = ?1 WHERE merged_into_id = ?2
+`
+
+type FlattenMergedIntoParams struct {
+	TargetID sql.NullInt64
+	SourceID sql.NullInt64
+}
+
+func (q *Queries) FlattenMergedInto(ctx context.Context, arg FlattenMergedIntoParams) error {
+	_, err := q.db.ExecContext(ctx, flattenMergedInto, arg.TargetID, arg.SourceID)
+	return err
+}
+
 const getPost = `-- name: GetPost :one
 SELECT
     p.id, p.author_id, p.title, p.body, p.status, p.response, p.response_by, p.vote_count, p.comment_count, p.created_at, p.updated_at, p.category_id, p.merged_into_id,
@@ -221,6 +235,33 @@ func (q *Queries) InsertVote(ctx context.Context, arg InsertVoteParams) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const listMergedSourceIDs = `-- name: ListMergedSourceIDs :many
+SELECT id FROM posts WHERE merged_into_id = ? ORDER BY id
+`
+
+func (q *Queries) ListMergedSourceIDs(ctx context.Context, mergedIntoID sql.NullInt64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listMergedSourceIDs, mergedIntoID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listSubscribers = `-- name: ListSubscribers :many

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -35,6 +36,11 @@ type Service struct {
 	opts  Options
 	log   *slog.Logger
 	Now   func() time.Time // overridable in tests
+
+	// site_settings is read on nearly every request (private-board gate, site
+	// name, webhook config). Keep one immutable snapshot, refreshed by writes.
+	settingsMu sync.Mutex
+	settings   map[string]string
 }
 
 func New(st *store.Store, m mail.Mailer, opts Options, log *slog.Logger) *Service {
@@ -46,8 +52,6 @@ func New(st *store.Store, m mail.Mailer, opts Options, log *slog.Logger) *Servic
 	}
 	return &Service{store: st, mail: m, opts: opts, log: log, Now: time.Now}
 }
-
-func (s *Service) SiteName() string { return s.opts.SiteName }
 
 func (s *Service) emitWebhook(ctx context.Context, eventType, postURL, text string, post *webhook.PostPayload, comment *webhook.CommentPayload) {
 	if s.opts.Webhook == nil {
@@ -103,6 +107,7 @@ var (
 	ErrUserNotFound       = newErr(KindNotFound, "user_not_found", "We couldn't find that user.")
 	ErrLastAdmin          = newErr(KindConflict, "last_admin", "At least one admin must remain.")
 	ErrPostMerged         = newErr(KindConflict, "post_merged", "This idea was merged into another one.")
+	ErrPostHasMerged      = newErr(KindConflict, "post_has_merged", "This idea has merged duplicates. Ask an admin to delete it.")
 	ErrPostClosed         = newErr(KindConflict, "post_closed", "This idea is closed, so voting and comments are locked.")
 	ErrNotEditable        = newErr(KindForbidden, "post_not_editable", "Ideas can only be changed by their author while they're open.")
 	ErrInvalidLink        = newErr(KindInvalid, "invalid_link", "This sign-in link is invalid or has expired. Please request a new one.")
