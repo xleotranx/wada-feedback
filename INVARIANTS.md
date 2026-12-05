@@ -42,6 +42,7 @@ function. Both have example-based tests.
 | Closed posts reject member votes/comments; merged posts reject votes/comments. | `Status.Closed()` and `merged_into_id` checks inside the write transaction. | `TestPostLifecycleAndRules`, `TestMergeOnBehalfPrivateAndDomains` |
 | Activity never lists a post that the board hides. Votes follow merge chains to the canonical post; merged authored posts drop out. | `ListVotedPosts` walks `merged_into_id` recursively; `ListSubmittedPosts` filters merged rows. | `TestActivityFollowsMergeToCanonicalPost` |
 | Only authors (while open) or admins can mutate an idea; only authors/admins can delete a comment. | `editablePost`, `DeleteComment`. | `TestPostLifecycleAndRules` |
+| A status/comment event creates at most one in-app notification per recipient, never for the actor, and read state is per user. | Recipient queries use `DISTINCT`; the service skips `actor.ID`; `ListNotifications`/`MarkNotificationsRead` are scoped by `user_id`; post deletion cascades inbox rows. | `TestFollowAndInAppNotifications` |
 
 ## Counterexamples and assumptions
 

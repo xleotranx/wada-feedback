@@ -87,6 +87,7 @@ func NewRouter(o Options) http.Handler {
 				r.Get("/posts/{id}", h.GetPost)
 				r.Get("/posts/{id}/comments", h.ListComments)
 				r.Get("/roadmap", h.Roadmap)
+				r.Get("/changelog", h.Changelog)
 				r.Get("/categories", h.ListCategories)
 				r.Get("/attachments/{id}", h.GetAttachment)
 			})
@@ -95,10 +96,13 @@ func NewRouter(o Options) http.Handler {
 				r.Use(h.RequireMember)
 				r.Patch("/me", h.UpdateMe) // display name & email preference
 				r.Get("/me/activity", h.UserActivity)
+				r.Get("/notifications", h.Notifications)
+				r.Post("/notifications/read", h.MarkNotificationsRead)
 				r.Post("/posts", h.CreatePost)
 				r.Patch("/posts/{id}", h.UpdatePost) // own + open only
 				r.Delete("/posts/{id}", h.DeletePost)
 				r.Post("/posts/{id}/vote", h.ToggleVote)
+				r.Post("/posts/{id}/follow", h.ToggleFollow)
 				r.Post("/posts/{id}/comments", h.CreateComment)
 				r.Delete("/comments/{id}", h.DeleteComment)
 				r.Delete("/attachments/{id}", h.DeleteAttachment)
@@ -106,8 +110,9 @@ func NewRouter(o Options) http.Handler {
 
 			r.Group(func(r chi.Router) {
 				r.Use(h.RequireAdmin)
-				r.Put("/posts/{id}/status", h.SetStatus) // {status, response, categoryId?}
-				r.Post("/posts/{id}/merge", h.MergePost) // {targetId}
+				r.Put("/posts/{id}/status", h.SetStatus)       // {status, response, categoryId?}
+				r.Put("/posts/{id}/changelog", h.SetChangelog) // {published}
+				r.Post("/posts/{id}/merge", h.MergePost)       // {targetId}
 				r.Get("/admin/settings", h.GetAdminSettings)
 				r.Put("/admin/settings", h.UpdateAdminSettings)
 				r.Post("/admin/webhook/test", h.TestWebhook)

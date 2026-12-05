@@ -4,7 +4,8 @@ import { useT } from '../i18n'
 import { Avatar } from './Avatar'
 import { Button } from './Button'
 import { ImageGallery } from './ImageGallery'
-import { Linkify, timeAgo } from './text'
+import { Markdown } from './Markdown'
+import { timeAgo } from './text'
 import s from './CommentItem.module.css'
 
 export function CommentItem({
@@ -41,9 +42,9 @@ export function CommentItem({
           </Button>
         )}
       </div>
-      <p className={`${s.body} prose prewrap`}>
-        <Linkify text={comment.body} />
-      </p>
+      <div className={`${s.body} prose`}>
+        <Markdown text={comment.body} />
+      </div>
       <ImageGallery attachments={comment.attachments} />
       {confirmDelete && (
         <div className={s.confirm} role="group" aria-label={t('comment.confirmGroup')}>

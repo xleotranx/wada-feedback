@@ -60,10 +60,13 @@ export interface Post {
   votes: number
   comments: number
   voted: boolean
+  following?: boolean
   author: Author
   attachments?: Attachment[]
   createdAt: string
   updatedAt?: string
+  /** Set when an admin publishes this shipped idea on the public changelog. */
+  changelogPublishedAt?: string
 }
 
 export interface PostPage {
@@ -141,4 +144,27 @@ export interface BoardSearch {
 export interface VoteResult {
   voted: boolean
   votes: number
+}
+
+export interface FollowResult {
+  following: boolean
+}
+
+export interface Notification {
+  id: number
+  kind: 'status' | 'comment'
+  status?: Status
+  postId: number
+  postSlug: string
+  postTitle: string
+  commentId?: number
+  commentBody?: string
+  commentAuthor?: string
+  read: boolean
+  createdAt: string
+}
+
+export interface NotificationPage {
+  notifications: Notification[]
+  unread: number
 }

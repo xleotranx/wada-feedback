@@ -100,9 +100,12 @@ func TestHTTPFlow(t *testing.T) {
 		t.Fatalf("csrf guard: %v %+v", err, res)
 	}
 
-	// Visitor cannot create a post or read member activity (401).
+	// Visitor cannot create a post, follow, or read member activity (401).
 	if res, _ := do("POST", "/api/posts", map[string]string{"title": "Export to CSV"}); res.StatusCode != 401 {
 		t.Fatalf("unauth create: %d", res.StatusCode)
+	}
+	if res, _ := do("POST", "/api/posts/1/follow", nil); res.StatusCode != 401 {
+		t.Fatalf("unauth follow: %d", res.StatusCode)
 	}
 	if res, _ := do("GET", "/api/me/activity", nil); res.StatusCode != 401 {
 		t.Fatalf("unauth activity: %d", res.StatusCode)
@@ -156,6 +159,20 @@ func TestHTTPFlow(t *testing.T) {
 		if len(submitted) != 1 || len(voted) != 1 {
 			t.Fatalf("activity counts: submitted=%d voted=%d", len(submitted), len(voted))
 		}
+	}
+
+	// Members can follow an idea and open/clear their in-app inbox.
+	if res, f := do("POST", "/api/posts/1/follow", nil); res.StatusCode != http.StatusOK || f["following"] != true {
+		t.Fatalf("follow post: %d %+v", res.StatusCode, f)
+	}
+	if res, p := do("GET", "/api/posts/1", nil); res.StatusCode != http.StatusOK || p["following"] != true {
+		t.Fatalf("get followed post: %d %+v", res.StatusCode, p)
+	}
+	if res, page := do("GET", "/api/notifications", nil); res.StatusCode != http.StatusOK || page["unread"] != float64(0) {
+		t.Fatalf("notifications: %d %+v", res.StatusCode, page)
+	}
+	if res, _ := do("POST", "/api/notifications/read", nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("mark notifications read: %d", res.StatusCode)
 	}
 
 	// Member cannot access admin endpoint (403).
@@ -228,6 +245,30 @@ func TestHTTPFlow(t *testing.T) {
 	}
 	if res, cat := do("POST", "/api/admin/categories", map[string]string{"name": "Delivery"}); res.StatusCode != http.StatusCreated || cat["slug"] != "delivery" {
 		t.Fatalf("create category: %d %+v", res.StatusCode, cat)
+	}
+
+	// Only shipped ideas can be published, and the changelog is a public list.
+	if res, _ := do("PUT", "/api/posts/1/changelog", map[string]bool{"published": true}); res.StatusCode != http.StatusConflict {
+		t.Fatalf("publish open idea: %d", res.StatusCode)
+	}
+	if res, _ := do("PUT", "/api/posts/1/status", map[string]string{"status": "done", "response": "Shipped in v1.2."}); res.StatusCode != http.StatusOK {
+		t.Fatalf("ship post: %d", res.StatusCode)
+	}
+	if res, _ := do("PUT", "/api/posts/1/changelog", map[string]bool{"published": true}); res.StatusCode != http.StatusOK {
+		t.Fatalf("publish changelog: %d", res.StatusCode)
+	}
+	if res, ch := do("GET", "/api/changelog", nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("get changelog: %d", res.StatusCode)
+	} else if posts := ch["posts"].([]any); len(posts) != 1 || posts[0].(map[string]any)["response"] != "Shipped in v1.2." {
+		t.Fatalf("changelog payload: %+v", ch)
+	}
+	if res, _ := do("PUT", "/api/posts/1/changelog", map[string]bool{"published": false}); res.StatusCode != http.StatusOK {
+		t.Fatalf("unpublish changelog: %d", res.StatusCode)
+	}
+	if res, ch := do("GET", "/api/changelog", nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("get empty changelog: %d", res.StatusCode)
+	} else if posts := ch["posts"].([]any); len(posts) != 0 {
+		t.Fatalf("unpublished changelog payload: %+v", ch)
 	}
 
 	// Widget script and /embed framing CSP headers.

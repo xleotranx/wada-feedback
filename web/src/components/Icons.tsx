@@ -137,6 +137,15 @@ export function MailIcon(props: IconProps) {
   )
 }
 
+export function BellIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M8 2.5A4.5 4.5 0 0 0 3.5 7v3L2.3 12.2a.8.8 0 0 0 .7 1.3h10a.8.8 0 0 0 .7-1.3L12.5 10V7A4.5 4.5 0 0 0 8 2.5Z" />
+      <path d="M6.5 14a1.5 1.5 0 0 0 3 0" />
+    </Icon>
+  )
+}
+
 export function SparkleIcon(props: IconProps) {
   return (
     <Icon {...props}>

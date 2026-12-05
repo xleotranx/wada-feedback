@@ -106,6 +106,44 @@
   color: var(--accent);
 }
 
+.bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  transition:
+    color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
+}
+
+.bell:hover,
+.bell[aria-current='page'] {
+  color: var(--text);
+  background: var(--surface-2);
+  text-decoration: none;
+}
+
+.bellBadge {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Account: one avatar opens the menu. The name, email, admin link and sign-out
    live inside the panel instead of taking up the bar. */
 .account {

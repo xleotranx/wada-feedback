@@ -143,6 +143,37 @@ func (h *Handler) Roadmap(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rm)
 }
 
+func (h *Handler) Changelog(w http.ResponseWriter, r *http.Request) {
+	posts, err := h.svc.Changelog(r.Context())
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"posts": posts})
+}
+
+// SetChangelog is admin-only (guarded in the router).
+func (h *Handler) SetChangelog(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	var in struct {
+		Published bool `json:"published"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.error(w, r, err)
+		return
+	}
+	p, err := h.svc.SetChangelogPublished(r.Context(), currentUser(r), id, in.Published)
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
 func (h *Handler) UserActivity(w http.ResponseWriter, r *http.Request) {
 	act, err := h.svc.UserActivity(r.Context(), currentUser(r))
 	if err != nil {

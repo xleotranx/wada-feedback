@@ -31,6 +31,10 @@ export function timeAgo(iso: string): string {
   if (hr < 24) return t('time.hours', { n: hr })
   const day = Math.floor(hr / 24)
   if (day < 30) return t('time.days', { n: day })
+  return formatDate(iso)
+}
+
+export function formatDate(iso: string): string {
   const locale = getLang() === 'vi' ? 'vi-VN' : 'en-US'
   return new Date(iso).toLocaleDateString(locale, { month: 'short', day: 'numeric', year: 'numeric' })
 }

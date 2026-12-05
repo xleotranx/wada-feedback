@@ -16,7 +16,9 @@ import type {
   BoardSearch,
   Category,
   Comment,
+  FollowResult,
   Me,
+  NotificationPage,
   Post,
   PostPage,
   Roadmap,
@@ -64,6 +66,16 @@ export const similarQuery = (q: string) =>
 export const roadmapQuery = queryOptions({
   queryKey: ['roadmap'],
   queryFn: () => api.get<Roadmap>('/roadmap'),
+})
+
+export const changelogQuery = queryOptions({
+  queryKey: ['changelog'],
+  queryFn: () => api.get<{ posts: Post[] }>('/changelog').then((r) => r.posts),
+})
+
+export const notificationsQuery = queryOptions({
+  queryKey: ['notifications'],
+  queryFn: () => api.get<NotificationPage>('/notifications'),
 })
 
 export const activityQuery = queryOptions({
@@ -119,6 +131,15 @@ export function useVote() {
 
 // ---- posts ----
 
+export function useToggleFollow(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<FollowResult>(`/posts/${id}/follow`),
+    onSuccess: (res) =>
+      qc.setQueryData<Post>(['post', id], (p) => (p ? { ...p, following: res.following } : p)),
+  })
+}
+
 export function useUploadAttachment() {
   return useMutation({
     mutationFn: (file: File) => api.upload<Attachment>('/attachments', file),
@@ -171,6 +192,8 @@ export function useDeletePost() {
       qc.removeQueries({ queryKey: ['post', id] })
       qc.invalidateQueries({ queryKey: ['posts'] })
       qc.invalidateQueries({ queryKey: ['roadmap'] })
+      qc.invalidateQueries({ queryKey: ['changelog'] })
+      qc.invalidateQueries({ queryKey: ['notifications'] })
       qc.invalidateQueries({ queryKey: ['activity'] })
     },
   })
@@ -185,7 +208,19 @@ export function useSetStatus(id: number) {
       qc.setQueryData(['post', id], p)
       qc.invalidateQueries({ queryKey: ['posts'] })
       qc.invalidateQueries({ queryKey: ['roadmap'] })
+      qc.invalidateQueries({ queryKey: ['changelog'] })
       qc.invalidateQueries({ queryKey: ['activity'] })
+    },
+  })
+}
+
+export function useSetChangelogPublished(id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (published: boolean) => api.put<Post>(`/posts/${id}/changelog`, { published }),
+    onSuccess: (p) => {
+      qc.setQueryData(['post', id], p)
+      qc.invalidateQueries({ queryKey: ['changelog'] })
     },
   })
 }
@@ -199,6 +234,7 @@ export function useMergePost(id: number) {
       qc.invalidateQueries({ queryKey: ['post', targetId] })
       qc.invalidateQueries({ queryKey: ['posts'] })
       qc.invalidateQueries({ queryKey: ['roadmap'] })
+      qc.invalidateQueries({ queryKey: ['changelog'] })
       qc.invalidateQueries({ queryKey: ['activity'] })
     },
   })
@@ -225,7 +261,21 @@ export function useDeleteComment(postId: number) {
     onSuccess: (_r, id) => {
       qc.setQueryData<Comment[]>(['comments', postId], (cs) => cs?.filter((c) => c.id !== id))
       patchPost(qc, postId, (p) => ({ ...p, comments: Math.max(0, p.comments - 1) }))
+      qc.invalidateQueries({ queryKey: ['notifications'] })
     },
+  })
+}
+
+// ---- notifications ----
+
+export function useMarkNotificationsRead() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<{ unread: number }>('/notifications/read'),
+    onSuccess: () =>
+      qc.setQueryData<NotificationPage>(['notifications'], (d) =>
+        d ? { ...d, unread: 0, notifications: d.notifications.map((n) => ({ ...n, read: true })) } : d,
+      ),
   })
 }
 

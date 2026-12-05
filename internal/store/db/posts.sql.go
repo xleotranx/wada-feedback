@@ -123,13 +123,14 @@ func (q *Queries) FlattenMergedInto(ctx context.Context, arg FlattenMergedIntoPa
 
 const getPost = `-- name: GetPost :one
 SELECT
-    p.id, p.author_id, p.title, p.body, p.status, p.response, p.response_by, p.vote_count, p.comment_count, p.created_at, p.updated_at, p.category_id, p.merged_into_id,
+    p.id, p.author_id, p.title, p.body, p.status, p.response, p.response_by, p.vote_count, p.comment_count, p.created_at, p.updated_at, p.category_id, p.merged_into_id, p.changelog_published_at,
     COALESCE(a.name, '') AS author_name,
     COALESCE(r.name, '') AS response_by_name,
     COALESCE(c.slug, '') AS category_slug,
     COALESCE(c.name, '') AS category_name,
     COALESCE(mt.title, '') AS merged_into_title,
-    EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?1) AS voted
+    EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?1) AS voted,
+    EXISTS (SELECT 1 FROM post_follows f WHERE f.post_id = p.id AND f.user_id = ?1) AS is_following
 FROM posts p
 JOIN users a ON a.id = p.author_id
 LEFT JOIN users r ON r.id = p.response_by
@@ -144,25 +145,27 @@ type GetPostParams struct {
 }
 
 type GetPostRow struct {
-	ID              int64
-	AuthorID        int64
-	Title           string
-	Body            string
-	Status          string
-	Response        string
-	ResponseBy      sql.NullInt64
-	VoteCount       int64
-	CommentCount    int64
-	CreatedAt       int64
-	UpdatedAt       int64
-	CategoryID      sql.NullInt64
-	MergedIntoID    sql.NullInt64
-	AuthorName      string
-	ResponseByName  string
-	CategorySlug    string
-	CategoryName    string
-	MergedIntoTitle string
-	Voted           bool
+	ID                   int64
+	AuthorID             int64
+	Title                string
+	Body                 string
+	Status               string
+	Response             string
+	ResponseBy           sql.NullInt64
+	VoteCount            int64
+	CommentCount         int64
+	CreatedAt            int64
+	UpdatedAt            int64
+	CategoryID           sql.NullInt64
+	MergedIntoID         sql.NullInt64
+	ChangelogPublishedAt sql.NullInt64
+	AuthorName           string
+	ResponseByName       string
+	CategorySlug         string
+	CategoryName         string
+	MergedIntoTitle      string
+	Voted                bool
+	IsFollowing          bool
 }
 
 func (q *Queries) GetPost(ctx context.Context, arg GetPostParams) (GetPostRow, error) {
@@ -182,12 +185,14 @@ func (q *Queries) GetPost(ctx context.Context, arg GetPostParams) (GetPostRow, e
 		&i.UpdatedAt,
 		&i.CategoryID,
 		&i.MergedIntoID,
+		&i.ChangelogPublishedAt,
 		&i.AuthorName,
 		&i.ResponseByName,
 		&i.CategorySlug,
 		&i.CategoryName,
 		&i.MergedIntoTitle,
 		&i.Voted,
+		&i.IsFollowing,
 	)
 	return i, err
 }
@@ -235,6 +240,83 @@ func (q *Queries) InsertVote(ctx context.Context, arg InsertVoteParams) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const listChangelog = `-- name: ListChangelog :many
+SELECT
+    p.id, p.author_id, p.title, p.body, p.status, p.response, p.response_by, p.vote_count, p.comment_count, p.created_at, p.updated_at, p.category_id, p.merged_into_id, p.changelog_published_at,
+    COALESCE(a.name, '') AS author_name,
+    COALESCE(c.slug, '') AS category_slug,
+    COALESCE(c.name, '') AS category_name
+FROM posts p
+JOIN users a ON a.id = p.author_id
+LEFT JOIN categories c ON c.id = p.category_id
+WHERE p.changelog_published_at IS NOT NULL
+  AND p.status = 'done'
+  AND p.merged_into_id IS NULL
+ORDER BY p.changelog_published_at DESC, p.id DESC
+LIMIT ?
+`
+
+type ListChangelogRow struct {
+	ID                   int64
+	AuthorID             int64
+	Title                string
+	Body                 string
+	Status               string
+	Response             string
+	ResponseBy           sql.NullInt64
+	VoteCount            int64
+	CommentCount         int64
+	CreatedAt            int64
+	UpdatedAt            int64
+	CategoryID           sql.NullInt64
+	MergedIntoID         sql.NullInt64
+	ChangelogPublishedAt sql.NullInt64
+	AuthorName           string
+	CategorySlug         string
+	CategoryName         string
+}
+
+func (q *Queries) ListChangelog(ctx context.Context, limit int64) ([]ListChangelogRow, error) {
+	rows, err := q.db.QueryContext(ctx, listChangelog, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListChangelogRow{}
+	for rows.Next() {
+		var i ListChangelogRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuthorID,
+			&i.Title,
+			&i.Body,
+			&i.Status,
+			&i.Response,
+			&i.ResponseBy,
+			&i.VoteCount,
+			&i.CommentCount,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.CategoryID,
+			&i.MergedIntoID,
+			&i.ChangelogPublishedAt,
+			&i.AuthorName,
+			&i.CategorySlug,
+			&i.CategoryName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listMergedSourceIDs = `-- name: ListMergedSourceIDs :many
@@ -318,6 +400,20 @@ func (q *Queries) MergeVotes(ctx context.Context, arg MergeVotesParams) error {
 	return err
 }
 
+const publishPostChangelog = `-- name: PublishPostChangelog :exec
+UPDATE posts SET changelog_published_at = COALESCE(changelog_published_at, ?) WHERE id = ?
+`
+
+type PublishPostChangelogParams struct {
+	ChangelogPublishedAt sql.NullInt64
+	ID                   int64
+}
+
+func (q *Queries) PublishPostChangelog(ctx context.Context, arg PublishPostChangelogParams) error {
+	_, err := q.db.ExecContext(ctx, publishPostChangelog, arg.ChangelogPublishedAt, arg.ID)
+	return err
+}
+
 const recalcVoteCount = `-- name: RecalcVoteCount :exec
 UPDATE posts
 SET vote_count = (SELECT COUNT(*) FROM votes WHERE post_id = ?1)
@@ -377,6 +473,15 @@ func (q *Queries) SetPostStatus(ctx context.Context, arg SetPostStatusParams) er
 		arg.ResponseBy,
 		arg.ID,
 	)
+	return err
+}
+
+const unpublishPostChangelog = `-- name: UnpublishPostChangelog :exec
+UPDATE posts SET changelog_published_at = NULL WHERE id = ?
+`
+
+func (q *Queries) UnpublishPostChangelog(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, unpublishPostChangelog, id)
 	return err
 }
 

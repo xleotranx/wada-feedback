@@ -11,7 +11,9 @@ import { getReturnLink, rememberReturnPath, safeRedirect } from './router'
 import { validateBoardSearch } from './routes/index'
 import { RoadmapPage, columnLink, moveTargets } from './routes/roadmap'
 import { AdminPage } from './routes/admin'
+import { ChangelogPage } from './routes/changelog'
 import { NewIdea } from './routes/new'
+import { NotificationsPage } from './routes/notifications'
 import { PostDetail, parsePostId } from './routes/p.$postId'
 import { Settings } from './routes/settings'
 import { signInTitle } from './routes/signin'
@@ -111,6 +113,10 @@ describe('getReturnLink', () => {
     expect(getReturnLink()).toEqual({ href: '/roadmap', label: 'Roadmap' })
     rememberReturnPath('/p/42-dark-mode') // a detail page keeps the previous target
     expect(getReturnLink()).toEqual({ href: '/roadmap', label: 'Roadmap' })
+    rememberReturnPath('/changelog')
+    expect(getReturnLink()).toEqual({ href: '/changelog', label: "What's new" })
+    rememberReturnPath('/notifications')
+    expect(getReturnLink()).toEqual({ href: '/notifications', label: 'Notifications' })
     rememberReturnPath('/')
     expect(getReturnLink()).toEqual({ href: '/', label: 'All ideas' })
   })
@@ -124,6 +130,146 @@ describe('safeRedirect', () => {
     expect(safeRedirect('/\\evil.com')).toBeUndefined()
     expect(safeRedirect('/api/auth/logout')).toBeUndefined()
     expect(safeRedirect('https://evil.com')).toBeUndefined()
+  })
+})
+
+describe('changelog', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('shows a published update with its release note and date', async () => {
+    const post = {
+      id: 4,
+      slug: 'csv-export',
+      title: 'CSV export',
+      status: 'done',
+      response: 'Shipped in v1.2.',
+      votes: 2,
+      comments: 0,
+      voted: false,
+      author: { id: 1, name: 'Lan' },
+      createdAt: '2026-01-01T00:00:00Z',
+      changelogPublishedAt: '2026-02-03T00:00:00Z',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/changelog') return new Response(JSON.stringify({ posts: [post] }), { status: 200 })
+        throw new Error(`unexpected ${url}`)
+      }),
+    )
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <ChangelogPage />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByRole('heading', { name: 'CSV export' })).toBeTruthy()
+    expect(screen.getByText('Shipped in v1.2.')).toBeTruthy()
+    expect(screen.getByText(/2026/)).toBeTruthy()
+  })
+})
+
+describe('notifications', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('lists updates and marks them read when opened', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+      if (url === '/api/me') return json({ user: { id: 1, email: 'lan@example.com', name: 'Lan' }, siteName: 'Acme' })
+      if (url === '/api/notifications')
+        return json({
+          unread: 2,
+          notifications: [
+            {
+              id: 2,
+              kind: 'comment',
+              postId: 9,
+              postSlug: 'dark-mode',
+              postTitle: 'Dark mode',
+              commentAuthor: 'Minh',
+              commentBody: 'Please add this.',
+              read: false,
+              createdAt: '2026-02-03T00:00:00Z',
+            },
+            {
+              id: 1,
+              kind: 'status',
+              status: 'done',
+              postId: 4,
+              postSlug: 'csv-export',
+              postTitle: 'CSV export',
+              read: false,
+              createdAt: '2026-02-02T00:00:00Z',
+            },
+          ],
+        })
+      if (url === '/api/notifications/read' && init?.method === 'POST') return json({ unread: 0 })
+      throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <NotificationsPage />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeTruthy()
+    expect(screen.getByText('CSV export')).toBeTruthy()
+    expect(screen.getByText('Dark mode')).toBeTruthy()
+    expect(screen.getByText('Minh')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }))
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/notifications/read',
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    )
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Mark all read' })).toBeNull())
+  })
+
+  it('warns when the inbox is truncated', async () => {
+    const notifications = Array.from({ length: 50 }, (_, i) => ({
+      id: i + 1,
+      kind: 'status' as const,
+      status: 'done' as const,
+      postId: 4,
+      postSlug: 'csv-export',
+      postTitle: `Update ${i + 1}`,
+      read: true,
+      createdAt: '2026-02-03T00:00:00Z',
+    }))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/me')
+          return new Response(JSON.stringify({ user: { id: 1, email: 'lan@example.com' } }), { status: 200 })
+        if (url === '/api/notifications')
+          return new Response(JSON.stringify({ unread: 0, notifications }), { status: 200 })
+        throw new Error(`unexpected ${url}`)
+      }),
+    )
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <NotificationsPage />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('Showing the latest 50 notifications.')).toBeTruthy()
   })
 })
 

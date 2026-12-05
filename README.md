@@ -10,10 +10,12 @@ file. No Redis, no queue, no external services.
 ## Features
 
 - **Board** — list of ideas with `Top` / `New` sorting, status & topic/category filters, and full-text search.
-- **Share an idea (draft-first)** — title + plain-text description + topic + up to 3 photos/screenshots (click, drop, or paste), with similar ideas suggested while typing. Visitors can write their draft first and verify by email at the bottom.
+- **Share an idea (draft-first)** — title + Markdown description + topic + up to 3 photos/screenshots (click, drop, or paste), with similar ideas suggested while typing. Visitors can write their draft first and verify by email at the bottom.
 - **Image attachments** — PNG, JPEG, and GIF uploads resized (≤1600 px) and re-encoded in pure Go (stripping EXIF metadata), stored alongside SQLite.
-- **Vote & Discuss** — one vote per member per idea with optimistic UI updates, plus flat comments with optional image attachments.
+- **Vote & Discuss** — one vote per member per idea with optimistic UI updates, plus flat comments with optional image attachments. Post bodies, comments, and official responses support a safe Markdown subset (bold, italic, links, lists, quotes, code, fenced code blocks).
+- **Follow & in-app inbox** — follow an idea without voting; replies and status changes land in a notification inbox with an unread badge in the header.
 - **Roadmap** — ideas grouped into Planned / In progress / Done (newest shipped first); admins move a card between columns in place, and each column links to the full list on the board.
+- **Changelog** — admins publish shipped ideas to a public **What's new** page; each entry shows the official response, images, and a link back to the idea. The embed widget has a matching tab.
 - **Passwordless sign-in** — email a one-time magic link; no passwords, no OAuth setup. Supports multiple admins (`ADMIN_EMAIL` comma-separated or promoted in `/admin`) and optional email-domain allowlists.
 - **Two-way notifications & webhooks** — email alerts for admins on new posts, authors/commenters on replies, and voters on status changes (with one-click unsubscribe), plus HMAC-signed JSON webhooks (`post.created`, `comment.created`, `post.status_changed`) for Slack, Discord, Teams, or n8n.
 - **Admin console (`/admin`)** — customize site name & board hero copy, manage topics/categories, configure webhooks & private-board/domain rules, promote admins, and copy the embed widget snippet.
@@ -151,19 +153,24 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share o
 | `GET` | `/api/posts/{id}` | public | Idea detail |
 | `GET` | `/api/posts/{id}/comments` | public | Comments |
 | `GET` | `/api/roadmap` | public* | Ideas grouped by roadmap status |
+| `GET` | `/api/changelog` | public* | Published shipped ideas, newest first |
 | `GET` | `/api/categories` | public* | Topic categories |
 | `GET` | `/api/attachments/{id}` | public* | Stream attached image |
 | `POST` | `/api/attachments` | member | Upload PNG/JPEG/GIF image (`X-Requested-With: fetch`) |
 | `DELETE` | `/api/attachments/{id}` | member | Delete unattached/own image |
 | `PATCH` | `/api/me` | member | Set display name, email preference (`notify`) and/or `lang` (`en` / `vi`) |
 | `GET` | `/api/me/activity` | member | Ideas submitted and voted on by the current user |
+| `GET` | `/api/notifications` | member | In-app inbox, newest first, with unread count |
+| `POST` | `/api/notifications/read` | member | Mark the current user's inbox as read |
 | `POST` | `/api/posts` | member | Create an idea (admins may pass `onBehalfOfEmail`) |
 | `PATCH` | `/api/posts/{id}` | member | Edit own open idea |
 | `DELETE` | `/api/posts/{id}` | member | Delete own open idea (admins: any) |
 | `POST` | `/api/posts/{id}/vote` | member | Toggle vote |
+| `POST` | `/api/posts/{id}/follow` | member | Toggle follow (get in-app/status updates without voting) |
 | `POST` | `/api/posts/{id}/comments` | member | Add a comment |
 | `DELETE` | `/api/comments/{id}` | member | Delete own comment (admins: any) |
 | `PUT` | `/api/posts/{id}/status` | admin | Set status, topic, and official response |
+| `PUT` | `/api/posts/{id}/changelog` | admin | Publish/unpublish a shipped idea in the changelog |
 | `POST` | `/api/posts/{id}/merge` | admin | Merge duplicate idea into `targetId` |
 | `GET` / `PUT` | `/api/admin/settings` | admin | Read/update workspace settings |
 | `POST` | `/api/admin/webhook/test` | admin | Send a test webhook event |
@@ -174,7 +181,7 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share o
 
 `GET /healthz` is outside `/api` and reports database health. `GET /widget.js` serves the embeddable feedback button.
 
-Frontend routes: `/` (board), `/new`, `/p/:postId`, `/roadmap`, `/admin`, `/embed`, `/signin`,
+Frontend routes: `/` (board), `/new`, `/p/:postId`, `/roadmap`, `/changelog`, `/notifications`, `/admin`, `/embed`, `/signin`,
 `/signin/check`, `/welcome` (set display name), `/settings` (display name, email
 preference), `/unsubscribed`.
 

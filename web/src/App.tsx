@@ -11,8 +11,10 @@ import { t, useT } from './i18n'
 import { buildUrl, rememberReturnPath, useDocumentTitle } from './router'
 import { Board } from './routes/index'
 import { AdminPage } from './routes/admin'
+import { ChangelogPage } from './routes/changelog'
 import { EmbedPage } from './routes/embed'
 import { NewIdea } from './routes/new'
+import { NotificationsPage } from './routes/notifications'
 import { PostDetail } from './routes/p.$postId'
 import { RoadmapPage } from './routes/roadmap'
 import { Settings } from './routes/settings'
@@ -69,6 +71,8 @@ export function App() {
                   <Route path="/new">{() => <PrivateGate><NewIdea /></PrivateGate>}</Route>
                   <Route path="/p/:postId">{() => <PrivateGate><PostDetail /></PrivateGate>}</Route>
                   <Route path="/roadmap">{() => <PrivateGate><RoadmapPage /></PrivateGate>}</Route>
+                  <Route path="/changelog">{() => <PrivateGate><ChangelogPage /></PrivateGate>}</Route>
+                  <Route path="/notifications">{() => <PrivateGate><NotificationsPage /></PrivateGate>}</Route>
                   <Route path="/admin" component={AdminPage} />
                   <Route path="/embed">{() => <PrivateGate><EmbedPage /></PrivateGate>}</Route>
                   <Route path="/signin" component={SignIn} />

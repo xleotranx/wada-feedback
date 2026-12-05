@@ -114,6 +114,7 @@ func (s *Service) CreateComment(ctx context.Context, u *User, postID int64, body
 		Author:      Author{ID: u.ID, Name: displayName(u.Name), IsAdmin: u.IsAdmin},
 		Attachments: atts,
 	}
+	s.createCommentNotifications(ctx, u, meta.ID, comment.ID)
 	s.notifyNewComment(ctx, u, meta, comment)
 	return comment, nil
 }
@@ -187,6 +188,9 @@ func (s *Service) DeleteComment(ctx context.Context, u *User, id int64) error {
 		}
 		files, err = q.ListAttachmentFilenamesByComment(ctx, sql.NullInt64{Int64: id, Valid: true})
 		if err != nil {
+			return err
+		}
+		if err := q.DeleteCommentNotifications(ctx, sql.NullInt64{Int64: id, Valid: true}); err != nil {
 			return err
 		}
 		if err := q.DeleteComment(ctx, id); err != nil {

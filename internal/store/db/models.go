@@ -47,20 +47,38 @@ type LoginToken struct {
 	Lang      string
 }
 
+type Notification struct {
+	ID        int64
+	UserID    int64
+	PostID    int64
+	CommentID sql.NullInt64
+	Kind      string
+	Status    string
+	ReadAt    sql.NullInt64
+	CreatedAt int64
+}
+
 type Post struct {
-	ID           int64
-	AuthorID     int64
-	Title        string
-	Body         string
-	Status       string
-	Response     string
-	ResponseBy   sql.NullInt64
-	VoteCount    int64
-	CommentCount int64
-	CreatedAt    int64
-	UpdatedAt    int64
-	CategoryID   sql.NullInt64
-	MergedIntoID sql.NullInt64
+	ID                   int64
+	AuthorID             int64
+	Title                string
+	Body                 string
+	Status               string
+	Response             string
+	ResponseBy           sql.NullInt64
+	VoteCount            int64
+	CommentCount         int64
+	CreatedAt            int64
+	UpdatedAt            int64
+	CategoryID           sql.NullInt64
+	MergedIntoID         sql.NullInt64
+	ChangelogPublishedAt sql.NullInt64
+}
+
+type PostFollow struct {
+	PostID    int64
+	UserID    int64
+	CreatedAt int64
 }
 
 type PostsFt struct {

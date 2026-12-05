@@ -1,17 +1,18 @@
 import { useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, Redirect } from 'wouter'
-import { meQuery, postsQuery, useCreatePost, useRequestLink } from '../api/queries'
+import { changelogQuery, meQuery, postsQuery, useCreatePost, useRequestLink } from '../api/queries'
 import { Button } from '../components/Button'
 import { fieldClass, Input, Textarea } from '../components/Field'
 import { PostRow } from '../components/PostRow'
 import { toast } from '../components/Toast'
-import { postParam } from '../components/text'
+import { Markdown } from '../components/Markdown'
+import { formatDate, postParam } from '../components/text'
 import { getLang, useT } from '../i18n'
 import { buildUrl, useDocumentTitle } from '../router'
 import s from './embed.module.css'
 
-type EmbedTab = 'top' | 'new'
+type EmbedTab = 'top' | 'changelog' | 'new'
 
 export function EmbedPage() {
   const t = useT()
@@ -45,6 +46,15 @@ export function EmbedPage() {
         <button
           type="button"
           role="tab"
+          aria-selected={tab === 'changelog'}
+          className={`${s.tab} ${tab === 'changelog' ? s.tabActive : ''}`}
+          onClick={() => setTab('changelog')}
+        >
+          {t('common.changelog')}
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={tab === 'new'}
           className={`${s.tab} ${tab === 'new' ? s.tabActive : ''}`}
           onClick={() => setTab('new')}
@@ -53,7 +63,13 @@ export function EmbedPage() {
         </button>
       </div>
 
-      {tab === 'top' ? <EmbedTopList /> : <EmbedForm onCreated={() => setTab('top')} />}
+      {tab === 'top' ? (
+        <EmbedTopList />
+      ) : tab === 'changelog' ? (
+        <EmbedChangelog />
+      ) : (
+        <EmbedForm onCreated={() => setTab('top')} />
+      )}
     </div>
   )
 }
@@ -69,6 +85,37 @@ function EmbedTopList() {
     <div className={s.listCard}>
       {posts.map((p) => (
         <PostRow key={p.id} post={p} />
+      ))}
+    </div>
+  )
+}
+
+function EmbedChangelog() {
+  const t = useT()
+  const { data: posts } = useSuspenseQuery(changelogQuery)
+  if (posts.length === 0) {
+    return <p className="muted small">{t('changelog.emptyTitle')}</p>
+  }
+  return (
+    <div className={s.listCard}>
+      {posts.slice(0, 5).map((p) => (
+        <article key={p.id} className={s.changelogItem}>
+          <div className={s.changelogTop}>
+            <Link href={`/p/${postParam(p)}`} className={s.changelogTitle}>
+              {p.title}
+            </Link>
+            {p.changelogPublishedAt && (
+              <time className={s.changelogDate} dateTime={p.changelogPublishedAt}>
+                {formatDate(p.changelogPublishedAt)}
+              </time>
+            )}
+          </div>
+          {p.response && (
+            <div className={`${s.changelogResponse} small`}>
+              <Markdown text={p.response} />
+            </div>
+          )}
+        </article>
       ))}
     </div>
   )

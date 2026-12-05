@@ -897,6 +897,324 @@ func TestStatusChangeReportsEmailDelivery(t *testing.T) {
 	}
 }
 
+func TestChangelogPublishesOnlyShippedIdeas(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	lan := signIn(t, svc, fm, "lan@example.com")
+
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Export reports to CSV"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetChangelogPublished(ctx, admin, p.ID, true); err == nil {
+		t.Fatal("an open idea must not be publishable")
+	} else {
+		assertCode(t, err, "post_not_done")
+	}
+	if _, err := svc.SetChangelogPublished(ctx, lan, p.ID, true); err == nil {
+		t.Fatal("a member must not publish")
+	} else {
+		assertCode(t, err, "forbidden")
+	}
+
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, "Shipped in v1.2."); err != nil {
+		t.Fatal(err)
+	}
+	published, err := svc.SetChangelogPublished(ctx, admin, p.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if published.ChangelogPublishedAt == nil {
+		t.Fatal("published post has no changelog timestamp")
+	}
+	first := *published.ChangelogPublishedAt
+
+	// Publishing again keeps the original position in the changelog.
+	svc.Now = func() time.Time { return first.Add(time.Hour) }
+	again, err := svc.SetChangelogPublished(ctx, admin, p.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ChangelogPublishedAt == nil || !again.ChangelogPublishedAt.Equal(first) {
+		t.Fatalf("republish moved timestamp: %v -> %v", first, again.ChangelogPublishedAt)
+	}
+
+	entries, err := svc.Changelog(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].ID != p.ID || entries[0].Response != "Shipped in v1.2." {
+		t.Fatalf("changelog = %+v", entries)
+	}
+
+	// Reopening an idea removes it from the public list and clears its timestamp.
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := svc.GetPost(ctx, admin, p.ID); err != nil || got.ChangelogPublishedAt != nil {
+		t.Fatalf("reopened changelog timestamp = %v err=%v", got.ChangelogPublishedAt, err)
+	}
+	entries, err = svc.Changelog(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("reopened idea still in changelog: %+v", entries)
+	}
+
+	// Cleanup and republishing are still guarded by status.
+	if _, err := svc.SetChangelogPublished(ctx, admin, p.ID, false); err != nil {
+		t.Fatalf("unpublish after reopen: %v", err)
+	}
+	if _, err := svc.SetChangelogPublished(ctx, admin, p.ID, true); err == nil {
+		t.Fatal("a reopened idea must not be publishable")
+	} else {
+		assertCode(t, err, "post_not_done")
+	}
+}
+
+func TestChangelogQueryRequiresDoneStatus(t *testing.T) {
+	fm := &fakeMail{}
+	svc, st := newTestServiceWithStore(t, fm)
+	ctx := context.Background()
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	lan := signIn(t, svc, fm, "lan@example.com")
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Export reports to CSV"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a legacy/bad row: published timestamp on an open idea.
+	if _, err := st.DB.ExecContext(ctx, `UPDATE posts SET changelog_published_at = unixepoch() WHERE id = ?`, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := svc.Changelog(ctx); err != nil || len(entries) != 0 {
+		t.Fatalf("non-done changelog = %+v err=%v", entries, err)
+	}
+	if _, err := svc.SetChangelogPublished(ctx, admin, p.ID, true); err == nil {
+		t.Fatal("publishing an open idea should fail")
+	} else {
+		assertCode(t, err, "post_not_done")
+	}
+	if _, err := svc.SetChangelogPublished(ctx, admin, p.ID, false); err != nil {
+		t.Fatalf("cleaning up a stale timestamp: %v", err)
+	}
+}
+
+func TestFollowAndInAppNotifications(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	lan := signIn(t, svc, fm, "lan@example.com")
+	minh := signIn(t, svc, fm, "minh@example.com")
+	bao := signIn(t, svc, fm, "bao@example.com")
+
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Export reports to CSV"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.ToggleFollow(ctx, bao, p.ID)
+	if err != nil || !res.Following {
+		t.Fatalf("follow: %+v err=%v", res, err)
+	}
+	got, err := svc.GetPost(ctx, bao, p.ID)
+	if err != nil || !got.Following {
+		t.Fatalf("get followed post: following=%v err=%v", got.Following, err)
+	}
+	if got, _ := svc.GetPost(ctx, minh, p.ID); got.Following {
+		t.Fatal("minh should not be following")
+	}
+
+	// A status change reaches the author, voters, and followers in-app.
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Starting in Q1."); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		user *service.User
+		want int
+	}{{lan, 1}, {bao, 1}, {minh, 0}, {admin, 0}} {
+		page, err := svc.Notifications(ctx, tc.user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Notifications) != tc.want {
+			t.Fatalf("%s has %d notifications, want %d", tc.user.Email, len(page.Notifications), tc.want)
+		}
+		if tc.want > 0 {
+			n := page.Notifications[0]
+			if n.Kind != "status" || n.Status != service.StatusPlanned || n.Read || page.Unread != 1 {
+				t.Fatalf("status notification: %+v unread=%d", n, page.Unread)
+			}
+		}
+	}
+
+	// A comment tells the author and the follower, not the commenter.
+	if minh, err = svc.UpdateName(ctx, minh, "Minh"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateComment(ctx, minh, p.ID, "Can't wait for this.", nil); err != nil {
+		t.Fatal(err)
+	}
+	page, err := svc.Notifications(ctx, bao)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Notifications) != 2 || page.Notifications[0].Kind != "comment" || page.Notifications[0].CommentAuthor != "Minh" {
+		t.Fatalf("comment notification: %+v", page.Notifications)
+	}
+	if page, _ := svc.Notifications(ctx, minh); len(page.Notifications) != 0 {
+		t.Fatalf("commenter notified about own comment: %+v", page.Notifications)
+	}
+
+	// Opening the inbox marks everything read.
+	if page.Unread != 2 {
+		t.Fatalf("unread before read = %d, want 2", page.Unread)
+	}
+	if err := svc.MarkNotificationsRead(ctx, bao); err != nil {
+		t.Fatal(err)
+	}
+	page, err = svc.Notifications(ctx, bao)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Unread != 0 || !page.Notifications[0].Read || !page.Notifications[1].Read {
+		t.Fatalf("after mark read: unread=%d %+v", page.Unread, page.Notifications)
+	}
+	// Reading one inbox must not clear another user's unread count.
+	if other, err := svc.Notifications(ctx, lan); err != nil || other.Unread != 2 {
+		t.Fatalf("lan unread after bao read = %d err=%v", other.Unread, err)
+	}
+
+	res, err = svc.ToggleFollow(ctx, bao, p.ID)
+	if err != nil || res.Following {
+		t.Fatalf("unfollow: %+v err=%v", res, err)
+	}
+}
+
+func TestNotificationCleanupAndMergeFollowers(t *testing.T) {
+	fm := &fakeMail{}
+	svc, st := newTestServiceWithStore(t, fm)
+	ctx := context.Background()
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	lan := signIn(t, svc, fm, "lan@example.com")
+	minh := signIn(t, svc, fm, "minh@example.com")
+	bao := signIn(t, svc, fm, "bao@example.com")
+
+	// Deleting a comment removes the notification it created.
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Export reports to CSV"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	comment, err := svc.CreateComment(ctx, minh, p.ID, "Any update?", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page, _ := svc.Notifications(ctx, lan); len(page.Notifications) != 1 {
+		t.Fatalf("want one comment notification, got %+v", page.Notifications)
+	}
+	if err := svc.DeleteComment(ctx, minh, comment.ID); err != nil {
+		t.Fatal(err)
+	}
+	if page, _ := svc.Notifications(ctx, lan); len(page.Notifications) != 0 {
+		t.Fatalf("deleted comment notification survived: %+v", page.Notifications)
+	}
+
+	// Deleting a post removes its inbox rows at the database level, not just
+	// from the API's posts join.
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
+		t.Fatal(err)
+	}
+	var beforeDelete int
+	if err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM notifications WHERE post_id = ?`, p.ID).Scan(&beforeDelete); err != nil {
+		t.Fatal(err)
+	}
+	if beforeDelete == 0 {
+		t.Fatal("expected a notification before deleting the post")
+	}
+	if err := svc.DeletePost(ctx, admin, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	var afterDelete int
+	if err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM notifications WHERE post_id = ?`, p.ID).Scan(&afterDelete); err != nil {
+		t.Fatal(err)
+	}
+	if afterDelete != 0 {
+		t.Fatalf("post deletion left %d notifications", afterDelete)
+	}
+
+	// A merge moves followers to the survivor, clears the source changelog, and
+	// leaves no follows on the hidden duplicate.
+	source, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Dark mode for mobile"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := svc.CreatePost(ctx, minh, service.CreatePostInput{Title: "Dark theme support"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.SetStatus(ctx, admin, source.ID, service.StatusDone, "Shipped in v1.0."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetChangelogPublished(ctx, admin, source.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	// Closed ideas can still be followed; the merge must carry that follow over.
+	if _, err := svc.ToggleFollow(ctx, bao, source.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.MergePost(ctx, admin, source.ID, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := svc.GetPost(ctx, bao, target.ID); err != nil || !got.Following {
+		t.Fatalf("target follow = %v err=%v", got.Following, err)
+	}
+	var sourceFollows int
+	if err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM post_follows WHERE post_id = ?`, source.ID).Scan(&sourceFollows); err != nil {
+		t.Fatal(err)
+	}
+	if sourceFollows != 0 {
+		t.Fatalf("source still has %d followers", sourceFollows)
+	}
+	if got, err := svc.GetPost(ctx, admin, source.ID); err != nil || got.ChangelogPublishedAt != nil {
+		t.Fatalf("merged source changelog timestamp = %v err=%v", got.ChangelogPublishedAt, err)
+	}
+	if entries, err := svc.Changelog(ctx); err != nil || len(entries) != 0 {
+		t.Fatalf("merged changelog = %+v err=%v", entries, err)
+	}
+	if _, err := svc.CreateComment(ctx, lan, target.ID, "Still interested.", nil); err != nil {
+		t.Fatal(err)
+	}
+	if page, _ := svc.Notifications(ctx, bao); len(page.Notifications) != 1 || page.Notifications[0].Kind != "comment" {
+		t.Fatalf("merged follower notification = %+v", page.Notifications)
+	}
+}
+
+func TestNotificationInboxLimitIsExplicit(t *testing.T) {
+	fm := &fakeMail{}
+	svc, st := newTestServiceWithStore(t, fm)
+	ctx := context.Background()
+	lan := signIn(t, svc, fm, "lan@example.com")
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Export reports to CSV"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 55 {
+		if _, err := st.DB.ExecContext(ctx,
+			`INSERT INTO notifications (user_id, post_id, kind, status) VALUES (?, ?, 'status', 'done')`,
+			lan.ID, p.ID,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, err := svc.Notifications(ctx, lan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Notifications) != 50 || page.Unread != 55 {
+		t.Fatalf("inbox = %d rows, unread=%d; want 50 rows, unread=55", len(page.Notifications), page.Unread)
+	}
+}
+
 // Done is a changelog: the newest shipped ideas, not the most voted ones, and
 // a short list so the column stays readable.
 func TestRoadmapDoneIsRecentAndShort(t *testing.T) {

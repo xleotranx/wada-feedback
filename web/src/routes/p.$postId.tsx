@@ -11,7 +11,9 @@ import {
   useDeleteComment,
   useDeletePost,
   useMergePost,
+  useSetChangelogPublished,
   useSetStatus,
+  useToggleFollow,
   useUpdatePost,
 } from '../api/queries'
 import { isClosed, STATUSES, type Attachment, type Category, type Post, type Status } from '../api/types'
@@ -19,13 +21,14 @@ import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { CommentItem } from '../components/CommentItem'
 import { fieldClass, Input, Textarea } from '../components/Field'
-import { ArrowLeftIcon, ChevronDownIcon, LockIcon, SlidersIcon, SparkleIcon } from '../components/Icons'
+import { ArrowLeftIcon, BellIcon, ChevronDownIcon, LockIcon, SlidersIcon, SparkleIcon } from '../components/Icons'
 import { ImageGallery } from '../components/ImageGallery'
 import { ImagePicker, useImageUpload } from '../components/ImagePicker'
+import { Markdown } from '../components/Markdown'
 import { StatusBadge } from '../components/StatusBadge'
 import { toast } from '../components/Toast'
 import { VoteButton } from '../components/VoteButton'
-import { Linkify, postParam, timeAgo } from '../components/text'
+import { formatDate, postParam, timeAgo } from '../components/text'
 import { errorText, useT } from '../i18n'
 import { buildUrl, getReturnLink, useDocumentTitle } from '../router'
 import s from './p.$postId.module.css'
@@ -69,6 +72,7 @@ export function PostDetail() {
   const delPost = useDeletePost()
   const createComment = useCreateComment(post.id)
   const delComment = useDeleteComment(post.id)
+  const follow = useToggleFollow(post.id)
 
   function submitComment() {
     if (!commentBody.trim() || createComment.isPending) return
@@ -117,6 +121,17 @@ export function PostDetail() {
                   ·
                 </span>
                 <span>{timeAgo(post.createdAt)}</span>
+                {user && !post.mergedInto && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    loading={follow.isPending}
+                    onClick={() => follow.mutate(undefined, { onError: (err) => toast.error(err.message) })}
+                  >
+                    <BellIcon size={13} />
+                    <span>{post.following ? t('follow.following') : t('follow.follow')}</span>
+                  </Button>
+                )}
                 {(canEdit || canDelete) && (
                   <span className={s.metaActions}>
                     {canEdit && (
@@ -168,9 +183,9 @@ export function PostDetail() {
           )}
 
           {post.body && (
-            <p className={`${s.body} prose prewrap`}>
-              <Linkify text={post.body} />
-            </p>
+            <div className={`${s.body} prose`}>
+              <Markdown text={post.body} />
+            </div>
           )}
 
           <ImageGallery attachments={post.attachments} />
@@ -184,9 +199,9 @@ export function PostDetail() {
                   {post.responseBy || t('post.team', { site: me.siteName })}
                 </span>
               </p>
-              <p className="prose prewrap">
-                <Linkify text={post.response} />
-              </p>
+              <div className="prose">
+                <Markdown text={post.response} />
+              </div>
             </aside>
           )}
         </article>
@@ -346,6 +361,7 @@ function EditForm({
       )}
       <Textarea
         label={t('post.detailsLabel')}
+        hint={t('new.bodyHint')}
         value={body}
         onChange={(e) => setBody(e.target.value)}
         maxLength={5000}
@@ -453,6 +469,10 @@ function AdminBox({ post, categories }: { post: Post; categories: Category[] }) 
           </Button>
         </div>
 
+        {(post.changelogPublishedAt || (post.status === 'done' && !post.mergedInto)) && (
+          <ChangelogControl post={post} />
+        )}
+
         {!post.mergedInto && (
           <div className={s.mergeBox}>
             <Input
@@ -509,5 +529,40 @@ function AdminBox({ post, categories }: { post: Post; categories: Category[] }) 
         )}
       </form>
     </details>
+  )
+}
+
+function ChangelogControl({ post }: { post: Post }) {
+  const t = useT()
+  const setPublished = useSetChangelogPublished(post.id)
+  const published = Boolean(post.changelogPublishedAt)
+
+  return (
+    <div className={s.changelogBox}>
+      <div>
+        <p className={s.changelogTitle}>{t('admin.changelogLabel')}</p>
+        <p className="muted small">{t('admin.changelogHint')}</p>
+      </div>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        loading={setPublished.isPending}
+        onClick={() =>
+          setPublished.mutate(!published, {
+            onSuccess: (p) =>
+              toast.info(t(p.changelogPublishedAt ? 'admin.changelogPublished' : 'admin.changelogUnpublished')),
+            onError: (err) => toast.error(err.message),
+          })
+        }
+      >
+        {published ? t('admin.changelogUnpublish') : t('admin.changelogPublish')}
+      </Button>
+      {published && post.changelogPublishedAt && (
+        <p className="muted small">
+          {t('changelog.pageTitle')} · {formatDate(post.changelogPublishedAt)}
+        </p>
+      )}
+    </div>
   )
 }

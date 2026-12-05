@@ -46,10 +46,13 @@ type Post struct {
 	Votes       int64        `json:"votes"`
 	Comments    int64        `json:"comments"`
 	Voted       bool         `json:"voted"`
+	Following   bool         `json:"following"`
 	Author      Author       `json:"author"`
 	Attachments []Attachment `json:"attachments,omitempty"`
 	CreatedAt   time.Time    `json:"createdAt"`
 	UpdatedAt   time.Time    `json:"updatedAt,omitzero"`
+	// Set when an admin publishes this shipped idea on the public changelog.
+	ChangelogPublishedAt *time.Time `json:"changelogPublishedAt,omitempty"`
 }
 
 type CreatePostInput struct {
@@ -215,7 +218,7 @@ func (s *Service) GetPost(ctx context.Context, viewer *User, id int64) (*Post, e
 		ID: r.ID, Slug: Slug(r.Title), Title: r.Title, Body: r.Body, Status: Status(r.Status),
 		Category:   cat,
 		MergedInto: mergedInto,
-		Response:   r.Response, Votes: r.VoteCount, Comments: r.CommentCount, Voted: r.Voted,
+		Response:   r.Response, Votes: r.VoteCount, Comments: r.CommentCount, Voted: r.Voted, Following: r.IsFollowing,
 		Author:      Author{ID: r.AuthorID, Name: displayName(r.AuthorName)},
 		Attachments: toAttachments(atts),
 		CreatedAt:   unix(r.CreatedAt),
@@ -226,7 +229,76 @@ func (s *Service) GetPost(ctx context.Context, viewer *User, id int64) (*Post, e
 	if r.UpdatedAt != r.CreatedAt {
 		p.UpdatedAt = unix(r.UpdatedAt)
 	}
+	if r.ChangelogPublishedAt.Valid {
+		t := unix(r.ChangelogPublishedAt.Int64)
+		p.ChangelogPublishedAt = &t
+	}
 	return p, nil
+}
+
+const changelogLimit = 50
+
+// Changelog lists shipped ideas an admin chose to publish, newest first.
+func (s *Service) Changelog(ctx context.Context) ([]Post, error) {
+	rows, err := s.store.ListChangelog(ctx, changelogLimit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Post, 0, len(rows))
+	for _, r := range rows {
+		var cat *Category
+		if r.CategoryID.Valid && r.CategorySlug != "" {
+			cat = &Category{ID: r.CategoryID.Int64, Slug: r.CategorySlug, Name: r.CategoryName}
+		}
+		p := Post{
+			ID: r.ID, Slug: Slug(r.Title), Title: r.Title, Status: Status(r.Status),
+			Category: cat, Response: r.Response, Votes: r.VoteCount, Comments: r.CommentCount,
+			Author:    Author{ID: r.AuthorID, Name: displayName(r.AuthorName)},
+			CreatedAt: unix(r.CreatedAt),
+		}
+		if r.ChangelogPublishedAt.Valid {
+			t := unix(r.ChangelogPublishedAt.Int64)
+			p.ChangelogPublishedAt = &t
+		}
+		atts, err := s.store.ListPostAttachments(ctx, nullInt(r.ID))
+		if err != nil {
+			return nil, err
+		}
+		p.Attachments = toAttachments(atts)
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// SetChangelogPublished publishes or hides a shipped idea on the public changelog.
+func (s *Service) SetChangelogPublished(ctx context.Context, admin *User, id int64, published bool) (*Post, error) {
+	if !admin.Admin() {
+		return nil, ErrForbidden
+	}
+	meta, err := s.store.GetPostMeta(ctx, id)
+	if isNoRows(err) {
+		return nil, ErrPostNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if published && meta.MergedIntoID.Valid {
+		return nil, ErrPostMerged
+	}
+	if published && Status(meta.Status) != StatusDone {
+		return nil, ErrPostNotDone
+	}
+	if published {
+		err = s.store.PublishPostChangelog(ctx, db.PublishPostChangelogParams{
+			ChangelogPublishedAt: nullInt(s.Now().Unix()), ID: id,
+		})
+	} else {
+		err = s.store.UnpublishPostChangelog(ctx, id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.GetPost(ctx, admin, id)
 }
 
 func validatePost(title, body string) (string, string, error) {
@@ -485,13 +557,23 @@ func (s *Service) SetStatus(ctx context.Context, admin *User, id int64, status S
 	if response != "" {
 		responseBy = nullInt(admin.ID)
 	}
-	if err := s.store.SetPostStatus(ctx, db.SetPostStatusParams{
-		Status: string(status), Response: response, ResponseBy: responseBy, ID: id,
+	if err := s.store.Tx(ctx, func(q *db.Queries) error {
+		if err := q.SetPostStatus(ctx, db.SetPostStatusParams{
+			Status: string(status), Response: response, ResponseBy: responseBy, ID: id,
+		}); err != nil {
+			return err
+		}
+		// Reopening an idea removes its public release note; publishing again is explicit.
+		if status != StatusDone {
+			return q.UnpublishPostChangelog(ctx, id)
+		}
+		return nil
 	}); err != nil {
 		return nil, NotifyReport{}, err
 	}
 	var report NotifyReport
 	if Status(meta.Status) != status {
+		s.createStatusNotifications(ctx, admin, id, status)
 		report = s.notifyStatusChange(ctx, admin, id, meta.Title, status, response)
 		postURL := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, id, Slug(meta.Title))
 		s.emitWebhook(ctx, "post.status_changed", postURL,
@@ -570,6 +652,17 @@ func (s *Service) MergePost(ctx context.Context, admin *User, sourceID, targetID
 			return err
 		}
 		if err := q.RecalcVoteCount(ctx, targetID); err != nil {
+			return err
+		}
+		// Followers belong to the surviving idea, not the duplicate.
+		if err := q.CopyPostFollows(ctx, db.CopyPostFollowsParams{TargetID: targetID, SourceID: sourceID}); err != nil {
+			return err
+		}
+		if err := q.DeletePostFollows(ctx, sourceID); err != nil {
+			return err
+		}
+		// A hidden duplicate is not a shipped release note.
+		if err := q.UnpublishPostChangelog(ctx, sourceID); err != nil {
 			return err
 		}
 		return q.SetPostMergedInto(ctx, db.SetPostMergedIntoParams{

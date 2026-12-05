@@ -107,6 +107,7 @@ var (
 	ErrUserNotFound       = newErr(KindNotFound, "user_not_found", "We couldn't find that user.")
 	ErrLastAdmin          = newErr(KindConflict, "last_admin", "At least one admin must remain.")
 	ErrPostMerged         = newErr(KindConflict, "post_merged", "This idea was merged into another one.")
+	ErrPostNotDone        = newErr(KindConflict, "post_not_done", "Only shipped ideas can be added to the changelog.")
 	ErrPostHasMerged      = newErr(KindConflict, "post_has_merged", "This idea has merged duplicates. Ask an admin to delete it.")
 	ErrPostClosed         = newErr(KindConflict, "post_closed", "This idea is closed, so voting and comments are locked.")
 	ErrNotEditable        = newErr(KindForbidden, "post_not_editable", "Ideas can only be changed by their author while they're open.")

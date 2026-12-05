@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { Link, useLocation } from 'wouter'
-import { meQuery, useLogout } from '../api/queries'
+import { meQuery, notificationsQuery, useLogout } from '../api/queries'
 import { useT } from '../i18n'
 import { useTheme } from '../theme'
 import { Avatar } from './Avatar'
 import { Button } from './Button'
-import { BrandMark, ChevronDownIcon, MoonIcon, SunIcon } from './Icons'
+import { BellIcon, BrandMark, ChevronDownIcon, MoonIcon, SunIcon } from './Icons'
 import { LanguageSwitch } from './LanguageSwitch'
 import { toast } from './Toast'
 import s from './Header.module.css'
@@ -19,6 +19,11 @@ export function Header() {
   const { resolved: theme, toggle: toggleTheme } = useTheme()
   const accountRef = useRef<HTMLDetailsElement>(null)
   const user = me?.user
+  const { data: notes } = useQuery({
+    ...notificationsQuery,
+    enabled: Boolean(user),
+    refetchInterval: 60_000,
+  })
 
   const active = (path: string) => (location === path ? 'active' : undefined)
 
@@ -76,6 +81,14 @@ export function Header() {
             >
               {t('common.roadmap')}
             </Link>
+            <Link
+              href="/changelog"
+              className={s.link}
+              data-status={active('/changelog')}
+              aria-current={location === '/changelog' ? 'page' : undefined}
+            >
+              {t('common.changelog')}
+            </Link>
           </div>
 
           {!user && (
@@ -99,6 +112,27 @@ export function Header() {
           >
             {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
           </Button>
+
+          {user && (
+            <Link
+              href="/notifications"
+              className={s.bell}
+              aria-label={
+                notes?.unread
+                  ? t('header.notificationsUnread', { n: notes.unread })
+                  : t('header.notifications')
+              }
+              title={t('header.notifications')}
+              aria-current={location === '/notifications' ? 'page' : undefined}
+            >
+              <BellIcon size={16} />
+              {Boolean(notes?.unread) && (
+                <span className={s.bellBadge} aria-hidden="true">
+                  {notes!.unread > 9 ? '9+' : notes!.unread}
+                </span>
+              )}
+            </Link>
+          )}
 
           {user && (
             <details className={s.account} ref={accountRef}>

@@ -220,6 +220,7 @@ export function NewIdea() {
         <Textarea
           label={t('new.bodyLabel')}
           placeholder={t('new.bodyPlaceholder')}
+          hint={t('new.bodyHint')}
           value={body}
           onChange={(e) => setBody(e.target.value)}
           maxLength={5000}

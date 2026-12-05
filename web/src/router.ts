@@ -10,7 +10,7 @@ export function useDocumentTitle(title: string) {
 }
 
 /** Pages a detail view can lead back to. Labels are translated at read time. */
-const RETURN_PATHS = new Set(['/', '/roadmap'])
+const RETURN_PATHS = new Set(['/', '/roadmap', '/changelog', '/notifications'])
 let returnPath = '/'
 
 /** Remembers the list page in view, so a detail page's back link returns there. */
@@ -20,9 +20,10 @@ export function rememberReturnPath(path: string) {
 
 /** Back link for a detail page: the last list page visited, else the board. */
 export function getReturnLink(): { href: string; label: string } {
-  return returnPath === '/roadmap'
-    ? { href: '/roadmap', label: t('common.roadmap') }
-    : { href: '/', label: t('common.allIdeas') }
+  if (returnPath === '/roadmap') return { href: '/roadmap', label: t('common.roadmap') }
+  if (returnPath === '/changelog') return { href: '/changelog', label: t('common.changelog') }
+  if (returnPath === '/notifications') return { href: '/notifications', label: t('notifications.pageTitle') }
+  return { href: '/', label: t('common.allIdeas') }
 }
 
 /** Build a relative URL with optional query parameters (omitting empty/undefined values). */

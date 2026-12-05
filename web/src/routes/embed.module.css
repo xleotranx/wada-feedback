@@ -66,3 +66,44 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
 }
+
+.changelogItem {
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.changelogItem:last-child {
+  border-bottom: none;
+}
+
+.changelogTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.changelogTitle {
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.changelogTitle:hover {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.changelogDate {
+  flex-shrink: 0;
+  color: var(--subtle);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.changelogResponse {
+  margin-top: var(--sp-1);
+  color: var(--muted);
+  line-height: var(--lh-body);
+}

@@ -10,7 +10,8 @@ SELECT
     COALESCE(c.slug, '') AS category_slug,
     COALESCE(c.name, '') AS category_name,
     COALESCE(mt.title, '') AS merged_into_title,
-    EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = @viewer_id) AS voted
+    EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = @viewer_id) AS voted,
+    EXISTS (SELECT 1 FROM post_follows f WHERE f.post_id = p.id AND f.user_id = @viewer_id) AS is_following
 FROM posts p
 JOIN users a ON a.id = p.author_id
 LEFT JOIN users r ON r.id = p.response_by
@@ -34,6 +35,27 @@ WHERE id = ?;
 
 -- name: SetPostCategory :exec
 UPDATE posts SET category_id = ?, updated_at = unixepoch() WHERE id = ?;
+
+-- name: ListChangelog :many
+SELECT
+    p.*,
+    COALESCE(a.name, '') AS author_name,
+    COALESCE(c.slug, '') AS category_slug,
+    COALESCE(c.name, '') AS category_name
+FROM posts p
+JOIN users a ON a.id = p.author_id
+LEFT JOIN categories c ON c.id = p.category_id
+WHERE p.changelog_published_at IS NOT NULL
+  AND p.status = 'done'
+  AND p.merged_into_id IS NULL
+ORDER BY p.changelog_published_at DESC, p.id DESC
+LIMIT ?;
+
+-- name: PublishPostChangelog :exec
+UPDATE posts SET changelog_published_at = COALESCE(changelog_published_at, ?) WHERE id = ?;
+
+-- name: UnpublishPostChangelog :exec
+UPDATE posts SET changelog_published_at = NULL WHERE id = ?;
 
 -- name: MergeVotes :exec
 INSERT OR IGNORE INTO votes (post_id, user_id, created_at)
