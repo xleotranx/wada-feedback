@@ -56,12 +56,12 @@
 .primary {
   background: var(--ink);
   color: var(--ink-contrast);
-  box-shadow: var(--shadow-xs), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: var(--shadow-xs), inset 0 1px 0 var(--inset-highlight);
 }
 
 .primary:hover:not(:disabled) {
   background: var(--ink-hover);
-  box-shadow: var(--shadow-sm), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  box-shadow: var(--shadow-sm), inset 0 1px 0 var(--inset-highlight-strong);
 }
 
 .primary:disabled {

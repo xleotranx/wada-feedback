@@ -1,4 +1,4 @@
-.PHONY: dev build test gen seed clean
+.PHONY: dev build test gen seed clean check check-gen
 
 # Run the Go API on :8080 and the Vite dev server on :5173 (proxies /api → :8080).
 dev:
@@ -20,6 +20,14 @@ gen:
 test:
 	go test -race ./...
 	cd web && npm run typecheck && npm test
+
+# Regenerate sqlc and fail if the committed output is stale.
+check-gen:
+	$(MAKE) gen
+	git diff --exit-code -- internal/store/db
+
+# What CI runs: tests plus generated-code drift.
+check: test check-gen
 
 # Seed demo posts into DATABASE_PATH (default: feedback.db) if empty.
 seed:
