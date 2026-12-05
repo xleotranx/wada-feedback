@@ -23,6 +23,7 @@ file. No Redis, no queue, no external services.
 - **Embeddable widget** — drop `<script src="…/widget.js" defer></script>` on any site to open `/embed` in a modal (guarded by configured `embedOrigins` CSP `frame-ancestors`).
 - **Triage tools** — merge duplicate posts (transferring unique votes and linking the duplicate) and post on behalf of a customer so they receive status updates.
 - **CSV import** — bring ideas, vote counts, official responses, and comments from a CSV export. Preview first; statuses map automatically and missing topics are created.
+- **Hosted free plan** — one isolated instance per team with 3 admin seats, an upgrade link, and a one-command provisioner (`deploy/provision.sh`).
 - **Light and dark** — follows your system theme; the header toggle overrides it and is remembered.
 - **English and Vietnamese** — UI and notification emails in both languages.
 - **Guardrails** — closed/merged ideas stop accepting votes (comments are admin-only), plus rate limits, security headers, and request-body caps.
@@ -120,6 +121,8 @@ Everything is configured through environment variables; there is no config file.
 | `WEBHOOK_URL` | _(empty)_ | Default outbound webhook URL (can also be edited in `/admin/settings`) |
 | `WEBHOOK_SECRET` | _(empty)_ | Optional HMAC-SHA256 secret sent in `X-Webhook-Signature` |
 | `SITE_NAME` | `Feedback` | Product name shown in the UI and emails |
+| `PLAN` | `standard` | `free` includes 3 admin seats; `standard` is unlimited |
+| `UPGRADE_URL` | _(empty)_ | Link shown to free-plan admins when all seats are used (`http(s)` or `mailto:`) |
 | `ENV` | `dev` | `dev` or `prod`; production enables JSON logs and stricter config checks |
 | `TRUST_PROXY` | `false` | Set `true` when behind a reverse proxy to trust `X-Forwarded-For` / `X-Real-IP` for rate limits & logs |
 
@@ -241,7 +244,7 @@ at it and use `GET /healthz` for health checks. `ENV=prod` also requires
 ### Docker
 
 ```bash
-docker build -t wada-feedback .
+DOCKER_BUILDKIT=1 docker build -t wada-feedback .
 docker run --rm -p 8080:8080 -v wada-feedback-data:/data \
   -e BASE_URL=https://feedback.example.com \
   -e SESSION_SECRET="$(openssl rand -hex 32)" \
@@ -253,3 +256,18 @@ docker run --rm -p 8080:8080 -v wada-feedback-data:/data \
 The image is multi-stage (`node:26-alpine` → `golang:1.27-alpine` →
 `distroless/static`). It defaults to `DATABASE_PATH=/data/feedback.db`; mount a volume at
 `/data` to persist data. Back up the SQLite file with `sqlite3 feedback.db .backup …`.
+
+The app runs as a nonroot user. Fresh volumes are writable when the image is built with
+BuildKit; if you reuse a volume created by an older image, hand it over once:
+
+```bash
+docker run --rm -v wada-feedback-data:/data alpine chown -R 65532:65532 /data
+```
+
+### Hosting several teams
+
+Each team gets an isolated instance and domain; there is no multi-tenancy. Run
+`deploy/provision.sh` to write a tenant directory with a generated session secret, `.env`,
+and compose file, then start it behind a reverse proxy. See
+[deploy/README.md](deploy/README.md) for provisioning, the free-plan seat limit, upgrades,
+and backups.

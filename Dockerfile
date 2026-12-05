@@ -15,6 +15,8 @@ COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY web/embed.go ./web/embed.go
 COPY --from=web /app/web/dist ./web/dist
+# BuildKit: fresh named volumes inherit /data's owner; without this the nonroot image cannot write.
+RUN mkdir -p /out/data && chown 65532:65532 /out/data
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /feedback ./cmd/server
 
 # Stage 3: minimal runtime image — mount a volume at /data for feedback.db
@@ -24,5 +26,6 @@ ENV ADDR=":8080" \
     ENV="prod"
 EXPOSE 8080
 VOLUME ["/data"]
+COPY --from=go --chown=65532:65532 /out/data /data
 COPY --from=go /feedback /feedback
 ENTRYPOINT ["/feedback"]

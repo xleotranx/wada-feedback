@@ -584,7 +584,13 @@ describe('AdminPage', () => {
         if (url === '/api/admin/settings') {
           if (init?.method === 'PUT') {
             savedSettings = JSON.parse(String(init.body)) as Record<string, unknown>
-            return json({ ...savedSettings, webhookSecretSet: false })
+            return json({
+              ...savedSettings,
+              webhookSecretSet: false,
+              plan: 'free',
+              adminLimit: 3,
+              upgradeUrl: 'https://example.test/upgrade',
+            })
           }
           return json({
             siteName: 'Acme',
@@ -596,11 +602,19 @@ describe('AdminPage', () => {
             privateBoard: false,
             allowedDomains: '',
             embedOrigins: '',
+            plan: 'free',
+            adminLimit: 3,
+            upgradeUrl: 'https://example.test/upgrade',
           })
         }
         if (url === '/api/admin/users') {
           return json({
-            users: [{ id: 1, email: 'boss@acme.com', name: 'Boss', isAdmin: true, createdAt: '2026-01-01T00:00:00Z' }],
+            users: [
+              { id: 1, email: 'boss@acme.com', name: 'Boss', isAdmin: true, createdAt: '2026-01-01T00:00:00Z' },
+              { id: 2, email: 'ops@acme.com', name: 'Ops', isAdmin: true, createdAt: '2026-01-02T00:00:00Z' },
+              { id: 3, email: 'sam@acme.com', name: 'Sam', isAdmin: true, createdAt: '2026-01-03T00:00:00Z' },
+              { id: 4, email: 'mem@acme.com', name: 'Mem', isAdmin: false, createdAt: '2026-01-04T00:00:00Z' },
+            ],
           })
         }
         throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
@@ -617,6 +631,10 @@ describe('AdminPage', () => {
 
     const scope = within(view.container)
     const headingInput = await scope.findByLabelText('Board heading')
+    expect(scope.getByText('Free plan')).toBeTruthy()
+    expect(scope.getByText(/3 of 3 admin seats used/)).toBeTruthy()
+    expect(scope.getByRole('link', { name: 'Upgrade' }).getAttribute('href')).toBe('https://example.test/upgrade')
+    expect((scope.getByRole('button', { name: 'Make admin' }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.change(headingInput, { target: { value: 'Clinic Feedback' } })
     fireEvent.click(scope.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect((savedSettings as { heroTitle?: string })?.heroTitle).toBe('Clinic Feedback'))

@@ -22,6 +22,7 @@ test:
 	mkdir -p web/dist && touch web/dist/.gitkeep
 	go test -race ./...
 	cd web && npm run typecheck && npm test
+	./deploy/provision_test.sh
 
 # Regenerate sqlc and fail if the committed output is stale.
 check-gen:

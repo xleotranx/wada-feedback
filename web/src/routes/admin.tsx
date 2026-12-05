@@ -90,7 +90,7 @@ function AdminContent({
         <StatusesCard statuses={statuses} />
         <ImportCard statuses={statuses} />
         <EmbedCard />
-        <TeamCard users={users} currentUserId={currentUserId} />
+        <TeamCard users={users} settings={settings} currentUserId={currentUserId} />
       </div>
     </div>
   )
@@ -807,10 +807,21 @@ function EmbedCard() {
   )
 }
 
-function TeamCard({ users, currentUserId }: { users: AdminUser[]; currentUserId: number }) {
+function TeamCard({
+  users,
+  settings,
+  currentUserId,
+}: {
+  users: AdminUser[]
+  settings: AdminSettings
+  currentUserId: number
+}) {
   const t = useT()
   const setRole = useSetUserRole()
   const [confirmRemoveId, setConfirmRemoveId] = useState<number | null>(null)
+  const adminLimit = settings.adminLimit ?? 0
+  const adminCount = users.filter((u) => u.isAdmin).length
+  const seatsFull = settings.plan === 'free' && adminLimit > 0 && adminCount >= adminLimit
 
   function updateRole(id: number, isAdmin: boolean) {
     setRole.mutate(
@@ -829,6 +840,21 @@ function TeamCard({ users, currentUserId }: { users: AdminUser[]; currentUserId:
     <section className={s.card}>
       <h2 className={s.sectionTitle}>{t('adminConsole.team')}</h2>
       <p className="muted small">{t('adminConsole.teamHint')}</p>
+      {settings.plan === 'free' && adminLimit > 0 && (
+        <p className="muted small">
+          <strong>{t('adminConsole.freePlan')}</strong>
+          {' · '}
+          {t('adminConsole.freeSeats', { used: adminCount, limit: adminLimit })}
+          {settings.upgradeUrl && (
+            <>
+              {' · '}
+              <a href={settings.upgradeUrl} target="_blank" rel="noreferrer">
+                {t('adminConsole.upgradeSeats')}
+              </a>
+            </>
+          )}
+        </p>
+      )}
       <div>
         {users.map((u) => {
           const confirming = confirmRemoveId === u.id
@@ -846,7 +872,8 @@ function TeamCard({ users, currentUserId }: { users: AdminUser[]; currentUserId:
                     type="button"
                     variant={u.isAdmin ? 'secondary' : 'ghost'}
                     size="sm"
-                    disabled={setRole.isPending}
+                    disabled={setRole.isPending || (!u.isAdmin && seatsFull)}
+                    title={!u.isAdmin && seatsFull ? t('adminConsole.seatsFull') : undefined}
                     onClick={() => {
                       if (u.isAdmin) setConfirmRemoveId(u.id)
                       else updateRole(u.id, true)

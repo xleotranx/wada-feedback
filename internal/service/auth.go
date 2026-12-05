@@ -149,7 +149,15 @@ func (s *Service) VerifyLink(ctx context.Context, token string) (sessionToken st
 		case isNoRows(err):
 			role := "member"
 			if isAdminEmail {
-				role = "admin"
+				ok, err := s.hasAdminSeat(ctx, q)
+				if err != nil {
+					return err
+				}
+				if ok {
+					role = "admin"
+				} else {
+					s.log.Warn("bootstrap admin skipped: admin seats are full", "email", email)
+				}
 			}
 			params := db.CreateUserParams{Email: email, Role: role, Lang: string(parseLang(tok.Lang))}
 			if u, err = q.CreateUser(ctx, params); err != nil {
@@ -159,6 +167,14 @@ func (s *Service) VerifyLink(ctx context.Context, token string) (sessionToken st
 		case err != nil:
 			return err
 		case isAdminEmail && u.Role != "admin":
+			ok, err := s.hasAdminSeat(ctx, q)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				s.log.Warn("bootstrap admin skipped: admin seats are full", "email", email)
+				break
+			}
 			if err := q.SetUserRole(ctx, db.SetUserRoleParams{Role: "admin", ID: u.ID}); err != nil {
 				return err
 			}
@@ -308,6 +324,18 @@ func (s *Service) ListUsers(ctx context.Context, admin *User) ([]AdminUser, erro
 	return out, nil
 }
 
+// hasAdminSeat reports whether the plan allows another admin.
+func (s *Service) hasAdminSeat(ctx context.Context, q *db.Queries) (bool, error) {
+	if s.adminLimit == 0 {
+		return true, nil
+	}
+	n, err := q.CountAdmins(ctx)
+	if err != nil {
+		return false, err
+	}
+	return n < int64(s.adminLimit), nil
+}
+
 func (s *Service) SetUserRole(ctx context.Context, admin *User, targetID int64, isAdmin bool) (*AdminUser, error) {
 	if !admin.Admin() {
 		return nil, ErrForbidden
@@ -320,6 +348,15 @@ func (s *Service) SetUserRole(ctx context.Context, admin *User, targetID int64, 
 		}
 		if err != nil {
 			return err
+		}
+		if isAdmin && u.Role != "admin" {
+			ok, err := s.hasAdminSeat(ctx, q)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return ErrAdminLimit
+			}
 		}
 		role := "member"
 		if isAdmin {

@@ -19,6 +19,9 @@ import (
 	"wada-feedback/internal/webhook"
 )
 
+// FreeAdminSeats is how many admins the hosted free plan includes.
+const FreeAdminSeats = 3
+
 type Options struct {
 	BaseURL       string
 	SiteName      string
@@ -28,14 +31,18 @@ type Options struct {
 	Webhook       webhook.Sender
 	WebhookURL    string
 	WebhookSecret string
+	Plan          string
+	UpgradeURL    string
 }
 
 type Service struct {
-	store *store.Store
-	mail  mail.Mailer
-	opts  Options
-	log   *slog.Logger
-	Now   func() time.Time // overridable in tests
+	store      *store.Store
+	mail       mail.Mailer
+	opts       Options
+	log        *slog.Logger
+	plan       string
+	adminLimit int
+	Now        func() time.Time // overridable in tests
 
 	// site_settings is read on nearly every request (private-board gate, site
 	// name, webhook config). Keep one immutable snapshot, refreshed by writes.
@@ -50,7 +57,14 @@ func New(st *store.Store, m mail.Mailer, opts Options, log *slog.Logger) *Servic
 	if opts.UploadsDir == "" {
 		opts.UploadsDir = filepath.Join(os.TempDir(), "wada-feedback-uploads")
 	}
-	return &Service{store: st, mail: m, opts: opts, log: log, Now: time.Now}
+	plan, adminLimit := opts.Plan, 0
+	if plan == "" {
+		plan = "standard"
+	}
+	if plan == "free" {
+		adminLimit = FreeAdminSeats
+	}
+	return &Service{store: st, mail: m, opts: opts, log: log, plan: plan, adminLimit: adminLimit, Now: time.Now}
 }
 
 func (s *Service) emitWebhook(ctx context.Context, eventType, postURL, text string, post *webhook.PostPayload, comment *webhook.CommentPayload) {
@@ -109,6 +123,7 @@ var (
 	ErrStatusExists       = newErr(KindConflict, "status_exists", "A status with that name already exists.")
 	ErrLastStatusKind     = newErr(KindConflict, "status_last_kind", "Each stage needs at least one status.")
 	ErrLastAdmin          = newErr(KindConflict, "last_admin", "At least one admin must remain.")
+	ErrAdminLimit         = newErr(KindConflict, "admin_limit", "This plan's admin seats are full. Upgrade to add more.")
 	ErrPostMerged         = newErr(KindConflict, "post_merged", "This idea was merged into another one.")
 	ErrPostNotDone        = newErr(KindConflict, "post_not_done", "Only shipped ideas can be added to the changelog.")
 	ErrPostHasMerged      = newErr(KindConflict, "post_has_merged", "This idea has merged duplicates. Ask an admin to delete it.")

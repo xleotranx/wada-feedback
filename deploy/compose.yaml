@@ -1,0 +1,24 @@
+# One team per stack. provision.sh copies this next to the generated .env.
+services:
+  # A fresh named volume is root-owned. Give it to the nonroot app before start.
+  init:
+    image: alpine:3.22
+    command: ["chown", "-R", "65532:65532", "/data"]
+    volumes:
+      - feedback-data:/data
+
+  feedback:
+    image: ${IMAGE:-wada-feedback:latest}
+    container_name: wada-${TENANT:?TENANT missing}
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:${PORT:?PORT missing}:8080"
+    volumes:
+      - feedback-data:/data
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+volumes:
+  feedback-data:

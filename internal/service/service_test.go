@@ -164,6 +164,81 @@ func TestMagicLinkAndRoles(t *testing.T) {
 	assertCode(t, err, "invalid_link")
 }
 
+func TestFreePlanAdminSeatLimit(t *testing.T) {
+	st, err := store.Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	fm := &fakeMail{}
+	svc := service.New(st, fm, service.Options{
+		BaseURL:       "http://localhost:8080",
+		SiteName:      "Acme Feedback",
+		AdminEmail:    "boss@acme.com, late@acme.com",
+		SessionSecret: "test-secret-0123456789abcdef0123456789abcdef",
+		UploadsDir:    t.TempDir(),
+		Plan:          "free",
+		UpgradeURL:    "https://example.test/upgrade",
+	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx := context.Background()
+	boss := signIn(t, svc, fm, "boss@acme.com")
+	first := signIn(t, svc, fm, "one@acme.com")
+	second := signIn(t, svc, fm, "two@acme.com")
+	third := signIn(t, svc, fm, "three@acme.com")
+
+	for _, u := range []*service.User{first, second} {
+		if _, err := svc.SetUserRole(ctx, boss, u.ID, true); err != nil {
+			t.Fatalf("promote: %v", err)
+		}
+	}
+	if _, err := svc.SetUserRole(ctx, boss, third.ID, true); !errors.Is(err, service.ErrAdminLimit) {
+		t.Fatalf("promote over limit: %v", err)
+	}
+	if _, err := svc.SetUserRole(ctx, boss, first.ID, true); err != nil {
+		t.Fatalf("re-promote existing admin: %v", err)
+	}
+	if _, err := svc.SetUserRole(ctx, boss, second.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetUserRole(ctx, boss, third.ID, true); err != nil {
+		t.Fatalf("promote after a seat opened: %v", err)
+	}
+
+	settings, err := svc.GetAdminSettings(ctx, boss)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.Plan != "free" || settings.AdminLimit != service.FreeAdminSeats || settings.UpgradeURL != "https://example.test/upgrade" {
+		t.Fatalf("settings plan = %+v", settings)
+	}
+
+	// A bootstrap admin cannot bypass the cap by signing in again.
+	if _, err := svc.SetUserRole(ctx, boss, boss.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	firstAgain := signIn(t, svc, fm, "one@acme.com")
+	if _, err := svc.SetUserRole(ctx, firstAgain, second.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	again := signIn(t, svc, fm, "boss@acme.com")
+	if again.IsAdmin {
+		t.Fatal("bootstrap sign-in exceeded the admin cap")
+	}
+	var admins int
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&admins); err != nil {
+		t.Fatal(err)
+	}
+	if admins != service.FreeAdminSeats {
+		t.Fatalf("admins = %d, want %d", admins, service.FreeAdminSeats)
+	}
+
+	// A new bootstrap address also joins as a member when every seat is taken.
+	late := signIn(t, svc, fm, "late@acme.com")
+	if late.IsAdmin {
+		t.Fatal("new bootstrap admin exceeded the admin cap")
+	}
+}
+
 func TestPostLifecycleAndRules(t *testing.T) {
 	svc, fm := newTestService(t)
 	ctx := context.Background()

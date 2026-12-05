@@ -42,6 +42,9 @@ type AdminSettings struct {
 	PrivateBoard        bool   `json:"privateBoard"`
 	AllowedDomains      string `json:"allowedDomains"`
 	EmbedOrigins        string `json:"embedOrigins"`
+	Plan                string `json:"plan"`
+	AdminLimit          int    `json:"adminLimit"`
+	UpgradeURL          string `json:"upgradeUrl,omitempty"`
 }
 
 type UpdateSettingsInput struct {
@@ -184,6 +187,9 @@ func (s *Service) GetAdminSettings(ctx context.Context, admin *User) (*AdminSett
 		PrivateBoard:        m[settingPrivateBoard] == "1",
 		AllowedDomains:      m[settingAllowedDomains],
 		EmbedOrigins:        m[settingEmbedOrigins],
+		Plan:                s.plan,
+		AdminLimit:          s.adminLimit,
+		UpgradeURL:          s.opts.UpgradeURL,
 	}, nil
 }
 

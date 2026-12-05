@@ -3,6 +3,7 @@ package config
 
 import (
 	"errors"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -18,6 +19,8 @@ type Config struct {
 	WebhookURL    string
 	WebhookSecret string
 	SiteName      string
+	Plan          string // standard (unlimited) | free (3 admin seats)
+	UpgradeURL    string // shown to free-plan admins when seats run out
 	Env           string // dev | prod
 	TrustProxy    bool   // trust X-Forwarded-For / X-Real-IP from a reverse proxy
 }
@@ -36,8 +39,19 @@ func Load() (Config, error) {
 		WebhookURL:    strings.TrimSpace(os.Getenv("WEBHOOK_URL")),
 		WebhookSecret: os.Getenv("WEBHOOK_SECRET"),
 		SiteName:      env("SITE_NAME", "Feedback"),
+		Plan:          env("PLAN", "standard"),
+		UpgradeURL:    strings.TrimSpace(os.Getenv("UPGRADE_URL")),
 		Env:           env("ENV", "dev"),
 		TrustProxy:    envBool("TRUST_PROXY"),
+	}
+	if c.Plan != "standard" && c.Plan != "free" {
+		return c, errors.New("PLAN must be standard or free")
+	}
+	if c.UpgradeURL != "" {
+		u, err := url.Parse(c.UpgradeURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "mailto") {
+			return c, errors.New("UPGRADE_URL must start with http://, https://, or mailto:")
+		}
 	}
 	if !c.IsDev() {
 		if len(c.SessionSecret) < 32 {

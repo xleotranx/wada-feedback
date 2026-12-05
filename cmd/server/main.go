@@ -78,6 +78,8 @@ func run() error {
 		Webhook:       wh,
 		WebhookURL:    cfg.WebhookURL,
 		WebhookSecret: cfg.WebhookSecret,
+		Plan:          cfg.Plan,
+		UpgradeURL:    cfg.UpgradeURL,
 	}, log)
 
 	if len(os.Args) > 1 && os.Args[1] == "seed" {
