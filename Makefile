@@ -10,6 +10,7 @@ dev:
 # Build the SPA into web/dist, then embed it into one static Go binary.
 build:
 	cd web && npm run build
+	touch web/dist/.gitkeep
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/feedback ./cmd/server
 
 # Regenerate sqlc queries (uses isolated tools/go.mod to keep root go.mod lean).
@@ -18,6 +19,7 @@ gen:
 
 # Run backend and frontend test suites.
 test:
+	mkdir -p web/dist && touch web/dist/.gitkeep
 	go test -race ./...
 	cd web && npm run typecheck && npm test
 
