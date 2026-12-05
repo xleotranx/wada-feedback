@@ -17,6 +17,7 @@ import type {
   Category,
   Comment,
   FollowResult,
+  ImportReport,
   Me,
   NotificationPage,
   Post,
@@ -398,6 +399,22 @@ function refreshStatuses(qc: QueryClient) {
   ]) {
     qc.invalidateQueries({ queryKey })
   }
+}
+
+export function usePreviewImport() {
+  return useMutation({
+    mutationFn: (input: { ideas: string; comments: string }) =>
+      api.post<ImportReport>('/admin/import/preview', input),
+  })
+}
+
+export function useRunImport() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { ideas: string; comments: string }) =>
+      api.post<ImportReport>('/admin/import', input),
+    onSuccess: () => refreshStatuses(qc),
+  })
 }
 
 export function useCreateStatus() {

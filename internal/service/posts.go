@@ -773,11 +773,22 @@ func (s *Service) MergePost(ctx context.Context, admin *User, sourceID, targetID
 		}); err != nil {
 			return err
 		}
+		// Imported ideas keep their vote total without vote rows, so a
+		// recalculation would erase it. Add the source total minus the voters
+		// who already count for the target.
+		overlap, err := q.CountVoteOverlap(ctx, db.CountVoteOverlapParams{
+			SourceID: sourceID, TargetID: targetID,
+		})
+		if err != nil {
+			return err
+		}
 		if err := q.MergeVotes(ctx, db.MergeVotesParams{TargetID: targetID, SourceID: sourceID}); err != nil {
 			return err
 		}
-		if err := q.RecalcVoteCount(ctx, targetID); err != nil {
-			return err
+		if delta := src.VoteCount - overlap; delta != 0 {
+			if _, err := q.AddVoteCount(ctx, db.AddVoteCountParams{Delta: delta, ID: targetID}); err != nil {
+				return err
+			}
 		}
 		// Followers belong to the surviving idea, not the duplicate.
 		if err := q.CopyPostFollows(ctx, db.CopyPostFollowsParams{TargetID: targetID, SourceID: sourceID}); err != nil {

@@ -124,6 +124,8 @@ func NewRouter(o Options) http.Handler {
 				r.Post("/admin/statuses", h.CreateStatus)
 				r.Patch("/admin/statuses/{slug}", h.RenameStatus)
 				r.Delete("/admin/statuses/{slug}", h.DeleteStatus)
+				r.Post("/admin/import/preview", h.PreviewImport)
+				r.Post("/admin/import", h.RunImport)
 				r.Get("/admin/users", h.ListUsers)
 				r.Patch("/admin/users/{id}/role", h.SetUserRole)
 			})

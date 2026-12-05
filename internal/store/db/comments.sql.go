@@ -59,6 +59,30 @@ func (q *Queries) GetComment(ctx context.Context, id int64) (Comment, error) {
 	return i, err
 }
 
+const importComment = `-- name: ImportComment :one
+INSERT INTO comments (post_id, author_id, body, created_at) VALUES (?, ?, ?, ?)
+RETURNING id
+`
+
+type ImportCommentParams struct {
+	PostID    int64
+	AuthorID  int64
+	Body      string
+	CreatedAt int64
+}
+
+func (q *Queries) ImportComment(ctx context.Context, arg ImportCommentParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, importComment,
+		arg.PostID,
+		arg.AuthorID,
+		arg.Body,
+		arg.CreatedAt,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
 const listCommentSubscribers = `-- name: ListCommentSubscribers :many
 SELECT DISTINCT u.id, u.email, u.lang
 FROM users u

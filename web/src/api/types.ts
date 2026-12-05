@@ -109,6 +109,19 @@ export interface StatusResult extends Post {
   changelogPublished: boolean
 }
 
+export interface ImportReport {
+  ideas: number
+  comments: number
+  skipped: number
+  statusCounts: Record<string, number>
+  unknownStatuses?: Record<string, number>
+  newCategories?: string[]
+  warnings?: string[]
+  errors?: string[]
+  categoriesCreated?: number
+  usersCreated?: number
+}
+
 export interface TriageBucket {
   count: number
   posts: Post[]

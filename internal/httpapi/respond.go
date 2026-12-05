@@ -60,10 +60,23 @@ func (h *Handler) serverError(w http.ResponseWriter, r *http.Request, err error)
 
 // decode reads a JSON body (max 64 KB, unknown fields rejected).
 func decode(w http.ResponseWriter, r *http.Request, dst any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	return decodeBody(w, r, dst, maxBodyBytes, false)
+}
+
+// decodeLimit is decode with a larger cap for admin bulk operations.
+func decodeLimit(w http.ResponseWriter, r *http.Request, dst any, limit int64) error {
+	return decodeBody(w, r, dst, limit, true)
+}
+
+func decodeBody(w http.ResponseWriter, r *http.Request, dst any, limit int64, bulk bool) error {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
+		var maxErr *http.MaxBytesError
+		if bulk && errors.As(err, &maxErr) {
+			return &service.Error{Kind: service.KindInvalid, Code: "import_too_large", Message: "That import is too large. Split it into smaller files."}
+		}
 		return &service.Error{Kind: service.KindInvalid, Code: "invalid_json", Message: "The request body is not valid."}
 	}
 	return nil

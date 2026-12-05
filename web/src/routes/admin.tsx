@@ -9,19 +9,21 @@ import {
   useCreateStatus,
   useDeleteCategory,
   useDeleteStatus,
+  usePreviewImport,
+  useRunImport,
   useRenameStatus,
   useSetUserRole,
   useTestWebhook,
   useUpdateAdminSettings,
   useUpdateCategory,
 } from '../api/queries'
-import { STATUS_KINDS, type AdminSettings, type AdminUser, type Category, type StatusDef, type StatusKind } from '../api/types'
+import { STATUS_KINDS, type AdminSettings, type AdminUser, type Category, type ImportReport, type StatusDef, type StatusKind } from '../api/types'
 import { Button } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
 import { fieldClass, Input } from '../components/Field'
 import { ArrowLeftIcon } from '../components/Icons'
 import { toast } from '../components/Toast'
-import { useT } from '../i18n'
+import { statusText, useT } from '../i18n'
 import { useDocumentTitle } from '../router'
 import s from './admin.module.css'
 
@@ -86,6 +88,7 @@ function AdminContent({
         <SettingsForm key={JSON.stringify(settings)} initial={settings} />
         <CategoriesCard categories={categories} />
         <StatusesCard statuses={statuses} />
+        <ImportCard statuses={statuses} />
         <EmbedCard />
         <TeamCard users={users} currentUserId={currentUserId} />
       </div>
@@ -549,6 +552,219 @@ function StatusRow({
         </div>
       )}
     </div>
+  )
+}
+
+const IDEAS_TEMPLATE =
+  [
+    'title,body,status,category,votes,author_email,author_name,response,created_at',
+    '"Dark mode","Easier on the eyes at night.","planned","Design",12,"customer@example.com","Lan","We are on it.","2025-01-02"',
+  ].join('\n') + '\n'
+
+const COMMENTS_TEMPLATE =
+  [
+    'post_title,body,author_email,author_name,created_at',
+    '"Dark mode","Please ship this.","teammate@example.com","Minh","2025-01-03"',
+  ].join('\n') + '\n'
+
+function downloadFile(name: string, content: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+function ImportCard({ statuses }: { statuses: StatusDef[] }) {
+  const t = useT()
+  const [ideasName, setIdeasName] = useState('')
+  const [commentsName, setCommentsName] = useState('')
+  const [ideas, setIdeas] = useState('')
+  const [comments, setComments] = useState('')
+  const [report, setReport] = useState<ImportReport | null>(null)
+  const [imported, setImported] = useState(false)
+  const preview = usePreviewImport()
+  const run = useRunImport()
+
+  async function readFile(file: File | undefined, setText: (value: string) => void, setName: (value: string) => void) {
+    if (!file) return
+    if (file.size > 8_000_000) {
+      toast.error(t('adminConsole.importFileTooLarge'))
+      return
+    }
+    const text = await file.text()
+    setText(text)
+    setName(file.name)
+    setReport(null)
+    setImported(false)
+  }
+
+  function labelFor(slug: string) {
+    const status = statuses.find((s) => s.slug === slug)
+    return status ? statusText(status.name, status.kind) : slug
+  }
+
+  function onPreview() {
+    if (!ideas.trim()) {
+      toast.error(t('adminConsole.importChooseIdeas'))
+      return
+    }
+    preview.mutate({ ideas, comments }, { onSuccess: setReport, onError: (err) => toast.error(err.message) })
+  }
+
+  function onImport() {
+    run.mutate(
+      { ideas, comments },
+      {
+        onSuccess: (result) => {
+          setReport(result)
+          setImported(true)
+          setIdeas('')
+          setComments('')
+          setIdeasName('')
+          setCommentsName('')
+          toast.info(t('adminConsole.importDone', { ideas: result.ideas, comments: result.comments }))
+        },
+        onError: (err) => toast.error(err.message),
+      },
+    )
+  }
+
+  const openStatus = statuses.find((s) => s.kind === 'open')
+  const statusesUsed = report ? Object.entries(report.statusCounts) : []
+  const unknown = report?.unknownStatuses ? Object.entries(report.unknownStatuses) : []
+
+  return (
+    <section className={s.card}>
+      <h2 className={s.sectionTitle}>{t('adminConsole.import')}</h2>
+      <p className="muted small">{t('adminConsole.importHint')}</p>
+      <div className={s.importFiles}>
+        <label className={s.fileField}>
+          <span>{t('adminConsole.importIdeasFile')}</span>
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              void readFile(file, setIdeas, setIdeasName)
+              e.currentTarget.value = ''
+            }}
+          />
+          {ideasName && <span className={s.fileName}>{ideasName}</span>}
+        </label>
+        <label className={s.fileField}>
+          <span>{t('adminConsole.importCommentsFile')}</span>
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              void readFile(file, setComments, setCommentsName)
+              e.currentTarget.value = ''
+            }}
+          />
+          {commentsName && <span className={s.fileName}>{commentsName}</span>}
+        </label>
+      </div>
+      <div className={s.templateLinks}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => downloadFile('ideas-template.csv', IDEAS_TEMPLATE)}
+        >
+          {t('adminConsole.importIdeasTemplate')}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => downloadFile('comments-template.csv', COMMENTS_TEMPLATE)}
+        >
+          {t('adminConsole.importCommentsTemplate')}
+        </Button>
+      </div>
+      <div className={s.importActions}>
+        <Button
+          type="button"
+          variant="secondary"
+          loading={preview.isPending}
+          disabled={!ideas.trim()}
+          onClick={onPreview}
+        >
+          {t('adminConsole.importPreview')}
+        </Button>
+        <Button
+          type="button"
+          loading={run.isPending}
+          disabled={!report || report.ideas === 0 || imported}
+          onClick={onImport}
+        >
+          {t('adminConsole.importRun')}
+        </Button>
+      </div>
+      {report && (
+        <div className={s.importSummary} role="status">
+          <p>{t('adminConsole.importReady', { ideas: report.ideas, comments: report.comments })}</p>
+          {report.skipped > 0 && (
+            <p className="muted small">{t('adminConsole.importSkipped', { n: report.skipped })}</p>
+          )}
+          {statusesUsed.length > 0 && (
+            <p className="muted small">
+              {t('adminConsole.importStatuses')}:{' '}
+              {statusesUsed.map(([slug, n]) => labelFor(slug) + ' x ' + n).join(', ')}
+            </p>
+          )}
+          {unknown.length > 0 && (
+            <p className="muted small">
+              {t('adminConsole.importUnknown', {
+                status: openStatus ? statusText(openStatus.name, openStatus.kind) : 'Open',
+                names: unknown.map(([name, n]) => name + ' (' + n + ')').join(', '),
+              })}
+            </p>
+          )}
+          {report.newCategories && report.newCategories.length > 0 && (
+            <p className="muted small">
+              {t('adminConsole.importNewCategories', { names: report.newCategories.join(', ') })}
+            </p>
+          )}
+          {imported && (
+            <>
+              <p>{t('adminConsole.importDone', { ideas: report.ideas, comments: report.comments })}</p>
+              {((report.categoriesCreated ?? 0) + (report.usersCreated ?? 0) > 0) && (
+                <p className="muted small">
+                  {t('adminConsole.importCreated', {
+                    categories: report.categoriesCreated ?? 0,
+                    users: report.usersCreated ?? 0,
+                  })}
+                </p>
+              )}
+            </>
+          )}
+          {report.warnings && report.warnings.length > 0 && (
+            <>
+              <p className="small">{t('adminConsole.importWarnings')}</p>
+              <ul className={s.importWarnings}>
+                {report.warnings.map((warning, i) => (
+                  <li key={`${i}-${warning}`}>{warning}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          {report.errors && report.errors.length > 0 && (
+            <>
+              <p className="small">{t('adminConsole.importErrors')}</p>
+              <ul className={s.importErrors}>
+                {report.errors.map((error, i) => (
+                  <li key={`${i}-${error}`}>{error}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+    </section>
   )
 }
 

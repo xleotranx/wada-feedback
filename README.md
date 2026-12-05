@@ -22,6 +22,7 @@ file. No Redis, no queue, no external services.
 - **Admin settings (`/admin/settings`)** — customize site name & board hero copy, manage topics/categories and statuses, configure webhooks & private-board/domain rules, promote admins, and copy the embed widget snippet.
 - **Embeddable widget** — drop `<script src="…/widget.js" defer></script>` on any site to open `/embed` in a modal (guarded by configured `embedOrigins` CSP `frame-ancestors`).
 - **Triage tools** — merge duplicate posts (transferring unique votes and linking the duplicate) and post on behalf of a customer so they receive status updates.
+- **CSV import** — bring ideas, vote counts, official responses, and comments from a CSV export. Preview first; statuses map automatically and missing topics are created.
 - **Light and dark** — follows your system theme; the header toggle overrides it and is remembered.
 - **English and Vietnamese** — UI and notification emails in both languages.
 - **Guardrails** — closed/merged ideas stop accepting votes (comments are admin-only), plus rate limits, security headers, and request-body caps.
@@ -85,6 +86,23 @@ ADMIN_EMAIL=you@example.com make dev
 rm feedback.db
 make seed
 ```
+
+## Switching from another tool
+
+Admins can import from **Settings → Import**. Download the CSVs on that card, fill
+or export them, preview the result, then import.
+
+- **Ideas CSV** — title is required. Optional: body, status, category, votes,
+  author_email, author_name, response, created_at.
+- **Comments CSV** — post_title and body are required. Optional: author_email,
+  author_name, created_at.
+
+Common export column names (description, details, upvotes, created, topic,
+state, ...) are recognized. Statuses match by name, slug, stage, or common
+labels such as "Under review" and "Shipped"; unknown values become the first
+Open status. Missing topics are created. Vote counts are preserved, but
+individual voter identities are not imported. Imported rows do not send emails
+or webhooks. Re-running an import creates duplicates, so preview first.
 
 ## Configuration
 
@@ -182,6 +200,8 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share o
 | `POST` / `PATCH` / `DELETE` | `/api/admin/categories` | admin | Create, update, or delete topic categories |
 | `POST` | `/api/admin/statuses` | admin | Create a status in a stage |
 | `PATCH` / `DELETE` | `/api/admin/statuses/{slug}` | admin | Rename a status, or delete it with `moveTo` to remap ideas |
+| `POST` | `/api/admin/import/preview` | admin | Parse ideas/comments CSV; report counts, status mapping, and rows to skip |
+| `POST` | `/api/admin/import` | admin | Import valid CSV rows in one transaction |
 | `GET` / `PATCH` | `/api/admin/users` | admin | List users and promote/demote admins |
 
 `*` Public routes return `401` when **Private workspace** is enabled in `/admin/settings`.

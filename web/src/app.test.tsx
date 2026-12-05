@@ -107,6 +107,7 @@ describe('i18n', () => {
     expect(t('comments.other', { n: 3 })).toBe('3 bình luận')
     expect(errorText('post_closed')).toBe('Ý tưởng này đã đóng nên không thể bình chọn hay bình luận.')
     expect(errorText('some_new_code', 'Server said no.')).toBe('Server said no.')
+    expect(errorText('invalid_import', 'The ideas CSV needs a title column.')).toBe('The ideas CSV needs a title column.')
     expect(document.documentElement.lang).toBe('vi')
   })
 })
@@ -682,6 +683,76 @@ describe('AdminPage', () => {
     expect(moveTo.value).toBe('planned')
     fireEvent.click(within(q1Row).getByRole('button', { name: 'Yes, delete' }))
     await waitFor(() => expect(deleted).toEqual({ moveTo: 'planned' }))
+  })
+
+  it('previews and imports ideas from a CSV', async () => {
+    let previewBody: Record<string, unknown> | undefined
+    let importBody: Record<string, unknown> | undefined
+    const csv = 'title,status\nDark mode,planned\n'
+    const statuses = [
+      { slug: 'open', name: '', kind: 'open', position: 0, postCount: 0 },
+      { slug: 'planned', name: '', kind: 'planned', position: 0, postCount: 0 },
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') {
+          return json({
+            user: { id: 1, email: 'boss@acme.com', name: 'Boss', isAdmin: true, notify: true },
+            siteName: 'Acme',
+            site: { siteName: 'Acme', privateBoard: false, categories: [], statuses },
+          })
+        }
+        if (url === '/api/admin/settings') {
+          return json({
+            siteName: 'Acme', heroTitle: '', heroLead: '', webhookUrl: '', webhookSecretSet: false,
+            notifyAdminsNewPost: true, privateBoard: false, allowedDomains: '', embedOrigins: '',
+          })
+        }
+        if (url === '/api/admin/users') return json({ users: [] })
+        if (url === '/api/admin/import/preview' && init?.method === 'POST') {
+          previewBody = JSON.parse(String(init.body)) as Record<string, unknown>
+          return json({
+            ideas: 1, comments: 1, skipped: 0, statusCounts: { planned: 1 },
+            newCategories: ['Design'], errors: [],
+          })
+        }
+        if (url === '/api/admin/import' && init?.method === 'POST') {
+          importBody = JSON.parse(String(init.body)) as Record<string, unknown>
+          return json({
+            ideas: 1, comments: 1, skipped: 0, statusCounts: { planned: 1 },
+            categoriesCreated: 1, usersCreated: 0,
+          })
+        }
+        throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
+      }),
+    )
+
+    const view = render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <AdminPage />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+    const scope = within(view.container)
+
+    const input = (await scope.findByLabelText('Ideas CSV (required)')) as HTMLInputElement
+    const file = new File([csv], 'ideas.csv', { type: 'text/csv' })
+    Object.defineProperty(file, 'text', { value: () => Promise.resolve(csv) })
+    fireEvent.change(input, { target: { files: [file] } })
+
+    const previewButton = scope.getByRole('button', { name: 'Preview import' }) as HTMLButtonElement
+    await waitFor(() => expect(previewButton.disabled).toBe(false))
+    fireEvent.click(previewButton)
+    await waitFor(() => expect(previewBody?.ideas).toBe(csv))
+    expect(scope.getByText('Ready: 1 ideas, 1 comments.')).toBeTruthy()
+    expect(scope.getByText(/New topics: Design/)).toBeTruthy()
+
+    fireEvent.click(scope.getByRole('button', { name: 'Import now' }))
+    await waitFor(() => expect(importBody?.ideas).toBe(csv))
+    expect(await scope.findByText('Imported 1 ideas and 1 comments.')).toBeTruthy()
   })
 })
 

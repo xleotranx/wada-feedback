@@ -57,6 +57,25 @@ func (q *Queries) CountPostsByAuthorSince(ctx context.Context, arg CountPostsByA
 	return count, err
 }
 
+const countVoteOverlap = `-- name: CountVoteOverlap :one
+SELECT COUNT(*)
+FROM votes s
+JOIN votes t ON t.user_id = s.user_id
+WHERE s.post_id = ?1 AND t.post_id = ?2
+`
+
+type CountVoteOverlapParams struct {
+	SourceID int64
+	TargetID int64
+}
+
+func (q *Queries) CountVoteOverlap(ctx context.Context, arg CountVoteOverlapParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countVoteOverlap, arg.SourceID, arg.TargetID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createPost = `-- name: CreatePost :one
 INSERT INTO posts (author_id, category_id, title, body, status, status_key)
 VALUES (?, ?, ?, ?, ?, ?)
@@ -209,7 +228,7 @@ func (q *Queries) GetPost(ctx context.Context, arg GetPostParams) (GetPostRow, e
 }
 
 const getPostMeta = `-- name: GetPostMeta :one
-SELECT id, author_id, status, status_key, title, response, response_by, category_id, merged_into_id, changelog_published_at FROM posts WHERE id = ?
+SELECT id, author_id, status, status_key, title, response, response_by, vote_count, category_id, merged_into_id, changelog_published_at FROM posts WHERE id = ?
 `
 
 type GetPostMetaRow struct {
@@ -220,6 +239,7 @@ type GetPostMetaRow struct {
 	Title                string
 	Response             string
 	ResponseBy           sql.NullInt64
+	VoteCount            int64
 	CategoryID           sql.NullInt64
 	MergedIntoID         sql.NullInt64
 	ChangelogPublishedAt sql.NullInt64
@@ -236,11 +256,53 @@ func (q *Queries) GetPostMeta(ctx context.Context, id int64) (GetPostMetaRow, er
 		&i.Title,
 		&i.Response,
 		&i.ResponseBy,
+		&i.VoteCount,
 		&i.CategoryID,
 		&i.MergedIntoID,
 		&i.ChangelogPublishedAt,
 	)
 	return i, err
+}
+
+const importPost = `-- name: ImportPost :one
+INSERT INTO posts (
+    author_id, category_id, title, body, status, status_key,
+    response, response_by, vote_count, comment_count, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+RETURNING id
+`
+
+type ImportPostParams struct {
+	AuthorID   int64
+	CategoryID sql.NullInt64
+	Title      string
+	Body       string
+	Status     string
+	StatusKey  sql.NullString
+	Response   string
+	ResponseBy sql.NullInt64
+	VoteCount  int64
+	CreatedAt  int64
+	UpdatedAt  int64
+}
+
+func (q *Queries) ImportPost(ctx context.Context, arg ImportPostParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, importPost,
+		arg.AuthorID,
+		arg.CategoryID,
+		arg.Title,
+		arg.Body,
+		arg.Status,
+		arg.StatusKey,
+		arg.Response,
+		arg.ResponseBy,
+		arg.VoteCount,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertVote = `-- name: InsertVote :execrows
@@ -436,17 +498,6 @@ type PublishPostChangelogParams struct {
 
 func (q *Queries) PublishPostChangelog(ctx context.Context, arg PublishPostChangelogParams) error {
 	_, err := q.db.ExecContext(ctx, publishPostChangelog, arg.ChangelogPublishedAt, arg.ID)
-	return err
-}
-
-const recalcVoteCount = `-- name: RecalcVoteCount :exec
-UPDATE posts
-SET vote_count = (SELECT COUNT(*) FROM votes WHERE post_id = ?1)
-WHERE id = ?1
-`
-
-func (q *Queries) RecalcVoteCount(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, recalcVoteCount, id)
 	return err
 }
 

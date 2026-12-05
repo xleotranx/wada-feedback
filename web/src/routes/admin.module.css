@@ -194,3 +194,60 @@
     padding: var(--sp-5);
   }
 }
+
+.importFiles {
+  display: grid;
+  gap: var(--sp-3);
+}
+
+.fileField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  font-size: var(--fs-sm);
+}
+
+.fileField input {
+  font-size: var(--fs-sm);
+}
+
+.fileName {
+  color: var(--subtle);
+  font-size: var(--fs-xs);
+}
+
+.templateLinks,
+.importActions {
+  display: flex;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.importSummary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.importSummary p {
+  margin: 0;
+}
+
+.importWarnings,
+.importErrors {
+  margin: 0;
+  padding-left: var(--sp-5);
+  font-size: var(--fs-sm);
+}
+
+.importWarnings {
+  color: var(--muted);
+}
+
+.importErrors {
+  color: var(--danger);
+}

@@ -23,7 +23,7 @@ LEFT JOIN statuses st ON st.slug = p.status_key
 WHERE p.id = @id;
 
 -- name: GetPostMeta :one
-SELECT id, author_id, status, status_key, title, response, response_by, category_id, merged_into_id, changelog_published_at FROM posts WHERE id = ?;
+SELECT id, author_id, status, status_key, title, response, response_by, vote_count, category_id, merged_into_id, changelog_published_at FROM posts WHERE id = ?;
 
 -- name: UpdatePost :exec
 UPDATE posts SET title = ?, body = ?, category_id = ?, updated_at = unixepoch() WHERE id = ?;
@@ -74,10 +74,11 @@ UPDATE posts SET merged_into_id = @target_id WHERE merged_into_id = @source_id;
 -- name: ListMergedSourceIDs :many
 SELECT id FROM posts WHERE merged_into_id = ? ORDER BY id;
 
--- name: RecalcVoteCount :exec
-UPDATE posts
-SET vote_count = (SELECT COUNT(*) FROM votes WHERE post_id = @id)
-WHERE id = @id;
+-- name: CountVoteOverlap :one
+SELECT COUNT(*)
+FROM votes s
+JOIN votes t ON t.user_id = s.user_id
+WHERE s.post_id = @source_id AND t.post_id = @target_id;
 
 -- name: SetPostMergedInto :exec
 UPDATE posts SET merged_into_id = ?, updated_at = unixepoch() WHERE id = ?;
@@ -105,3 +106,10 @@ FROM users u
 WHERE u.notify_status = 1
   AND (u.id = (SELECT author_id FROM posts WHERE posts.id = @post_id)
        OR u.id IN (SELECT user_id FROM votes WHERE votes.post_id = @post_id));
+
+-- name: ImportPost :one
+INSERT INTO posts (
+    author_id, category_id, title, body, status, status_key,
+    response, response_by, vote_count, comment_count, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+RETURNING id;

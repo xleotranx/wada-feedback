@@ -302,6 +302,23 @@ func TestHTTPFlow(t *testing.T) {
 		t.Fatalf("delete last status of a stage: %d", res.StatusCode)
 	}
 
+	// CSV import previews and imports ideas without sending notifications.
+	if res, out := do("POST", "/api/admin/import/preview", map[string]string{
+		"ideas": "title,status,votes\n\"Imported idea\",planned,7\n",
+	}); res.StatusCode != http.StatusOK || out["ideas"] != float64(1) {
+		t.Fatalf("import preview: %d %+v", res.StatusCode, out)
+	}
+	if res, out := do("POST", "/api/admin/import", map[string]string{
+		"ideas": "title,status,votes\n\"Imported idea\",planned,7\n",
+	}); res.StatusCode != http.StatusOK || out["ideas"] != float64(1) {
+		t.Fatalf("import: %d %+v", res.StatusCode, out)
+	}
+	if res, out := do("GET", "/api/posts?q=Imported", nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("imported post lookup: %d", res.StatusCode)
+	} else if posts := out["posts"].([]any); len(posts) != 1 || posts[0].(map[string]any)["votes"] != float64(7) {
+		t.Fatalf("imported post: %+v", out)
+	}
+
 	// Only shipped ideas can be published, and the changelog is a public list.
 	if res, _ := do("PUT", "/api/posts/1/changelog", map[string]bool{"published": true}); res.StatusCode != http.StatusConflict {
 		t.Fatalf("publish open idea: %d", res.StatusCode)
