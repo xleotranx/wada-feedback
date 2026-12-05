@@ -104,7 +104,10 @@ var (
 	ErrCommentGone        = newErr(KindNotFound, "comment_not_found", "We couldn't find that comment.")
 	ErrAttachmentNotFound = newErr(KindNotFound, "attachment_not_found", "We couldn't find that image.")
 	ErrCategoryNotFound   = newErr(KindNotFound, "category_not_found", "We couldn't find that category.")
+	ErrStatusNotFound     = newErr(KindNotFound, "status_not_found", "We couldn't find that status.")
 	ErrUserNotFound       = newErr(KindNotFound, "user_not_found", "We couldn't find that user.")
+	ErrStatusExists       = newErr(KindConflict, "status_exists", "A status with that name already exists.")
+	ErrLastStatusKind     = newErr(KindConflict, "status_last_kind", "Each stage needs at least one status.")
 	ErrLastAdmin          = newErr(KindConflict, "last_admin", "At least one admin must remain.")
 	ErrPostMerged         = newErr(KindConflict, "post_merged", "This idea was merged into another one.")
 	ErrPostNotDone        = newErr(KindConflict, "post_not_done", "Only shipped ideas can be added to the changelog.")
@@ -122,6 +125,8 @@ func isNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }
 
 // ---- shared DTOs (encoded as JSON by the HTTP layer) ----
 
+// Status is a status slug. The five defaults use the same slug as their kind,
+// so old board URLs (?status=planned) keep working after custom statuses exist.
 type Status string
 
 const (
@@ -132,16 +137,28 @@ const (
 	StatusDeclined   Status = "declined"
 )
 
-func (s Status) Valid() bool {
-	switch s {
-	case StatusOpen, StatusPlanned, StatusInProgress, StatusDone, StatusDeclined:
+// StatusKind is the fixed behavior behind a status. Admins may rename a status
+// or add another one to a kind, but never move it between kinds.
+type StatusKind string
+
+const (
+	KindOpen       StatusKind = "open"
+	KindPlanned    StatusKind = "planned"
+	KindInProgress StatusKind = "in_progress"
+	KindDone       StatusKind = "done"
+	KindDeclined   StatusKind = "declined"
+)
+
+func (k StatusKind) Valid() bool {
+	switch k {
+	case KindOpen, KindPlanned, KindInProgress, KindDone, KindDeclined:
 		return true
 	}
 	return false
 }
 
 // Closed posts lock voting and commenting.
-func (s Status) Closed() bool { return s == StatusDone || s == StatusDeclined }
+func (k StatusKind) Closed() bool { return k == KindDone || k == KindDeclined }
 
 type User struct {
 	ID      int64  `json:"id"`

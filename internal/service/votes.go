@@ -26,7 +26,7 @@ func (s *Service) ToggleVote(ctx context.Context, u *User, postID int64) (*VoteR
 		if meta.MergedIntoID.Valid {
 			return ErrPostMerged
 		}
-		if Status(meta.Status).Closed() {
+		if StatusKind(meta.Status).Closed() {
 			return ErrPostClosed
 		}
 		removed, err := q.DeleteVote(ctx, db.DeleteVoteParams{PostID: postID, UserID: u.ID})

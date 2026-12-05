@@ -89,7 +89,7 @@ function ChangelogFeed() {
       {posts.length === CHANGELOG_LIMIT && (
         <p className="muted small">
           {t('changelog.showingLatest', { n: CHANGELOG_LIMIT })}{' '}
-          <Link href={buildUrl('/', { status: 'done', sort: 'new' })}>
+          <Link href={buildUrl('/', { statusKind: 'done', sort: 'new' })}>
             {t('roadmap.allShipped')} →
           </Link>
         </p>

@@ -13,20 +13,23 @@ file. No Redis, no queue, no external services.
 - **Share an idea (draft-first)** — title + Markdown description + topic + up to 3 photos/screenshots (click, drop, or paste), with similar ideas suggested while typing. Visitors can write their draft first and verify by email at the bottom.
 - **Image attachments** — PNG, JPEG, and GIF uploads resized (≤1600 px) and re-encoded in pure Go (stripping EXIF metadata), stored alongside SQLite.
 - **Vote & Discuss** — one vote per member per idea with optimistic UI updates, plus flat comments with optional image attachments. Post bodies, comments, and official responses support a safe Markdown subset (bold, italic, links, lists, quotes, code, fenced code blocks).
-- **Follow & in-app inbox** — follow an idea without voting; replies and status changes land in a notification inbox with an unread badge in the header.
+- **Follow & in-app inbox** — follow an idea without voting; replies, official responses, and status changes land in a notification inbox with an unread badge in the header.
 - **Roadmap** — ideas grouped into Planned / In progress / Done (newest shipped first); admins move a card between columns in place, and each column links to the full list on the board.
 - **Changelog** — admins publish shipped ideas to a public **What's new** page; each entry shows the official response, images, and a link back to the idea. The embed widget has a matching tab.
-- **Passwordless sign-in** — email a one-time magic link; no passwords, no OAuth setup. Supports multiple admins (`ADMIN_EMAIL` comma-separated or promoted in `/admin`) and optional email-domain allowlists.
-- **Two-way notifications & webhooks** — email alerts for admins on new posts, authors/commenters on replies, and voters on status changes (with one-click unsubscribe), plus HMAC-signed JSON webhooks (`post.created`, `comment.created`, `post.status_changed`) for Slack, Discord, Teams, or n8n.
-- **Admin console (`/admin`)** — customize site name & board hero copy, manage topics/categories, configure webhooks & private-board/domain rules, promote admins, and copy the embed widget snippet.
+- **Passwordless sign-in** — email a one-time magic link; no passwords, no OAuth setup. Supports multiple admins (`ADMIN_EMAIL` comma-separated or promoted in `/admin/settings`) and optional email-domain allowlists.
+- **Two-way notifications & webhooks** — email alerts for admins on new posts, authors/commenters on replies, and voters on official responses and status changes (with one-click unsubscribe), plus HMAC-signed JSON webhooks (`post.created`, `comment.created`, `post.status_changed`) for Slack, Discord, Teams, or n8n.
+- **Triage queue (`/admin`)** — new ideas, ideas with comments and no official response, stale planned work, and shipped ideas waiting for a release note in one queue; one save sets the status/response (and emails the author and voters when either changes), and can publish the changelog. Publishing requires an official response, which becomes the release note. Members get a receipt as soon as they post.
+- **Admin settings (`/admin/settings`)** — customize site name & board hero copy, manage topics/categories and statuses, configure webhooks & private-board/domain rules, promote admins, and copy the embed widget snippet.
 - **Embeddable widget** — drop `<script src="…/widget.js" defer></script>` on any site to open `/embed` in a modal (guarded by configured `embedOrigins` CSP `frame-ancestors`).
 - **Triage tools** — merge duplicate posts (transferring unique votes and linking the duplicate) and post on behalf of a customer so they receive status updates.
 - **Light and dark** — follows your system theme; the header toggle overrides it and is remembered.
 - **English and Vietnamese** — UI and notification emails in both languages.
 - **Guardrails** — closed/merged ideas stop accepting votes (comments are admin-only), plus rate limits, security headers, and request-body caps.
 
-Statuses: `open` → `planned` → `in_progress` → `done`, or `declined`. `done` and `declined`
-are closed; admins can reopen and move freely between statuses.
+Statuses are named stages. Each has a fixed behavior — `open`, `planned`, `in_progress`, `done`,
+or `declined` — and an editable name. Admins can rename a status or add another one to a
+stage; deleting a status asks where its ideas should move (same stage only). `done` and
+`declined` are closed; admins can reopen and move freely between statuses.
 
 ## Stack
 
@@ -96,7 +99,7 @@ Everything is configured through environment variables; there is no config file.
 | `SESSION_SECRET` | _(empty)_ | HMAC key for token hashes. **Required** (≥ 32 chars) when `ENV=prod` |
 | `ADMIN_EMAIL` | _(empty)_ | Comma-separated email address(es) granted the admin role on sign-in |
 | `SMTP_URL` | _(empty)_ | `smtp://user:pass@host:587?from=Feedback%20<hello@example.com>`; empty = console mailer. **Required** when `ENV=prod` |
-| `WEBHOOK_URL` | _(empty)_ | Default outbound webhook URL (can also be edited in `/admin`) |
+| `WEBHOOK_URL` | _(empty)_ | Default outbound webhook URL (can also be edited in `/admin/settings`) |
 | `WEBHOOK_SECRET` | _(empty)_ | Optional HMAC-SHA256 secret sent in `X-Webhook-Signature` |
 | `SITE_NAME` | `Feedback` | Product name shown in the UI and emails |
 | `ENV` | `dev` | `dev` or `prod`; production enables JSON logs and stricter config checks |
@@ -148,13 +151,14 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share o
 | `GET` | `/api/auth/verify?token=…` | public | Consume link, set session, redirect |
 | `GET` | `/api/unsubscribe?u=…&token=…` | public | Opt out of status emails, redirect |
 | `POST` | `/api/auth/logout` | public | Clear session |
-| `GET` | `/api/posts` | public | List ideas (`sort=top\|new`, `status`, `q`, `cursor`) |
+| `GET` | `/api/posts` | public | List ideas (`sort=top\|new`, `status`, `statusKind`, `q`, `cursor`) |
 | `GET` | `/api/posts/similar` | public | Similar ideas by title (`q`) |
 | `GET` | `/api/posts/{id}` | public | Idea detail |
 | `GET` | `/api/posts/{id}/comments` | public | Comments |
 | `GET` | `/api/roadmap` | public* | Ideas grouped by roadmap status |
 | `GET` | `/api/changelog` | public* | Published shipped ideas, newest first |
 | `GET` | `/api/categories` | public* | Topic categories |
+| `GET` | `/api/statuses` | public* | Named statuses with their stage and idea count |
 | `GET` | `/api/attachments/{id}` | public* | Stream attached image |
 | `POST` | `/api/attachments` | member | Upload PNG/JPEG/GIF image (`X-Requested-With: fetch`) |
 | `DELETE` | `/api/attachments/{id}` | member | Delete unattached/own image |
@@ -169,19 +173,22 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share o
 | `POST` | `/api/posts/{id}/follow` | member | Toggle follow (get in-app/status updates without voting) |
 | `POST` | `/api/posts/{id}/comments` | member | Add a comment |
 | `DELETE` | `/api/comments/{id}` | member | Delete own comment (admins: any) |
-| `PUT` | `/api/posts/{id}/status` | admin | Set status, topic, and official response |
+| `PUT` | `/api/posts/{id}/status` | admin | Set status (slug), topic, official response; `publishChangelog: true` publishes in the same save |
 | `PUT` | `/api/posts/{id}/changelog` | admin | Publish/unpublish a shipped idea in the changelog |
 | `POST` | `/api/posts/{id}/merge` | admin | Merge duplicate idea into `targetId` |
+| `GET` | `/api/admin/triage` | admin | Triage buckets: new, needs reply, stale, ready to announce |
 | `GET` / `PUT` | `/api/admin/settings` | admin | Read/update workspace settings |
 | `POST` | `/api/admin/webhook/test` | admin | Send a test webhook event |
 | `POST` / `PATCH` / `DELETE` | `/api/admin/categories` | admin | Create, update, or delete topic categories |
+| `POST` | `/api/admin/statuses` | admin | Create a status in a stage |
+| `PATCH` / `DELETE` | `/api/admin/statuses/{slug}` | admin | Rename a status, or delete it with `moveTo` to remap ideas |
 | `GET` / `PATCH` | `/api/admin/users` | admin | List users and promote/demote admins |
 
-`*` Public routes return `401` when **Private workspace** is enabled in `/admin`.
+`*` Public routes return `401` when **Private workspace** is enabled in `/admin/settings`.
 
 `GET /healthz` is outside `/api` and reports database health. `GET /widget.js` serves the embeddable feedback button.
 
-Frontend routes: `/` (board), `/new`, `/p/:postId`, `/roadmap`, `/changelog`, `/notifications`, `/admin`, `/embed`, `/signin`,
+Frontend routes: `/` (board), `/new`, `/p/:postId`, `/roadmap`, `/changelog`, `/notifications`, `/admin` (triage), `/admin/settings`, `/embed`, `/signin`,
 `/signin/check`, `/welcome` (set display name), `/settings` (display name, email
 preference), `/unsubscribed`.
 

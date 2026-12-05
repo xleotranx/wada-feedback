@@ -2,7 +2,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-quer
 import { Suspense, useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { Link } from 'wouter'
 import { meQuery, postQuery, roadmapQuery, useSetStatus } from '../api/queries'
-import { type Post, type Status } from '../api/types'
+import { DEFAULT_STATUSES, isStatusKind, type Post, type StatusDef, type StatusKind } from '../api/types'
 import { Button, buttonClass } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
 import { Textarea } from '../components/Field'
@@ -15,26 +15,28 @@ import { useT } from '../i18n'
 import { buildUrl, useDocumentTitle } from '../router'
 import s from './roadmap.module.css'
 
-const COLUMNS: Status[] = ['planned', 'in_progress', 'done']
+const COLUMNS: StatusKind[] = ['planned', 'in_progress', 'done']
 
 /** Statuses a roadmap card can move to — the column it is already in is not offered. */
-export function moveTargets(status: Status): Status[] {
-  return COLUMNS.filter((st) => st !== status)
+export function moveTargets(kind: StatusKind, statuses: StatusDef[] = DEFAULT_STATUSES): StatusDef[] {
+  return COLUMNS.filter((k) => k !== kind)
+    .map((k) => statuses.find((s) => s.kind === k))
+    .filter((s): s is StatusDef => Boolean(s))
 }
 
 /**
  * The full list behind a column. The roadmap shows a slice (done is capped),
  * so every column links to the board filter where the whole list lives.
  */
-export function columnLink(status: Status): string {
-  return status === 'done'
-    ? buildUrl('/', { status: 'done', sort: 'new' })
-    : buildUrl('/', { status })
+export function columnLink(kind: StatusKind): string {
+  return kind === 'done'
+    ? buildUrl('/', { statusKind: 'done', sort: 'new' })
+    : buildUrl('/', { statusKind: kind })
 }
 
-export function columnLinkLabel(status: Status): 'roadmap.allPlanned' | 'roadmap.allInProgress' | 'roadmap.allShipped' {
-  if (status === 'planned') return 'roadmap.allPlanned'
-  if (status === 'in_progress') return 'roadmap.allInProgress'
+export function columnLinkLabel(kind: StatusKind): 'roadmap.allPlanned' | 'roadmap.allInProgress' | 'roadmap.allShipped' {
+  if (kind === 'planned') return 'roadmap.allPlanned'
+  if (kind === 'in_progress') return 'roadmap.allInProgress'
   return 'roadmap.allShipped'
 }
 
@@ -51,11 +53,12 @@ function RoadmapBoard() {
   const { data } = useSuspenseQuery(roadmapQuery)
   const { data: me } = useQuery(meQuery)
   const canMove = Boolean(me?.user?.isAdmin)
+  const statuses = me?.site?.statuses?.length ? me.site.statuses : DEFAULT_STATUSES
   useDocumentTitle(t('common.roadmap'))
-  const columns: Array<{ status: Status; posts: Post[] }> = [
-    { status: 'planned', posts: data.planned },
-    { status: 'in_progress', posts: data.inProgress },
-    { status: 'done', posts: data.done },
+  const columns: Array<{ kind: StatusKind; posts: Post[] }> = [
+    { kind: 'planned', posts: data.planned },
+    { kind: 'in_progress', posts: data.inProgress },
+    { kind: 'done', posts: data.done },
   ]
   const empty = columns.every((col) => col.posts.length === 0)
 
@@ -81,9 +84,13 @@ function RoadmapBoard() {
       ) : (
         <div className={s.grid}>
           {columns.map((col) => (
-            <section key={col.status} className={s.col} aria-label={t(`status.${col.status}`)}>
+            <section key={col.kind} className={s.col} aria-label={t(`status.${col.kind}`)}>
               <div className={s.colHead}>
-                <StatusBadge status={col.status} />
+                <StatusBadge
+                  status={statuses.find((s) => s.kind === col.kind)?.slug ?? col.kind}
+                  name={statuses.find((s) => s.kind === col.kind)?.name}
+                  kind={col.kind}
+                />
                 <span
                   className={s.count}
                   aria-label={t(col.posts.length === 1 ? 'ideas.one' : 'ideas.other', { n: col.posts.length })}
@@ -102,26 +109,33 @@ function RoadmapBoard() {
                           <Link href={`/p/${postParam(p)}`} className={s.title}>
                             {p.title}
                           </Link>
-                          {p.comments > 0 && (
-                            <span
-                              className={s.comments}
-                              aria-label={t(p.comments === 1 ? 'comments.one' : 'comments.other', { n: p.comments })}
-                            >
-                              <CommentIcon size={12} />
-                              <span>{p.comments}</span>
+                          {(p.statusName || p.comments > 0) && (
+                            <span className={s.cardMeta}>
+                              {p.statusName && (
+                                <StatusBadge status={p.status} name={p.statusName} kind={p.statusKind} />
+                              )}
+                              {p.comments > 0 && (
+                                <span
+                                  className={s.comments}
+                                  aria-label={t(p.comments === 1 ? 'comments.one' : 'comments.other', { n: p.comments })}
+                                >
+                                  <CommentIcon size={12} />
+                                  <span>{p.comments}</span>
+                                </span>
+                              )}
                             </span>
                           )}
                         </div>
                         <VoteButton post={p} showLabel={false} />
                       </div>
-                      {canMove && <MoveControl post={p} />}
+                      {canMove && <MoveControl post={p} statuses={statuses} />}
                     </article>
                   ))
                 )}
               </div>
               {col.posts.length > 0 && (
-                <Link href={columnLink(col.status)} className={s.seeAll}>
-                  {t(columnLinkLabel(col.status))}
+                <Link href={columnLink(col.kind)} className={s.seeAll}>
+                  {t(columnLinkLabel(col.kind))}
                 </Link>
               )}
             </section>
@@ -133,7 +147,7 @@ function RoadmapBoard() {
 }
 
 /** Admins move a card between columns from a panel under the card (the board is public). */
-function MoveControl({ post }: { post: Post }) {
+function MoveControl({ post, statuses }: { post: Post; statuses: StatusDef[] }) {
   const t = useT()
   const qc = useQueryClient()
   const setStatus = useSetStatus(post.id)
@@ -142,9 +156,10 @@ function MoveControl({ post }: { post: Post }) {
   const [draft, setDraft] = useState<string | null>(null)
   const [stored, setStored] = useState('')
   // A move emails everyone, so the first click only asks; the second one sends.
-  const [pending, setPending] = useState<Status | null>(null)
+  const [pending, setPending] = useState<StatusDef | null>(null)
   const response = draft ?? stored
-  const targets = moveTargets(post.status)
+  const kind = post.statusKind ?? (isStatusKind(post.status) ? post.status : 'open')
+  const targets = moveTargets(kind, statuses)
 
   // The panel light-dismisses; <details> only closes on its summary.
   useEffect(() => {
@@ -181,17 +196,17 @@ function MoveControl({ post }: { post: Post }) {
     el.querySelector('textarea')?.focus()
   }
 
-  async function move(to: Status) {
+  async function move(to: StatusDef) {
     try {
       const saved = draft ?? (await qc.ensureQueryData(postQuery(post.id))).response ?? ''
       setStatus.mutate(
-        { status: to, response: saved },
+        { status: to.slug, response: saved },
         {
           onSuccess: (res) => {
             if (details.current) details.current.open = false
             setDraft(null)
             setPending(null)
-            const label = t(`status.${to}`)
+            const label = to.name.trim() || t(`status.${to.kind}`)
             if (res.failed > 0) {
               toast.error(t('roadmap.emailFailed', { n: res.failed }))
             } else if (res.notified > 0) {
@@ -227,7 +242,7 @@ function MoveControl({ post }: { post: Post }) {
         {pending ? (
           <div className={s.confirm} role="group" aria-label={t('roadmap.confirmGroup')}>
             <p className={s.confirmText}>
-              {t('roadmap.moveConfirm', { status: t(`status.${pending}`) })}
+              {t('roadmap.moveConfirm', { status: pending.name.trim() || t(`status.${pending.kind}`) })}
             </p>
             <div className={s.moveTargets}>
               <Button
@@ -237,7 +252,7 @@ function MoveControl({ post }: { post: Post }) {
                 disabled={setStatus.isPending}
                 onClick={() => move(pending)}
               >
-                {t('roadmap.confirmMove', { status: t(`status.${pending}`) })}
+                {t('roadmap.confirmMove', { status: pending.name.trim() || t(`status.${pending.kind}`) })}
               </Button>
               <Button variant="ghost" size="sm" autoFocus onClick={() => setPending(null)}>
                 {t('common.cancel')}
@@ -249,8 +264,8 @@ function MoveControl({ post }: { post: Post }) {
             <p className={s.moveLabel}>{t('roadmap.moveTo')}</p>
             <div className={s.moveTargets}>
               {targets.map((st) => (
-                <Button key={st} variant="secondary" size="sm" onClick={() => setPending(st)}>
-                  {t(`status.${st}`)}
+                <Button key={st.slug} variant="secondary" size="sm" onClick={() => setPending(st)}>
+                  {st.name.trim() || t(`status.${st.kind}`)}
                 </Button>
               ))}
             </div>
@@ -272,8 +287,8 @@ function RoadmapSkeleton() {
         <div className="skel-bar" style={{ width: '52%', height: 16, marginTop: 10 }} />
       </div>
       <div className={s.skeletonCols}>
-        {COLUMNS.map((status) => (
-          <div key={status} className={s.skeletonCol}>
+        {COLUMNS.map((kind) => (
+          <div key={kind} className={s.skeletonCol}>
             <div className="skel-bar" style={{ width: '38%', height: 18 }} />
             <div className="skel-bar" style={{ width: '100%', height: 64 }} />
           </div>

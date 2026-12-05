@@ -1,13 +1,39 @@
 // Mirrors the Go DTOs in internal/service.
 import type { Lang } from '../i18n'
 
-export const STATUSES = ['open', 'planned', 'in_progress', 'done', 'declined'] as const
-export type Status = (typeof STATUSES)[number]
+export const STATUS_KINDS = ['open', 'planned', 'in_progress', 'done', 'declined'] as const
+export type StatusKind = (typeof STATUS_KINDS)[number]
+
+/** A status slug. The five defaults use the same slug as their kind. */
+export type Status = string
+
+export const isStatusKind = (v: unknown): v is StatusKind =>
+  typeof v === 'string' && (STATUS_KINDS as readonly string[]).includes(v)
 
 export const isStatus = (v: unknown): v is Status =>
-  typeof v === 'string' && (STATUSES as readonly string[]).includes(v)
+  typeof v === 'string' && v.trim().length > 0
 
-export const isClosed = (s: Status) => s === 'done' || s === 'declined'
+export interface StatusDef {
+  slug: string
+  /** Empty on the built-in statuses; the UI localizes those by kind. */
+  name: string
+  kind: StatusKind
+  position: number
+  postCount: number
+}
+
+export const DEFAULT_STATUSES: StatusDef[] = STATUS_KINDS.map((kind, position) => ({
+  slug: kind,
+  name: '',
+  kind,
+  position,
+  postCount: 0,
+}))
+
+export const isClosed = (status: Status, kind?: StatusKind) => {
+  const k = kind ?? (isStatusKind(status) ? status : undefined)
+  return k === 'done' || k === 'declined'
+}
 
 export interface User {
   id: number
@@ -53,6 +79,8 @@ export interface Post {
   title: string
   body?: string
   status: Status
+  statusName?: string
+  statusKind?: StatusKind
   category?: Category
   mergedInto?: PostRef
   response?: string
@@ -78,6 +106,19 @@ export interface PostPage {
 export interface StatusResult extends Post {
   notified: number
   failed: number
+  changelogPublished: boolean
+}
+
+export interface TriageBucket {
+  count: number
+  posts: Post[]
+}
+
+export interface TriagePage {
+  new: TriageBucket
+  needsReply: TriageBucket
+  stale: TriageBucket
+  ready: TriageBucket
 }
 
 export interface Comment {
@@ -106,6 +147,7 @@ export interface PublicSite {
   heroLead?: string
   privateBoard: boolean
   categories: Category[]
+  statuses?: StatusDef[]
 }
 
 export interface Me {
@@ -137,6 +179,7 @@ export interface AdminUser {
 export interface BoardSearch {
   sort?: 'top' | 'new'
   status?: Status
+  statusKind?: StatusKind
   category?: string
   q?: string
 }
@@ -154,6 +197,8 @@ export interface Notification {
   id: number
   kind: 'status' | 'comment'
   status?: Status
+  statusName?: string
+  statusKind?: StatusKind
   postId: number
   postSlug: string
   postTitle: string

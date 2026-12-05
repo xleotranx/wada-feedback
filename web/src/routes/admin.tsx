@@ -6,16 +6,19 @@ import {
   adminUsersQuery,
   meQuery,
   useCreateCategory,
+  useCreateStatus,
   useDeleteCategory,
+  useDeleteStatus,
+  useRenameStatus,
   useSetUserRole,
   useTestWebhook,
   useUpdateAdminSettings,
   useUpdateCategory,
 } from '../api/queries'
-import type { AdminSettings, AdminUser, Category } from '../api/types'
+import { STATUS_KINDS, type AdminSettings, type AdminUser, type Category, type StatusDef, type StatusKind } from '../api/types'
 import { Button } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
-import { Input } from '../components/Field'
+import { fieldClass, Input } from '../components/Field'
 import { ArrowLeftIcon } from '../components/Icons'
 import { toast } from '../components/Toast'
 import { useT } from '../i18n'
@@ -28,7 +31,7 @@ export function AdminPage() {
   useDocumentTitle(t('adminConsole.pageTitle'))
 
   if (!me.user) {
-    return <Redirect to="/signin?redirect=/admin" replace />
+    return <Redirect to="/signin?redirect=/admin/settings" replace />
   }
   if (!me.user.isAdmin) {
     return (
@@ -45,14 +48,22 @@ export function AdminPage() {
     )
   }
 
-  return <AdminContent categories={me.site?.categories ?? []} currentUserId={me.user.id} />
+  return (
+    <AdminContent
+      categories={me.site?.categories ?? []}
+      statuses={me.site?.statuses ?? []}
+      currentUserId={me.user.id}
+    />
+  )
 }
 
 function AdminContent({
   categories,
+  statuses,
   currentUserId,
 }: {
   categories: Category[]
+  statuses: StatusDef[]
   currentUserId: number
 }) {
   const t = useT()
@@ -61,9 +72,9 @@ function AdminContent({
 
   return (
     <div className={s.page}>
-      <Link href="/" className="back">
+      <Link href="/admin" className="back">
         <ArrowLeftIcon size={14} />
-        <span>{t('common.allIdeas')}</span>
+        <span>{t('triage.pageTitle')}</span>
       </Link>
 
       <header className="page-head">
@@ -74,6 +85,7 @@ function AdminContent({
       <div className={s.sections}>
         <SettingsForm key={JSON.stringify(settings)} initial={settings} />
         <CategoriesCard categories={categories} />
+        <StatusesCard statuses={statuses} />
         <EmbedCard />
         <TeamCard users={users} currentUserId={currentUserId} />
       </div>
@@ -357,6 +369,176 @@ function CategoryRow({
             onClick={() => {
               setConfirmDelete(false)
               onDelete()
+            }}
+          >
+            {t('comment.yesDelete')}
+          </Button>
+          <Button type="button" variant="ghost" size="sm" autoFocus onClick={() => setConfirmDelete(false)}>
+            {t('comment.cancel')}
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+
+function StatusesCard({ statuses }: { statuses: StatusDef[] }) {
+  const t = useT()
+  const [newName, setNewName] = useState('')
+  const [newKind, setNewKind] = useState<StatusKind>('open')
+  const create = useCreateStatus()
+  const rename = useRenameStatus()
+  const del = useDeleteStatus()
+
+  function onAdd(e: FormEvent) {
+    e.preventDefault()
+    if (!newName.trim()) return
+    create.mutate(
+      { name: newName, kind: newKind },
+      {
+        onSuccess: () => {
+          setNewName('')
+          toast.info(t('adminConsole.statusAdded'))
+        },
+        onError: (err) => toast.error(err.message),
+      },
+    )
+  }
+
+  return (
+    <section className={s.card}>
+      <h2 className={s.sectionTitle}>{t('adminConsole.statuses')}</h2>
+      <p className="muted small">{t('adminConsole.statusesHint')}</p>
+      <div className={s.catList}>
+        {statuses.map((status) => (
+          <StatusRow
+            key={`${status.slug}:${status.name}`}
+            status={status}
+            statuses={statuses}
+            onRename={(name) =>
+              rename.mutate(
+                { slug: status.slug, name },
+                { onSuccess: () => toast.info(t('adminConsole.statusSaved')), onError: (e) => toast.error(e.message) },
+              )
+            }
+            onDelete={(moveTo) =>
+              del.mutate(
+                { slug: status.slug, moveTo },
+                { onSuccess: () => toast.info(t('adminConsole.statusDeleted')), onError: (e) => toast.error(e.message) },
+              )
+            }
+          />
+        ))}
+      </div>
+      <form className={s.inlineForm} onSubmit={onAdd}>
+        <div className={s.inlineGrow}>
+          <Input
+            label={t('adminConsole.newStatus')}
+            placeholder={t('adminConsole.newStatusPlaceholder')}
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            maxLength={40}
+          />
+        </div>
+        <div>
+          <label className="small muted" htmlFor="new-status-kind" style={{ display: 'block', marginBottom: 6 }}>
+            {t('adminConsole.statusStage')}
+          </label>
+          <select
+            id="new-status-kind"
+            className={fieldClass}
+            value={newKind}
+            onChange={(e) => setNewKind(e.target.value as StatusKind)}
+          >
+            {STATUS_KINDS.map((kind) => (
+              <option key={kind} value={kind}>
+                {t(`status.${kind}`)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <Button type="submit" loading={create.isPending} disabled={!newName.trim()}>
+          {t('adminConsole.addStatus')}
+        </Button>
+      </form>
+    </section>
+  )
+}
+
+function StatusRow({
+  status,
+  statuses,
+  onRename,
+  onDelete,
+}: {
+  status: StatusDef
+  statuses: StatusDef[]
+  onRename: (name: string) => void
+  onDelete: (moveTo: string) => void
+}) {
+  const t = useT()
+  const defaultName = t(`status.${status.kind}`)
+  const shown = status.name || defaultName
+  const [name, setName] = useState(shown)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const alternatives = statuses.filter((s) => s.kind === status.kind && s.slug !== status.slug)
+  const [moveTo, setMoveTo] = useState(alternatives[0]?.slug ?? '')
+  const dirty = name.trim() !== '' && name.trim() !== shown
+
+  return (
+    <div className={s.catItem}>
+      <div className={s.catRow}>
+        <input
+          className="small"
+          style={{ background: 'transparent', border: 'none', flex: 1, minWidth: 100 }}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={40}
+          aria-label={shown}
+        />
+        <span className={s.catSlug}>{status.slug}</span>
+        <span className={s.statusStage}>{t(`status.${status.kind}`)}</span>
+        <span className={s.statusCount}>{t('adminConsole.statusIdeas', { n: status.postCount })}</span>
+        {dirty && (
+          <Button type="button" variant="secondary" size="sm" onClick={() => onRename(name.trim())}>
+            {t('common.save')}
+          </Button>
+        )}
+        {!confirmDelete && alternatives.length > 0 && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDelete(true)}>
+            {t('common.delete')}
+          </Button>
+        )}
+      </div>
+      {!confirmDelete && alternatives.length === 0 && (
+        <p className="muted small">{t('adminConsole.statusLastKind')}</p>
+      )}
+      {confirmDelete && (
+        <div className={s.confirm} role="group" aria-label={t('comment.confirmGroup')}>
+          <span className={s.confirmText}>
+            {t('adminConsole.statusDeleteConfirm', { name: shown, n: status.postCount })}
+          </span>
+          <select
+            className={fieldClass}
+            aria-label={t('adminConsole.statusMoveTo')}
+            value={moveTo}
+            onChange={(e) => setMoveTo(e.target.value)}
+          >
+            {alternatives.map((alt) => (
+              <option key={alt.slug} value={alt.slug}>
+                {alt.name || t(`status.${alt.kind}`)}
+              </option>
+            ))}
+          </select>
+          <Button
+            type="button"
+            variant="danger"
+            size="sm"
+            disabled={!moveTo}
+            onClick={() => {
+              setConfirmDelete(false)
+              onDelete(moveTo)
             }}
           >
             {t('comment.yesDelete')}

@@ -24,11 +24,12 @@ const (
 )
 
 type PublicSite struct {
-	SiteName     string     `json:"siteName"`
-	HeroTitle    string     `json:"heroTitle,omitempty"`
-	HeroLead     string     `json:"heroLead,omitempty"`
-	PrivateBoard bool       `json:"privateBoard"`
-	Categories   []Category `json:"categories"`
+	SiteName     string      `json:"siteName"`
+	HeroTitle    string      `json:"heroTitle,omitempty"`
+	HeroLead     string      `json:"heroLead,omitempty"`
+	PrivateBoard bool        `json:"privateBoard"`
+	Categories   []Category  `json:"categories"`
+	Statuses     []StatusDef `json:"statuses"`
 }
 
 type AdminSettings struct {
@@ -139,9 +140,13 @@ func (s *Service) GetPublicSite(ctx context.Context, viewer *User) (*PublicSite,
 	}
 	priv := m[settingPrivateBoard] == "1"
 	cats := []Category{}
+	statuses := []StatusDef{}
 	if !priv || viewer != nil {
 		var err error
 		if cats, err = s.ListCategories(ctx); err != nil {
+			return nil, err
+		}
+		if statuses, err = s.ListStatuses(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -151,6 +156,7 @@ func (s *Service) GetPublicSite(ctx context.Context, viewer *User) (*PublicSite,
 		HeroLead:     m[settingHeroLead],
 		PrivateBoard: priv,
 		Categories:   cats,
+		Statuses:     statuses,
 	}, nil
 }
 

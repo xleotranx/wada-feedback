@@ -68,11 +68,16 @@ function NotificationList() {
               <div className={s.content}>
                 <p className={s.line}>
                   {n.kind === 'status' ? (
-                    <>
-                      <span>{t('notifications.status')}</span>{' '}
-                      {n.status && <StatusBadge status={n.status} />}{' '}
-                      <span>{t('notifications.on')}</span>{' '}
-                    </>
+                    n.status ? (
+                      <>
+                        <span>{t('notifications.status')}</span>{' '}
+                        <StatusBadge status={n.status} name={n.statusName} kind={n.statusKind} /> <span>{t('notifications.on')}</span>{' '}
+                      </>
+                    ) : (
+                      <>
+                        <span>{t('notifications.response')}</span> <span>{t('notifications.on')}</span>{' '}
+                      </>
+                    )
                   ) : (
                     <>
                       <strong>{n.commentAuthor || t('notifications.someone')}</strong>{' '}

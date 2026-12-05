@@ -71,6 +71,18 @@
   margin-left: auto;
 }
 
+.statusStage {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.statusCount {
+  font-size: var(--fs-xs);
+  color: var(--subtle);
+  white-space: nowrap;
+}
+
 .inlineForm {
   display: flex;
   align-items: flex-end;

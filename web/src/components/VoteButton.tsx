@@ -13,7 +13,7 @@ export function VoteButton({
   size = 'md',
   showLabel = true,
 }: {
-  post: Pick<Post, 'id' | 'title' | 'votes' | 'voted' | 'status' | 'mergedInto'>
+  post: Pick<Post, 'id' | 'title' | 'votes' | 'voted' | 'status' | 'statusKind' | 'mergedInto'>
   size?: 'md' | 'sm'
   /** Row lists show the arrow and count only; the label would repeat on every line. */
   showLabel?: boolean
@@ -23,7 +23,7 @@ export function VoteButton({
   const vote = useVote()
   const [location, navigate] = useLocation()
   const search = useSearch()
-  const closed = isClosed(post.status) || Boolean(post.mergedInto)
+  const closed = isClosed(post.status, post.statusKind) || Boolean(post.mergedInto)
   const labeled = size === 'md' && showLabel
 
   function onClick() {

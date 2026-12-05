@@ -1,4 +1,4 @@
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useParams } from 'wouter'
 import { ApiError } from '../api/client'
@@ -6,17 +6,15 @@ import {
   commentsQuery,
   meQuery,
   postQuery,
-  similarQuery,
   useCreateComment,
   useDeleteComment,
   useDeletePost,
-  useMergePost,
   useSetChangelogPublished,
-  useSetStatus,
   useToggleFollow,
   useUpdatePost,
 } from '../api/queries'
-import { isClosed, STATUSES, type Attachment, type Category, type Post, type Status } from '../api/types'
+import { isClosed, type Attachment, type Category, type Post, type StatusDef } from '../api/types'
+import { AdminActions } from '../components/AdminActions'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { CommentItem } from '../components/CommentItem'
@@ -58,10 +56,11 @@ export function PostDetail() {
 
   const user = me.user
   const categories = me.site?.categories ?? []
+  const statuses = me.site?.statuses ?? []
   const isAuthor = Boolean(user && user.id === post.author.id)
-  const canEdit = isAuthor && post.status === 'open' && !post.mergedInto
+  const canEdit = isAuthor && (post.statusKind === 'open' || (!post.statusKind && post.status === 'open')) && !post.mergedInto
   const canDelete = canEdit || Boolean(user?.isAdmin)
-  const closed = isClosed(post.status) || Boolean(post.mergedInto)
+  const closed = isClosed(post.status, post.statusKind) || Boolean(post.mergedInto)
 
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -111,7 +110,7 @@ export function PostDetail() {
             <div className={s.heading}>
               <h1>{post.title}</h1>
               <div className={s.meta}>
-                <StatusBadge status={post.status} />
+                <StatusBadge status={post.status} name={post.statusName} kind={post.statusKind} />
                 {post.category && <span className={s.category}>{post.category.name}</span>}
                 <span className={s.authorWrap}>
                   <Avatar name={post.author.name} size="sm" isAdmin={post.author.isAdmin} />
@@ -207,11 +206,12 @@ export function PostDetail() {
         </article>
       )}
 
-      {user?.isAdmin && (
+      {user?.isAdmin && !post.mergedInto && (
         <AdminBox
           key={`${post.status}:${post.category?.id ?? 0}:${post.response ?? ''}`}
           post={post}
           categories={categories}
+          statuses={statuses}
         />
       )}
 
@@ -381,32 +381,8 @@ function EditForm({
   )
 }
 
-function AdminBox({ post, categories }: { post: Post; categories: Category[] }) {
+function AdminBox({ post, categories, statuses }: { post: Post; categories: Category[]; statuses: StatusDef[] }) {
   const t = useT()
-  const [status, setStatus] = useState<Status>(post.status)
-  const [categoryId, setCategoryId] = useState(post.category ? String(post.category.id) : '')
-  const [response, setResponse] = useState(post.response ?? '')
-  const [mergeQuery, setMergeQuery] = useState('')
-  const [confirmMerge, setConfirmMerge] = useState<{ id: number; title: string } | null>(null)
-  const save = useSetStatus(post.id)
-  const merge = useMergePost(post.id)
-  const { data: candidates = [] } = useQuery(similarQuery(mergeQuery))
-  const mergeCandidates = candidates.filter((c) => c.id !== post.id)
-
-  function onSubmit(e: FormEvent) {
-    e.preventDefault()
-    save.mutate(
-      { status, response, categoryId: categoryId ? Number(categoryId) : null },
-      {
-        onSuccess: (res) => {
-          if (res.failed > 0) toast.error(t('admin.updatedEmailFailed', { n: res.failed }))
-          else toast.info(t('admin.updated'))
-        },
-        onError: (err) => toast.error(err.message),
-      },
-    )
-  }
-
   return (
     <details className={s.admin}>
       <summary className={s.adminSummary}>
@@ -416,118 +392,10 @@ function AdminBox({ post, categories }: { post: Post; categories: Category[] }) 
         </span>
         <ChevronDownIcon size={15} className={s.chevron} />
       </summary>
-      <form className={`stack ${s.adminForm}`} onSubmit={onSubmit}>
-        <div>
-          <label className="small muted" htmlFor="admin-status" style={{ display: 'block', marginBottom: 6 }}>
-            {t('admin.statusLabel')}
-          </label>
-          <select
-            id="admin-status"
-            className={fieldClass}
-            value={status}
-            onChange={(e) => setStatus(e.target.value as Status)}
-          >
-            {STATUSES.map((st) => (
-              <option key={st} value={st}>
-                {t(`status.${st}`)}
-              </option>
-            ))}
-          </select>
-        </div>
-        {categories.length > 0 && (
-          <div>
-            <label className="small muted" htmlFor="admin-category" style={{ display: 'block', marginBottom: 6 }}>
-              {t('new.categoryLabel')}
-            </label>
-            <select
-              id="admin-category"
-              className={fieldClass}
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-            >
-              <option value="">{t('new.categoryNone')}</option>
-              {categories.map((c) => (
-                <option key={c.id} value={String(c.id)}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        <Textarea
-          label={t('admin.responseLabel')}
-          placeholder={t('admin.responsePlaceholder')}
-          value={response}
-          onChange={(e) => setResponse(e.target.value)}
-          maxLength={5000}
-          counter
-          style={{ minHeight: 88 }}
-        />
-        <div className={s.actions}>
-          <Button type="submit" loading={save.isPending}>
-            {t('admin.saveStatus')}
-          </Button>
-        </div>
-
-        {(post.changelogPublishedAt || (post.status === 'done' && !post.mergedInto)) && (
-          <ChangelogControl post={post} />
-        )}
-
-        {!post.mergedInto && (
-          <div className={s.mergeBox}>
-            <Input
-              label={t('admin.mergeLabel')}
-              placeholder={t('admin.mergePlaceholder')}
-              value={mergeQuery}
-              onChange={(e) => setMergeQuery(e.target.value)}
-            />
-            {mergeCandidates.length > 0 && (
-              <div className={s.mergeList}>
-                {mergeCandidates.map((cand) => (
-                  <div key={cand.id} className={s.mergeItem}>
-                    <span>{cand.title}</span>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      disabled={merge.isPending}
-                      onClick={() => setConfirmMerge({ id: cand.id, title: cand.title })}
-                    >
-                      {t('admin.mergeBtn')}
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-            {confirmMerge && (
-              <div className={s.confirm} role="group" aria-label={t('admin.mergeBtn')}>
-                <span className={s.confirmText}>{t('admin.mergeConfirm', { title: confirmMerge.title })}</span>
-                <Button
-                  type="button"
-                  variant="danger"
-                  size="sm"
-                  loading={merge.isPending}
-                  onClick={() =>
-                    merge.mutate(confirmMerge.id, {
-                      onSuccess: () => {
-                        setConfirmMerge(null)
-                        setMergeQuery('')
-                        toast.info(t('admin.merged'))
-                      },
-                      onError: (err) => toast.error(err.message),
-                    })
-                  }
-                >
-                  {t('admin.yesMerge')}
-                </Button>
-                <Button type="button" variant="ghost" size="sm" autoFocus onClick={() => setConfirmMerge(null)}>
-                  {t('comment.cancel')}
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-      </form>
+      <div className={s.adminForm}>
+        <AdminActions post={post} categories={categories} statuses={statuses} />
+        {post.changelogPublishedAt && <ChangelogControl post={post} />}
+      </div>
     </details>
   )
 }

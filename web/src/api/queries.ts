@@ -23,7 +23,10 @@ import type {
   PostPage,
   Roadmap,
   Status,
+  StatusDef,
   StatusResult,
+  StatusKind,
+  TriagePage,
   VoteResult,
 } from './types'
 
@@ -82,6 +85,12 @@ export const activityQuery = queryOptions({
   queryKey: ['activity'],
   queryFn: () => api.get<Activity>('/me/activity'),
 })
+
+export const triageQuery = queryOptions({
+  queryKey: ['admin', 'triage'],
+  queryFn: () => api.get<TriagePage>('/admin/triage'),
+})
+
 
 // ---- voting (optimistic) ----
 
@@ -167,6 +176,7 @@ export function useCreatePost() {
       qc.setQueryData(['post', p.id], p)
       qc.invalidateQueries({ queryKey: ['posts'] })
       qc.invalidateQueries({ queryKey: ['activity'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'triage'] })
     },
   })
 }
@@ -180,6 +190,7 @@ export function useUpdatePost(id: number) {
       qc.setQueryData(['post', id], p)
       qc.invalidateQueries({ queryKey: ['posts'] })
       qc.invalidateQueries({ queryKey: ['activity'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'triage'] })
     },
   })
 }
@@ -195,6 +206,7 @@ export function useDeletePost() {
       qc.invalidateQueries({ queryKey: ['changelog'] })
       qc.invalidateQueries({ queryKey: ['notifications'] })
       qc.invalidateQueries({ queryKey: ['activity'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'triage'] })
     },
   })
 }
@@ -202,14 +214,19 @@ export function useDeletePost() {
 export function useSetStatus(id: number) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { status: Status; response: string; categoryId?: number | null }) =>
-      api.put<StatusResult>(`/posts/${id}/status`, input),
+    mutationFn: (input: {
+      status: Status
+      response: string
+      categoryId?: number | null
+      publishChangelog?: boolean
+    }) => api.put<StatusResult>(`/posts/${id}/status`, input),
     onSuccess: (p) => {
       qc.setQueryData(['post', id], p)
       qc.invalidateQueries({ queryKey: ['posts'] })
       qc.invalidateQueries({ queryKey: ['roadmap'] })
       qc.invalidateQueries({ queryKey: ['changelog'] })
       qc.invalidateQueries({ queryKey: ['activity'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'triage'] })
     },
   })
 }
@@ -221,6 +238,7 @@ export function useSetChangelogPublished(id: number) {
     onSuccess: (p) => {
       qc.setQueryData(['post', id], p)
       qc.invalidateQueries({ queryKey: ['changelog'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'triage'] })
     },
   })
 }
@@ -236,6 +254,7 @@ export function useMergePost(id: number) {
       qc.invalidateQueries({ queryKey: ['roadmap'] })
       qc.invalidateQueries({ queryKey: ['changelog'] })
       qc.invalidateQueries({ queryKey: ['activity'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'triage'] })
     },
   })
 }
@@ -250,6 +269,7 @@ export function useCreateComment(postId: number) {
     onSuccess: (c) => {
       qc.setQueryData<Comment[]>(['comments', postId], (cs) => [...(cs ?? []), c])
       patchPost(qc, postId, (p) => ({ ...p, comments: p.comments + 1 }))
+      qc.invalidateQueries({ queryKey: ['admin', 'triage'] })
     },
   })
 }
@@ -262,6 +282,7 @@ export function useDeleteComment(postId: number) {
       qc.setQueryData<Comment[]>(['comments', postId], (cs) => cs?.filter((c) => c.id !== id))
       patchPost(qc, postId, (p) => ({ ...p, comments: Math.max(0, p.comments - 1) }))
       qc.invalidateQueries({ queryKey: ['notifications'] })
+      qc.invalidateQueries({ queryKey: ['admin', 'triage'] })
     },
   })
 }
@@ -361,6 +382,48 @@ export function useDeleteCategory() {
       qc.invalidateQueries({ queryKey: ['me'] })
       qc.invalidateQueries({ queryKey: ['posts'] })
     },
+  })
+}
+
+function refreshStatuses(qc: QueryClient) {
+  for (const queryKey of [
+    ['me'],
+    ['posts'],
+    ['post'],
+    ['roadmap'],
+    ['changelog'],
+    ['activity'],
+    ['admin', 'triage'],
+    ['notifications'],
+  ]) {
+    qc.invalidateQueries({ queryKey })
+  }
+}
+
+export function useCreateStatus() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { name: string; kind: StatusKind }) =>
+      api.post<StatusDef>('/admin/statuses', input),
+    onSuccess: () => refreshStatuses(qc),
+  })
+}
+
+export function useRenameStatus() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ slug, name }: { slug: string; name: string }) =>
+      api.patch<StatusDef>(`/admin/statuses/${slug}`, { name }),
+    onSuccess: () => refreshStatuses(qc),
+  })
+}
+
+export function useDeleteStatus() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ slug, moveTo }: { slug: string; moveTo: string }) =>
+      api.del<void>(`/admin/statuses/${slug}`, { moveTo }),
+    onSuccess: () => refreshStatuses(qc),
   })
 }
 

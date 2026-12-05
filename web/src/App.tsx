@@ -17,6 +17,7 @@ import { NewIdea } from './routes/new'
 import { NotificationsPage } from './routes/notifications'
 import { PostDetail } from './routes/p.$postId'
 import { RoadmapPage } from './routes/roadmap'
+import { TriagePage } from './routes/triage'
 import { Settings } from './routes/settings'
 import { SignIn } from './routes/signin'
 import { CheckInbox } from './routes/signin_.check'
@@ -73,7 +74,8 @@ export function App() {
                   <Route path="/roadmap">{() => <PrivateGate><RoadmapPage /></PrivateGate>}</Route>
                   <Route path="/changelog">{() => <PrivateGate><ChangelogPage /></PrivateGate>}</Route>
                   <Route path="/notifications">{() => <PrivateGate><NotificationsPage /></PrivateGate>}</Route>
-                  <Route path="/admin" component={AdminPage} />
+                  <Route path="/admin" component={TriagePage} />
+                  <Route path="/admin/settings" component={AdminPage} />
                   <Route path="/embed">{() => <PrivateGate><EmbedPage /></PrivateGate>}</Route>
                   <Route path="/signin" component={SignIn} />
                   <Route path="/signin/check" component={CheckInbox} />

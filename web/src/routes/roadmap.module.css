@@ -93,6 +93,13 @@
   text-decoration: none;
 }
 
+.cardMeta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
 .comments {
   display: inline-flex;
   align-items: center;

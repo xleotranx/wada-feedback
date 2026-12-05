@@ -148,11 +148,14 @@ SELECT
     n.id, n.kind, n.status, n.post_id, n.comment_id, n.read_at, n.created_at,
     p.title AS post_title,
     COALESCE(c.body, '') AS comment_body,
-    COALESCE(u.name, '') AS comment_author
+    COALESCE(u.name, '') AS comment_author,
+    COALESCE(s.name, '') AS status_name,
+    COALESCE(s.kind, '') AS status_kind
 FROM notifications n
 JOIN posts p ON p.id = n.post_id
 LEFT JOIN comments c ON c.id = n.comment_id
 LEFT JOIN users u ON u.id = c.author_id
+LEFT JOIN statuses s ON s.slug = n.status
 WHERE n.user_id = ?
 ORDER BY n.created_at DESC, n.id DESC
 LIMIT 50
@@ -169,6 +172,8 @@ type ListNotificationsRow struct {
 	PostTitle     string
 	CommentBody   string
 	CommentAuthor string
+	StatusName    string
+	StatusKind    string
 }
 
 func (q *Queries) ListNotifications(ctx context.Context, userID int64) ([]ListNotificationsRow, error) {
@@ -191,6 +196,8 @@ func (q *Queries) ListNotifications(ctx context.Context, userID int64) ([]ListNo
 			&i.PostTitle,
 			&i.CommentBody,
 			&i.CommentAuthor,
+			&i.StatusName,
+			&i.StatusKind,
 		); err != nil {
 			return nil, err
 		}

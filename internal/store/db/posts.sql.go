@@ -58,7 +58,8 @@ func (q *Queries) CountPostsByAuthorSince(ctx context.Context, arg CountPostsByA
 }
 
 const createPost = `-- name: CreatePost :one
-INSERT INTO posts (author_id, category_id, title, body) VALUES (?, ?, ?, ?)
+INSERT INTO posts (author_id, category_id, title, body, status, status_key)
+VALUES (?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -67,6 +68,8 @@ type CreatePostParams struct {
 	CategoryID sql.NullInt64
 	Title      string
 	Body       string
+	Status     string
+	StatusKey  sql.NullString
 }
 
 func (q *Queries) CreatePost(ctx context.Context, arg CreatePostParams) (int64, error) {
@@ -75,6 +78,8 @@ func (q *Queries) CreatePost(ctx context.Context, arg CreatePostParams) (int64, 
 		arg.CategoryID,
 		arg.Title,
 		arg.Body,
+		arg.Status,
+		arg.StatusKey,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -123,12 +128,13 @@ func (q *Queries) FlattenMergedInto(ctx context.Context, arg FlattenMergedIntoPa
 
 const getPost = `-- name: GetPost :one
 SELECT
-    p.id, p.author_id, p.title, p.body, p.status, p.response, p.response_by, p.vote_count, p.comment_count, p.created_at, p.updated_at, p.category_id, p.merged_into_id, p.changelog_published_at,
+    p.id, p.author_id, p.title, p.body, p.status, p.response, p.response_by, p.vote_count, p.comment_count, p.created_at, p.updated_at, p.category_id, p.merged_into_id, p.changelog_published_at, p.status_key,
     COALESCE(a.name, '') AS author_name,
     COALESCE(r.name, '') AS response_by_name,
     COALESCE(c.slug, '') AS category_slug,
     COALESCE(c.name, '') AS category_name,
     COALESCE(mt.title, '') AS merged_into_title,
+    COALESCE(st.name, '') AS status_name,
     EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?1) AS voted,
     EXISTS (SELECT 1 FROM post_follows f WHERE f.post_id = p.id AND f.user_id = ?1) AS is_following
 FROM posts p
@@ -136,6 +142,7 @@ JOIN users a ON a.id = p.author_id
 LEFT JOIN users r ON r.id = p.response_by
 LEFT JOIN categories c ON c.id = p.category_id
 LEFT JOIN posts mt ON mt.id = p.merged_into_id
+LEFT JOIN statuses st ON st.slug = p.status_key
 WHERE p.id = ?2
 `
 
@@ -159,11 +166,13 @@ type GetPostRow struct {
 	CategoryID           sql.NullInt64
 	MergedIntoID         sql.NullInt64
 	ChangelogPublishedAt sql.NullInt64
+	StatusKey            sql.NullString
 	AuthorName           string
 	ResponseByName       string
 	CategorySlug         string
 	CategoryName         string
 	MergedIntoTitle      string
+	StatusName           string
 	Voted                bool
 	IsFollowing          bool
 }
@@ -186,11 +195,13 @@ func (q *Queries) GetPost(ctx context.Context, arg GetPostParams) (GetPostRow, e
 		&i.CategoryID,
 		&i.MergedIntoID,
 		&i.ChangelogPublishedAt,
+		&i.StatusKey,
 		&i.AuthorName,
 		&i.ResponseByName,
 		&i.CategorySlug,
 		&i.CategoryName,
 		&i.MergedIntoTitle,
+		&i.StatusName,
 		&i.Voted,
 		&i.IsFollowing,
 	)
@@ -198,16 +209,20 @@ func (q *Queries) GetPost(ctx context.Context, arg GetPostParams) (GetPostRow, e
 }
 
 const getPostMeta = `-- name: GetPostMeta :one
-SELECT id, author_id, status, title, category_id, merged_into_id FROM posts WHERE id = ?
+SELECT id, author_id, status, status_key, title, response, response_by, category_id, merged_into_id, changelog_published_at FROM posts WHERE id = ?
 `
 
 type GetPostMetaRow struct {
-	ID           int64
-	AuthorID     int64
-	Status       string
-	Title        string
-	CategoryID   sql.NullInt64
-	MergedIntoID sql.NullInt64
+	ID                   int64
+	AuthorID             int64
+	Status               string
+	StatusKey            sql.NullString
+	Title                string
+	Response             string
+	ResponseBy           sql.NullInt64
+	CategoryID           sql.NullInt64
+	MergedIntoID         sql.NullInt64
+	ChangelogPublishedAt sql.NullInt64
 }
 
 func (q *Queries) GetPostMeta(ctx context.Context, id int64) (GetPostMetaRow, error) {
@@ -217,9 +232,13 @@ func (q *Queries) GetPostMeta(ctx context.Context, id int64) (GetPostMetaRow, er
 		&i.ID,
 		&i.AuthorID,
 		&i.Status,
+		&i.StatusKey,
 		&i.Title,
+		&i.Response,
+		&i.ResponseBy,
 		&i.CategoryID,
 		&i.MergedIntoID,
+		&i.ChangelogPublishedAt,
 	)
 	return i, err
 }
@@ -244,13 +263,15 @@ func (q *Queries) InsertVote(ctx context.Context, arg InsertVoteParams) (int64, 
 
 const listChangelog = `-- name: ListChangelog :many
 SELECT
-    p.id, p.author_id, p.title, p.body, p.status, p.response, p.response_by, p.vote_count, p.comment_count, p.created_at, p.updated_at, p.category_id, p.merged_into_id, p.changelog_published_at,
+    p.id, p.author_id, p.title, p.body, p.status, p.response, p.response_by, p.vote_count, p.comment_count, p.created_at, p.updated_at, p.category_id, p.merged_into_id, p.changelog_published_at, p.status_key,
     COALESCE(a.name, '') AS author_name,
     COALESCE(c.slug, '') AS category_slug,
-    COALESCE(c.name, '') AS category_name
+    COALESCE(c.name, '') AS category_name,
+    COALESCE(st.name, '') AS status_name
 FROM posts p
 JOIN users a ON a.id = p.author_id
 LEFT JOIN categories c ON c.id = p.category_id
+LEFT JOIN statuses st ON st.slug = p.status_key
 WHERE p.changelog_published_at IS NOT NULL
   AND p.status = 'done'
   AND p.merged_into_id IS NULL
@@ -273,9 +294,11 @@ type ListChangelogRow struct {
 	CategoryID           sql.NullInt64
 	MergedIntoID         sql.NullInt64
 	ChangelogPublishedAt sql.NullInt64
+	StatusKey            sql.NullString
 	AuthorName           string
 	CategorySlug         string
 	CategoryName         string
+	StatusName           string
 }
 
 func (q *Queries) ListChangelog(ctx context.Context, limit int64) ([]ListChangelogRow, error) {
@@ -302,9 +325,11 @@ func (q *Queries) ListChangelog(ctx context.Context, limit int64) ([]ListChangel
 			&i.CategoryID,
 			&i.MergedIntoID,
 			&i.ChangelogPublishedAt,
+			&i.StatusKey,
 			&i.AuthorName,
 			&i.CategorySlug,
 			&i.CategoryName,
+			&i.StatusName,
 		); err != nil {
 			return nil, err
 		}
@@ -455,12 +480,13 @@ func (q *Queries) SetPostMergedInto(ctx context.Context, arg SetPostMergedIntoPa
 
 const setPostStatus = `-- name: SetPostStatus :exec
 UPDATE posts
-SET status = ?, response = ?, response_by = ?, updated_at = unixepoch()
+SET status = ?, status_key = ?, response = ?, response_by = ?, updated_at = unixepoch()
 WHERE id = ?
 `
 
 type SetPostStatusParams struct {
 	Status     string
+	StatusKey  sql.NullString
 	Response   string
 	ResponseBy sql.NullInt64
 	ID         int64
@@ -469,6 +495,7 @@ type SetPostStatusParams struct {
 func (q *Queries) SetPostStatus(ctx context.Context, arg SetPostStatusParams) error {
 	_, err := q.db.ExecContext(ctx, setPostStatus,
 		arg.Status,
+		arg.StatusKey,
 		arg.Response,
 		arg.ResponseBy,
 		arg.ID,

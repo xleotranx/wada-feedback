@@ -253,6 +253,13 @@
     box-shadow var(--dur-fast) var(--ease);
 }
 
+.filterReset {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-shrink: 0;
+}
+
 .resetLink {
   display: inline-flex;
   align-items: center;

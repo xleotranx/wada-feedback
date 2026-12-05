@@ -3,6 +3,8 @@ package httpapi
 import (
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
+
 	"wada-feedback/internal/service"
 )
 
@@ -64,6 +66,72 @@ func (h *Handler) DeleteCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) ListStatuses(w http.ResponseWriter, r *http.Request) {
+	statuses, err := h.svc.ListStatuses(r.Context())
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"statuses": statuses})
+}
+
+func (h *Handler) CreateStatus(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+		Kind string `json:"kind"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.error(w, r, err)
+		return
+	}
+	status, err := h.svc.CreateStatus(r.Context(), currentUser(r), in.Name, service.StatusKind(in.Kind))
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, status)
+}
+
+func (h *Handler) RenameStatus(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.error(w, r, err)
+		return
+	}
+	status, err := h.svc.RenameStatus(r.Context(), currentUser(r), chi.URLParam(r, "slug"), in.Name)
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (h *Handler) DeleteStatus(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		MoveTo string `json:"moveTo"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.error(w, r, err)
+		return
+	}
+	if err := h.svc.DeleteStatus(r.Context(), currentUser(r), chi.URLParam(r, "slug"), in.MoveTo); err != nil {
+		h.error(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) Triage(w http.ResponseWriter, r *http.Request) {
+	page, err := h.svc.Triage(r.Context(), currentUser(r))
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (h *Handler) GetAdminSettings(w http.ResponseWriter, r *http.Request) {

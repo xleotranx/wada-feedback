@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { Suspense, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { toggleVoted } from './api/queries'
+import { AdminActions } from './components/AdminActions'
 import { ImageGallery } from './components/ImageGallery'
 import { ToastHost } from './components/Toast'
 import { Linkify } from './components/text'
@@ -17,6 +18,7 @@ import { NotificationsPage } from './routes/notifications'
 import { PostDetail, parsePostId } from './routes/p.$postId'
 import { Settings } from './routes/settings'
 import { signInTitle } from './routes/signin'
+import { TriagePage } from './routes/triage'
 import { getThemePreference, setThemePreference } from './theme'
 
 describe('toggleVoted (optimistic vote math)', () => {
@@ -29,15 +31,18 @@ describe('toggleVoted (optimistic vote math)', () => {
 })
 
 describe('validateBoardSearch', () => {
-  it('keeps only valid sort, status and non-empty query', () => {
+  it('keeps a valid sort, any status slug, a known stage, and non-empty filters', () => {
     expect(validateBoardSearch({})).toEqual({})
-    expect(validateBoardSearch({ sort: 'new', status: 'planned', category: 'bug', q: '  csv ' })).toEqual({
+    expect(
+      validateBoardSearch({ sort: 'new', status: 'next-quarter', statusKind: 'planned', category: 'bug', q: '  csv ' }),
+    ).toEqual({
       sort: 'new',
-      status: 'planned',
+      status: 'next-quarter',
+      statusKind: 'planned',
       category: 'bug',
       q: 'csv',
     })
-    expect(validateBoardSearch({ sort: 'bogus', status: 'nope', q: '   ' })).toEqual({})
+    expect(validateBoardSearch({ sort: 'bogus', status: '  ', statusKind: 'bogus', q: '   ' })).toEqual({})
   })
 })
 
@@ -62,19 +67,19 @@ describe('Linkify', () => {
 
 describe('moveTargets', () => {
   it('offers every roadmap column except the one the card sits in', () => {
-    expect(moveTargets('planned')).toEqual(['in_progress', 'done'])
-    expect(moveTargets('in_progress')).toEqual(['planned', 'done'])
-    expect(moveTargets('done')).toEqual(['planned', 'in_progress'])
-    expect(moveTargets('open')).toEqual(['planned', 'in_progress', 'done'])
+    expect(moveTargets('planned').map((s) => s.slug)).toEqual(['in_progress', 'done'])
+    expect(moveTargets('in_progress').map((s) => s.slug)).toEqual(['planned', 'done'])
+    expect(moveTargets('done').map((s) => s.slug)).toEqual(['planned', 'in_progress'])
+    expect(moveTargets('open').map((s) => s.slug)).toEqual(['planned', 'in_progress', 'done'])
   })
 })
 
 describe('columnLink', () => {
   it('sends each column to its full list on the board', () => {
-    expect(columnLink('planned')).toBe('/?status=planned')
-    expect(columnLink('in_progress')).toBe('/?status=in_progress')
+    expect(columnLink('planned')).toBe('/?statusKind=planned')
+    expect(columnLink('in_progress')).toBe('/?statusKind=in_progress')
     // Shipped ideas read newest-first on the board too.
-    expect(columnLink('done')).toBe('/?status=done&sort=new')
+    expect(columnLink('done')).toBe('/?statusKind=done&sort=new')
   })
 })
 
@@ -233,6 +238,15 @@ describe('notifications', () => {
               read: false,
               createdAt: '2026-02-02T00:00:00Z',
             },
+            {
+              id: 3,
+              kind: 'status',
+              postId: 5,
+              postSlug: 'receipt-export',
+              postTitle: 'Receipt export',
+              read: true,
+              createdAt: '2026-02-01T00:00:00Z',
+            },
           ],
         })
       if (url === '/api/notifications/read' && init?.method === 'POST') return json({ unread: 0 })
@@ -251,6 +265,7 @@ describe('notifications', () => {
     expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeTruthy()
     expect(screen.getByText('CSV export')).toBeTruthy()
     expect(screen.getByText('Dark mode')).toBeTruthy()
+    expect(screen.getByText('New official response')).toBeTruthy()
     expect(screen.getByText('Minh')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }))
     await waitFor(() =>
@@ -402,7 +417,7 @@ describe('roadmap states', () => {
     stubRoadmap({ planned: [], inProgress: [], done: [post({ status: 'done' })] })
     renderRoadmap()
     const link = await screen.findByRole('link', { name: 'All shipped ideas' })
-    expect(link.getAttribute('href')).toBe('/?status=done&sort=new')
+    expect(link.getAttribute('href')).toBe('/?statusKind=done&sort=new')
   })
 
   it('tells the admin when the notification emails could not be sent', async () => {
@@ -605,6 +620,335 @@ describe('AdminPage', () => {
     fireEvent.click(scope.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect((savedSettings as { heroTitle?: string })?.heroTitle).toBe('Clinic Feedback'))
     expect(scope.getByText(/widget\.js/)).toBeTruthy()
+  })
+
+  it('renames a status and moves ideas when deleting another', async () => {
+    let renamed: Record<string, unknown> | undefined
+    let deleted: Record<string, unknown> | undefined
+    const statuses = [
+      { slug: 'open', name: '', kind: 'open', position: 0, postCount: 2 },
+      { slug: 'planned', name: '', kind: 'planned', position: 0, postCount: 0 },
+      { slug: 'next-quarter', name: 'Q1', kind: 'planned', position: 1, postCount: 3 },
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') {
+          return json({
+            user: { id: 1, email: 'boss@acme.com', name: 'Boss', isAdmin: true, notify: true },
+            siteName: 'Acme',
+            site: { siteName: 'Acme', privateBoard: false, categories: [], statuses },
+          })
+        }
+        if (url === '/api/admin/settings') {
+          return json({
+            siteName: 'Acme', heroTitle: '', heroLead: '', webhookUrl: '', webhookSecretSet: false,
+            notifyAdminsNewPost: true, privateBoard: false, allowedDomains: '', embedOrigins: '',
+          })
+        }
+        if (url === '/api/admin/users') return json({ users: [] })
+        if (url === '/api/admin/statuses/open' && init?.method === 'PATCH') {
+          renamed = JSON.parse(String(init.body)) as Record<string, unknown>
+          return json({ ...statuses[0], name: renamed.name })
+        }
+        if (url === '/api/admin/statuses/next-quarter' && init?.method === 'DELETE') {
+          deleted = JSON.parse(String(init.body)) as Record<string, unknown>
+          return new Response(undefined, { status: 204 })
+        }
+        throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
+      }),
+    )
+
+    const view = render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <AdminPage />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+    const scope = within(view.container)
+
+    const openInput = (await scope.findByLabelText('Open')) as HTMLInputElement
+    fireEvent.change(openInput, { target: { value: 'New idea' } })
+    const openRow = openInput.parentElement!.parentElement as HTMLElement
+    fireEvent.click(within(openRow).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(renamed).toEqual({ name: 'New idea' }))
+
+    const q1Input = scope.getByLabelText('Q1') as HTMLInputElement
+    const q1Row = q1Input.parentElement!.parentElement as HTMLElement
+    fireEvent.click(within(q1Row).getByRole('button', { name: 'Delete' }))
+    const moveTo = within(q1Row).getByLabelText('Move ideas to') as HTMLSelectElement
+    expect(moveTo.value).toBe('planned')
+    fireEvent.click(within(q1Row).getByRole('button', { name: 'Yes, delete' }))
+    await waitFor(() => expect(deleted).toEqual({ moveTo: 'planned' }))
+  })
+})
+
+describe('TriagePage', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('publishes the changelog in the same save as Done', async () => {
+    const post = {
+      id: 1,
+      slug: 'csv-export',
+      title: 'CSV export',
+      status: 'done',
+      response: 'Shipped in v1.2.',
+      votes: 3,
+      comments: 0,
+      voted: false,
+      author: { id: 2, name: 'Lan' },
+      createdAt: '2026-01-01T00:00:00Z',
+    }
+    let putBody: Record<string, unknown> | undefined
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me')
+          return json({
+            user: { id: 9, email: 'boss@acme.com', name: 'Boss', isAdmin: true, notify: true },
+            siteName: 'Acme',
+            site: { siteName: 'Acme', privateBoard: false, categories: [] },
+          })
+        if (url === '/api/admin/triage')
+          return json({
+            new: { count: 0, posts: [] },
+            needsReply: { count: 0, posts: [] },
+            stale: { count: 0, posts: [] },
+            ready: { count: 51, posts: [post] },
+          })
+        if (url === '/api/posts/1') return json(post)
+        if (url === '/api/posts/1/comments') return json({ comments: [] })
+        if (url === '/api/posts/1/status' && init?.method === 'PUT') {
+          putBody = JSON.parse(String(init.body)) as Record<string, unknown>
+          return json({ ...post, notified: 2, failed: 0, changelogPublished: true })
+        }
+        throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
+      }),
+    )
+
+    const view = render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <TriagePage />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+    const scope = within(view.container)
+
+    expect(await scope.findByRole('heading', { name: 'Triage' })).toBeTruthy()
+    const readyTab = scope.getByRole('button', { name: /Ready to announce/ })
+    expect(readyTab.getAttribute('aria-pressed')).toBe('true')
+    expect(await scope.findByText('CSV export')).toBeTruthy()
+    expect(scope.getByText('Showing 1 of 51.')).toBeTruthy()
+
+    const publish = (await scope.findByRole('checkbox', { name: /Publish to changelog/ })) as HTMLInputElement
+    expect(publish.checked).toBe(true)
+    fireEvent.click(scope.getByRole('button', { name: 'Save and notify' }))
+
+    await waitFor(() =>
+      expect(putBody).toEqual({
+        status: 'done',
+        response: 'Shipped in v1.2.',
+        categoryId: null,
+        publishChangelog: true,
+      }),
+    )
+  })
+})
+
+describe('AdminActions', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  const post = {
+    id: 1,
+    slug: 'csv-export',
+    title: 'CSV export',
+    status: 'done' as const,
+    response: 'Shipped in v1.2.',
+    votes: 3,
+    comments: 0,
+    voted: false,
+    author: { id: 2, name: 'Lan' },
+    createdAt: '2026-01-01T00:00:00Z',
+    changelogPublishedAt: '2026-02-03T00:00:00Z',
+  }
+
+  function view(node: ReactNode) {
+    return (
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        {node}
+      </QueryClientProvider>
+    )
+  }
+
+  it('does not re-check publish after an explicit unpublish', async () => {
+    const { rerender } = render(view(<AdminActions post={post} categories={[]} defaultPublish />))
+    expect(screen.queryByRole('checkbox', { name: /Publish to changelog/ })).toBeNull()
+
+    const unpublished = { ...post, changelogPublishedAt: undefined }
+    rerender(view(<AdminActions post={unpublished} categories={[]} defaultPublish />))
+
+    const box = (await screen.findByRole('checkbox', { name: /Publish to changelog/ })) as HTMLInputElement
+    expect(box.checked).toBe(false)
+  })
+
+  it('leaves publish off on the post page by default', async () => {
+    render(view(<AdminActions post={{ ...post, changelogPublishedAt: undefined }} categories={[]} />))
+    const box = (await screen.findByRole('checkbox', { name: /Publish to changelog/ })) as HTMLInputElement
+    expect(box.checked).toBe(false)
+  })
+
+  it('leaves publish off when there is no response to use as a release note', async () => {
+    render(
+      view(
+        <AdminActions
+          post={{ ...post, response: '', changelogPublishedAt: undefined }}
+          categories={[]}
+          defaultPublish
+        />,
+      ),
+    )
+    const box = (await screen.findByRole('checkbox', { name: /Publish to changelog/ })) as HTMLInputElement
+    expect(box.checked).toBe(false)
+  })
+
+  it('resets publish after a publish then unpublish, not just on mount', async () => {
+    const unpublished = { ...post, changelogPublishedAt: undefined }
+    const { rerender } = render(view(<AdminActions post={unpublished} categories={[]} defaultPublish />))
+    const first = (await screen.findByRole('checkbox', { name: /Publish to changelog/ })) as HTMLInputElement
+    expect(first.checked).toBe(true)
+
+    rerender(view(<AdminActions post={post} categories={[]} defaultPublish />))
+    expect(screen.queryByRole('checkbox', { name: /Publish to changelog/ })).toBeNull()
+
+    rerender(view(<AdminActions post={unpublished} categories={[]} defaultPublish />))
+    const second = (await screen.findByRole('checkbox', { name: /Publish to changelog/ })) as HTMLInputElement
+    expect(second.checked).toBe(false)
+  })
+
+  it('unchecks publish and omits it when the response is cleared', async () => {
+    let putBody: Record<string, unknown> | undefined
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/posts/1/status' && init?.method === 'PUT') {
+          putBody = JSON.parse(String(init.body)) as Record<string, unknown>
+          return new Response(
+            JSON.stringify({ ...post, changelogPublishedAt: undefined, notified: 0, failed: 0, changelogPublished: false }),
+            { status: 200 },
+          )
+        }
+        throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
+      }),
+    )
+
+    render(view(<AdminActions post={{ ...post, changelogPublishedAt: undefined }} categories={[]} defaultPublish />))
+    const box = (await screen.findByRole('checkbox', { name: /Publish to changelog/ })) as HTMLInputElement
+    expect(box.checked).toBe(true)
+
+    fireEvent.change(screen.getByLabelText('Official response (optional)'), { target: { value: '' } })
+    await waitFor(() =>
+      expect((screen.getByRole('checkbox', { name: /Publish to changelog/ }) as HTMLInputElement).checked).toBe(false),
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save status' }))
+    await waitFor(() => expect(putBody).toBeTruthy())
+    expect(putBody).not.toHaveProperty('publishChangelog')
+  })
+
+  it('defaults publish on once Done has a response', async () => {
+    render(
+      view(
+        <AdminActions
+          post={{ ...post, status: 'planned', response: '', changelogPublishedAt: undefined }}
+          categories={[]}
+          defaultPublish
+        />,
+      ),
+    )
+
+    fireEvent.change(screen.getByLabelText(/^Status/), { target: { value: 'done' } })
+    const box = (await screen.findByRole('checkbox', { name: /Publish to changelog/ })) as HTMLInputElement
+    expect(box.checked).toBe(false)
+
+    fireEvent.change(screen.getByLabelText('Official response (optional)'), { target: { value: 'Now shipped.' } })
+    await waitFor(() =>
+      expect((screen.getByRole('checkbox', { name: /Publish to changelog/ }) as HTMLInputElement).checked).toBe(true),
+    )
+  })
+
+  it('publishes through a custom Done status', async () => {
+    let putBody: Record<string, unknown> | undefined
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/posts/1/status' && init?.method === 'PUT') {
+          putBody = JSON.parse(String(init.body)) as Record<string, unknown>
+          return new Response(
+            JSON.stringify({ ...post, status: 'shipped', changed: true, notified: 0, failed: 0, changelogPublished: true }),
+            { status: 200 },
+          )
+        }
+        throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
+      }),
+    )
+    const statuses = [
+      { slug: 'planned', name: '', kind: 'planned' as const, position: 0, postCount: 0 },
+      { slug: 'shipped', name: 'Shipped', kind: 'done' as const, position: 0, postCount: 0 },
+    ]
+    render(
+      view(
+        <AdminActions
+          post={{ ...post, status: 'planned', statusName: '', statusKind: 'planned', response: '', changelogPublishedAt: undefined }}
+          categories={[]}
+          statuses={statuses}
+          defaultPublish
+        />,
+      ),
+    )
+
+    fireEvent.change(screen.getByLabelText(/^Status/), { target: { value: 'shipped' } })
+    const box = (await screen.findByRole('checkbox', { name: /Publish to changelog/ })) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    expect(box.disabled).toBe(true)
+
+    fireEvent.change(screen.getByLabelText('Official response (optional)'), { target: { value: 'Live now.' } })
+    await waitFor(() => expect(box.checked).toBe(true))
+    fireEvent.click(screen.getByRole('button', { name: 'Save status' }))
+    await waitFor(() =>
+      expect(putBody).toEqual({
+        status: 'shipped',
+        response: 'Live now.',
+        categoryId: null,
+        publishChangelog: true,
+      }),
+    )
+  })
+
+  it('does not submit the status form from the merge search', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.startsWith('/api/posts/similar')) {
+        return new Response(JSON.stringify({ posts: [] }), { status: 200 })
+      }
+      throw new Error(`unexpected ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(view(<AdminActions post={{ ...post, changelogPublishedAt: undefined }} categories={[]} />))
+    const search = screen.getByLabelText('Merge into another idea')
+    fireEvent.change(search, { target: { value: 'dupe' } })
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    fireEvent.keyDown(search, { key: 'Enter', code: 'Enter' })
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/posts/1/status', expect.anything())
   })
 })
 

@@ -253,6 +253,415 @@ func TestPostLifecycleAndRules(t *testing.T) {
 	}
 }
 
+func TestAuthorReceipt(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	lan := signIn(t, svc, fm, "lan@example.com")
+	admin := signIn(t, svc, fm, "boss@acme.com")
+
+	before := len(fm.sent)
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Receipt test idea"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt *mail.Message
+	for i := range fm.sent[before:] {
+		if fm.sent[before+i].To == lan.Email && strings.Contains(fm.sent[before+i].Subject, "We got your idea") {
+			receipt = &fm.sent[before+i]
+		}
+	}
+	if receipt == nil || !strings.Contains(receipt.Body, fmt.Sprintf("/p/%d-", p.ID)) {
+		t.Fatalf("expected a receipt to the author with a link, got %+v", fm.sent[before:])
+	}
+
+	// An admin posting their own idea does not need a receipt from themselves.
+	before = len(fm.sent)
+	if _, err := svc.CreatePost(ctx, admin, service.CreatePostInput{Title: "Admin own idea"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(fm.sent) - before; got != 0 {
+		t.Fatalf("admin own idea sent %d emails, want 0: %+v", got, fm.sent[before:])
+	}
+
+	// On-behalf posting sends the receipt to the customer, not the admin.
+	before = len(fm.sent)
+	if _, err := svc.CreatePost(ctx, admin, service.CreatePostInput{
+		Title: "Customer idea", OnBehalfOfEmail: "customer@client.vn", OnBehalfOfName: "Customer A",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	toCustomer := 0
+	for _, m := range fm.sent[before:] {
+		if m.To == "customer@client.vn" && strings.Contains(m.Subject, "We got your idea") {
+			toCustomer++
+		}
+	}
+	if toCustomer != 1 {
+		t.Fatalf("on-behalf receipts = %d, want 1: %+v", toCustomer, fm.sent[before:])
+	}
+
+	// A Vietnamese admin's on-behalf customer starts in Vietnamese, so the
+	// receipt is not forced into English.
+	if admin, err = svc.SetLang(ctx, admin, "vi"); err != nil {
+		t.Fatal(err)
+	}
+	before = len(fm.sent)
+	if _, err := svc.CreatePost(ctx, admin, service.CreatePostInput{
+		Title: "Vietnamese customer idea", OnBehalfOfEmail: "khach@client.vn", OnBehalfOfName: "Khách",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	viReceipt := 0
+	for _, m := range fm.sent[before:] {
+		if m.To == "khach@client.vn" && strings.Contains(m.Subject, "Đã nhận ý tưởng") {
+			viReceipt++
+		}
+	}
+	if viReceipt != 1 {
+		t.Fatalf("Vietnamese on-behalf receipts = %d, want 1: %+v", viReceipt, fm.sent[before:])
+	}
+}
+
+func TestSetStatusWithPublish(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	lan := signIn(t, svc, fm, "lan@example.com")
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Publish in one action"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	yes := true
+	if _, _, err := svc.SetStatusWithPublish(ctx, admin, p.ID, service.StatusPlanned, "Soon", &yes); err == nil {
+		t.Fatal("publishing a non-done idea should fail")
+	} else {
+		assertCode(t, err, "post_not_done")
+	}
+	if _, _, err := svc.SetStatusWithPublish(ctx, admin, p.ID, service.StatusDone, "", &yes); err == nil {
+		t.Fatal("publishing a blank release note should fail")
+	} else {
+		assertCode(t, err, "empty_response")
+	}
+
+	p, report, err := svc.SetStatusWithPublish(ctx, admin, p.ID, service.StatusDone, "Shipped!", &yes)
+	if err != nil || p.Status != service.StatusDone || p.ChangelogPublishedAt == nil || !report.ChangelogPublished {
+		t.Fatalf("publish status: post=%+v report=%+v err=%v", p, report, err)
+	}
+	cl, err := svc.Changelog(ctx)
+	if err != nil || len(cl) != 1 || cl[0].ID != p.ID {
+		t.Fatalf("changelog after publish: %+v err=%v", cl, err)
+	}
+
+	// A published entry cannot be blanked; it must keep its release note.
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, ""); err == nil {
+		t.Fatal("clearing a published release note should fail")
+	} else {
+		assertCode(t, err, "empty_response")
+	}
+
+	// The old SetStatus path (no publish flag) keeps a live entry.
+	p, report, err = svc.SetStatus(ctx, admin, p.ID, service.StatusDone, "Shipped!")
+	if err != nil || p.ChangelogPublishedAt == nil || !report.ChangelogPublished {
+		t.Fatalf("nil publish flag should keep the entry: post=%+v report=%+v err=%v", p, report, err)
+	}
+
+	// false means "do not publish", not "unpublish".
+	no := false
+	p, report, err = svc.SetStatusWithPublish(ctx, admin, p.ID, service.StatusDone, "Shipped!", &no)
+	if err != nil || p.ChangelogPublishedAt == nil || !report.ChangelogPublished {
+		t.Fatalf("false publish flag should keep the entry: post=%+v report=%+v err=%v", p, report, err)
+	}
+	if _, err := svc.SetChangelogPublished(ctx, admin, p.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	p, err = svc.GetPost(ctx, admin, p.ID)
+	if err != nil || p.ChangelogPublishedAt != nil {
+		t.Fatalf("explicit unpublish: post=%+v err=%v", p, err)
+	}
+
+	// Moving back to a non-done status always removes the release note.
+	if _, _, err := svc.SetStatusWithPublish(ctx, admin, p.ID, service.StatusDone, "Shipped!", &yes); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Reopened"); err != nil {
+		t.Fatal(err)
+	}
+	p, err = svc.GetPost(ctx, admin, p.ID)
+	if err != nil || p.ChangelogPublishedAt != nil {
+		t.Fatalf("reopen should unpublish: %+v err=%v", p, err)
+	}
+
+	// A merged duplicate cannot be published, even through the combined save.
+	dupe, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Duplicate to merge"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.MergePost(ctx, admin, dupe.ID, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.SetStatusWithPublish(ctx, admin, dupe.ID, service.StatusDone, "Shipped!", &yes); err == nil {
+		t.Fatal("publishing a merged idea should fail")
+	} else {
+		assertCode(t, err, "post_merged")
+	}
+	if _, _, err := svc.SetStatus(ctx, admin, dupe.ID, service.StatusPlanned, "Still hidden"); err == nil {
+		t.Fatal("editing a merged idea should fail")
+	} else {
+		assertCode(t, err, "post_merged")
+	}
+}
+
+func TestResponseOnlyUpdateNotifies(t *testing.T) {
+	svc, fm, fw := newTestServiceWithWebhook(t)
+	ctx := context.Background()
+	lan := signIn(t, svc, fm, "lan@example.com")
+	minh := signIn(t, svc, fm, "minh@example.com")
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "A response without a move"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ToggleVote(ctx, minh, p.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	beforeMail := len(fm.sent)
+	beforeEvents := len(fw.events)
+	p, report, err := svc.SetStatus(ctx, admin, p.ID, service.StatusOpen, "We're looking into it.")
+	if err != nil || p.Response != "We're looking into it." || p.Status != service.StatusOpen {
+		t.Fatalf("response-only update: %+v err=%v", p, err)
+	}
+	if got := len(fm.sent) - beforeMail; got != 2 {
+		t.Fatalf("response-only update sent %d emails, want 2: %+v", got, fm.sent[beforeMail:])
+	}
+	if !strings.Contains(fm.sent[len(fm.sent)-1].Subject, "New update on") {
+		t.Fatalf("response email: %+v", fm.sent[len(fm.sent)-1])
+	}
+	if len(fw.events) != beforeEvents {
+		t.Fatalf("response-only update should not emit a status webhook: %+v", fw.events[beforeEvents:])
+	}
+	page, err := svc.Notifications(ctx, lan)
+	if err != nil || page.Unread != 1 || len(page.Notifications) != 1 ||
+		page.Notifications[0].Kind != "status" || page.Notifications[0].Status != "" {
+		t.Fatalf("response notification: %+v err=%v", page, err)
+	}
+	if report.Notified != 2 {
+		t.Fatalf("report = %+v, want 2 notified", report)
+	}
+
+	// Saving the identical response is a no-op: no email, no new inbox row.
+	beforeMail = len(fm.sent)
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusOpen, "We're looking into it."); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(fm.sent) - beforeMail; got != 0 {
+		t.Fatalf("no-op save sent %d emails", got)
+	}
+	if page, err := svc.Notifications(ctx, lan); err != nil || page.Unread != 1 {
+		t.Fatalf("no-op save changed notifications: %+v err=%v", page, err)
+	}
+
+	// Status and response changing together sends one email per subscriber,
+	// not one for each change.
+	beforeMail = len(fm.sent)
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Now planned."); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(fm.sent) - beforeMail; got != 2 {
+		t.Fatalf("status+response update sent %d emails, want 2: %+v", got, fm.sent[beforeMail:])
+	}
+}
+
+func TestNoOpStatusSaveKeepsAttribution(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	boss := signIn(t, svc, fm, "boss@acme.com")
+	minh := signIn(t, svc, fm, "minh@example.com")
+	var err error
+	if boss, err = svc.UpdateName(ctx, boss, "Boss"); err != nil {
+		t.Fatal(err)
+	}
+	if minh, err = svc.UpdateName(ctx, minh, "Minh"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetUserRole(ctx, boss, minh.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	minh.IsAdmin = true
+
+	p, err := svc.CreatePost(ctx, boss, service.CreatePostInput{Title: "Keep the attribution"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.SetStatus(ctx, boss, p.ID, service.StatusPlanned, "We are on it."); err != nil {
+		t.Fatal(err)
+	}
+
+	before := len(fm.sent)
+	if _, _, err := svc.SetStatus(ctx, minh, p.ID, service.StatusPlanned, "We are on it."); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(fm.sent) - before; got != 0 {
+		t.Fatalf("no-op save sent %d emails", got)
+	}
+	p, err = svc.GetPost(ctx, boss, p.ID)
+	if err != nil || p.ResponseBy != "Boss" {
+		t.Fatalf("response attribution: %+v err=%v", p, err)
+	}
+}
+
+func TestStatusUpdateRollsBackOnBadCategory(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	lan := signIn(t, svc, fm, "lan@example.com")
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	cats, err := svc.ListCategories(ctx)
+	if err != nil || len(cats) == 0 {
+		t.Fatalf("categories: %+v err=%v", cats, err)
+	}
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Keep the old topic", CategoryID: &cats[0].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	badID := int64(99999)
+	_, _, err = svc.UpdateStatus(ctx, admin, p.ID, service.StatusUpdate{
+		Status: service.StatusDone, Response: "Shipped", CategoryID: &badID, CategorySet: true,
+	})
+	assertCode(t, err, "category_not_found")
+	p, err = svc.GetPost(ctx, admin, p.ID)
+	if err != nil || p.Status != service.StatusOpen || p.Category == nil || p.Category.ID != cats[0].ID {
+		t.Fatalf("bad category should not change the post: %+v err=%v", p, err)
+	}
+}
+
+func TestNoOpStatusSaveKeepsStale(t *testing.T) {
+	fm := &fakeMail{}
+	svc, st := newTestServiceWithStore(t, fm)
+	ctx := context.Background()
+	lan := signIn(t, svc, fm, "lan@example.com")
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	cats, err := svc.ListCategories(ctx)
+	if err != nil || len(cats) == 0 {
+		t.Fatalf("categories: %+v err=%v", cats, err)
+	}
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{
+		Title: "Stale but unchanged", CategoryID: &cats[0].ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "On the list."); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-30 * 24 * time.Hour).Unix()
+	if _, err := st.DB.ExecContext(ctx, "UPDATE posts SET updated_at = ? WHERE id = ?", old, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	before, err := svc.GetPost(ctx, admin, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := svc.Triage(ctx, admin)
+	if err != nil || page.Stale.Count != 1 || len(page.Stale.Posts) != 1 || page.Stale.Posts[0].ID != p.ID {
+		t.Fatalf("stale before no-op: %+v err=%v", page, err)
+	}
+
+	// A triage-shaped save with unchanged status, response, and category.
+	if _, _, err := svc.UpdateStatus(ctx, admin, p.ID, service.StatusUpdate{
+		Status: service.StatusPlanned, Response: "On the list.",
+		CategoryID: &cats[0].ID, CategorySet: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page, err = svc.Triage(ctx, admin)
+	if err != nil || page.Stale.Count != 1 || len(page.Stale.Posts) != 1 || page.Stale.Posts[0].ID != p.ID {
+		t.Fatalf("no-op should stay stale: %+v err=%v", page, err)
+	}
+	after, err := svc.GetPost(ctx, admin, p.ID)
+	if err != nil || !after.UpdatedAt.Equal(before.UpdatedAt) {
+		t.Fatalf("updatedAt changed: before=%v after=%v err=%v", before.UpdatedAt, after.UpdatedAt, err)
+	}
+
+	// A non-done post can never stay published, even on an unchanged save.
+	if _, err := st.DB.ExecContext(ctx, "UPDATE posts SET changelog_published_at = ? WHERE id = ?", time.Now().Unix(), p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "On the list."); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := svc.GetPost(ctx, admin, p.ID); err != nil || after.ChangelogPublishedAt != nil {
+		t.Fatalf("non-done save should unpublish: %+v err=%v", after, err)
+	}
+}
+
+func TestTriageBuckets(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	lan := signIn(t, svc, fm, "lan@example.com")
+	minh := signIn(t, svc, fm, "minh@example.com")
+	admin := signIn(t, svc, fm, "boss@acme.com")
+
+	newPost, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Fresh idea"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Needs a reply"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateComment(ctx, minh, reply.ID, "Any update?", nil); err != nil {
+		t.Fatal(err)
+	}
+	stale, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Stale planned idea"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.SetStatus(ctx, admin, stale.ID, service.StatusPlanned, ""); err != nil {
+		t.Fatal(err)
+	}
+	ready, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Ready to announce"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.SetStatus(ctx, admin, ready.ID, service.StatusDone, "Shipped!"); err != nil {
+		t.Fatal(err)
+	}
+	published, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Already announced"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	if _, _, err := svc.SetStatusWithPublish(ctx, admin, published.ID, service.StatusDone, "Shipped!", &yes); err != nil {
+		t.Fatal(err)
+	}
+
+	// A day beyond the 14-day stale window makes the planned post stale.
+	svc.Now = func() time.Time { return time.Now().Add(15 * 24 * time.Hour) }
+	page, err := svc.Triage(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.New.Count != 1 || len(page.New.Posts) != 1 || page.New.Posts[0].ID != newPost.ID {
+		t.Fatalf("new bucket: %+v", page.New)
+	}
+	if page.NeedsReply.Count != 1 || len(page.NeedsReply.Posts) != 1 || page.NeedsReply.Posts[0].ID != reply.ID {
+		t.Fatalf("needs-reply bucket: %+v", page.NeedsReply)
+	}
+	if page.Stale.Count != 1 || len(page.Stale.Posts) != 1 || page.Stale.Posts[0].ID != stale.ID {
+		t.Fatalf("stale bucket: %+v", page.Stale)
+	}
+	if page.Ready.Count != 1 || len(page.Ready.Posts) != 1 || page.Ready.Posts[0].ID != ready.ID {
+		t.Fatalf("ready bucket: %+v", page.Ready)
+	}
+	if _, err := svc.Triage(ctx, lan); err == nil {
+		t.Fatal("non-admin should not read triage")
+	} else {
+		assertCode(t, err, "forbidden")
+	}
+}
+
 // The language a sign-in link was requested in flows to the new account and its emails.
 func TestLanguageFollowsTheAccount(t *testing.T) {
 	svc, fm := newTestService(t)
@@ -289,7 +698,7 @@ func TestLanguageFollowsTheAccount(t *testing.T) {
 		t.Fatalf("status change sent %d emails, want 1", got)
 	}
 	statusMail := fm.sent[len(fm.sent)-1]
-	if !strings.Contains(statusMail.Subject, "Cập nhật") || !strings.Contains(statusMail.Body, "Đã lên kế hoạch") {
+	if !strings.Contains(statusMail.Subject, "Cập nhật") || !strings.Contains(statusMail.Body, "Kế hoạch") {
 		t.Fatalf("status email not in Vietnamese: %+v", statusMail)
 	}
 
@@ -564,14 +973,20 @@ func TestTwoWayNotificationsAndWebhooks(t *testing.T) {
 	lan := signIn(t, svc, fm, "lan@example.com")
 	minh := signIn(t, svc, fm, "minh@example.com")
 
-	// New post alerts admin and emits post.created webhook.
+	// New post sends the author a receipt and alerts the admin, then emits post.created.
 	before := len(fm.sent)
 	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Add PDF receipt download"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := len(fm.sent) - before; got != 1 || fm.sent[len(fm.sent)-1].To != admin.Email {
-		t.Fatalf("new post admin alert: got %d emails (%+v)", got, fm.sent[before:])
+	if got := len(fm.sent) - before; got != 2 {
+		t.Fatalf("new post emails: got %d (%+v), want receipt + admin alert", got, fm.sent[before:])
+	}
+	if fm.sent[len(fm.sent)-1].To != admin.Email {
+		t.Fatalf("last new-post email should be the admin alert: %+v", fm.sent[before:])
+	}
+	if fm.sent[len(fm.sent)-2].To != lan.Email {
+		t.Fatalf("new-post receipt should go to the author: %+v", fm.sent[before:])
 	}
 	if len(fw.events) != 1 || fw.events[0].Type != "post.created" {
 		t.Fatalf("webhook events after create: %+v", fw.events)
@@ -707,6 +1122,206 @@ func TestCategoriesSettingsAndMultiAdmin(t *testing.T) {
 	}
 	if fw.events[len(fw.events)-1].Type != "webhook.test" {
 		t.Fatalf("expected webhook.test event, got %+v", fw.events)
+	}
+}
+
+func TestStatusesCRUDAndRemap(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	lan := signIn(t, svc, fm, "lan@example.com")
+	minh := signIn(t, svc, fm, "minh@example.com")
+
+	statuses, err := svc.ListStatuses(ctx)
+	if err != nil || len(statuses) != 5 {
+		t.Fatalf("default statuses: %+v err=%v", statuses, err)
+	}
+	if statuses[0].Slug != "open" || statuses[0].Kind != service.KindOpen || statuses[0].Name != "" {
+		t.Fatalf("default open status: %+v", statuses[0])
+	}
+
+	if _, err := svc.CreateStatus(ctx, lan, "Sneaky", service.KindOpen); !errors.Is(err, service.ErrForbidden) {
+		t.Fatalf("member create: %v", err)
+	}
+	if _, err := svc.CreateStatus(ctx, admin, "Bad stage", "bogus"); err == nil {
+		t.Fatal("invalid kind should fail")
+	} else {
+		assertCode(t, err, "invalid_status_kind")
+	}
+
+	next, err := svc.CreateStatus(ctx, admin, "Next quarter", service.KindPlanned)
+	if err != nil || next.Slug != "next-quarter" || next.Kind != service.KindPlanned {
+		t.Fatalf("create status: %+v err=%v", next, err)
+	}
+	if _, err := svc.CreateStatus(ctx, admin, "next QUARTER", service.KindPlanned); !errors.Is(err, service.ErrStatusExists) {
+		t.Fatalf("duplicate name: %v", err)
+	}
+	if _, err := svc.CreateStatus(ctx, admin, "Done", service.KindPlanned); !errors.Is(err, service.ErrStatusExists) {
+		t.Fatalf("built-in English label should stay unique: %v", err)
+	}
+	if _, err := svc.CreateStatus(ctx, admin, "Hoàn thành", service.KindPlanned); !errors.Is(err, service.ErrStatusExists) {
+		t.Fatalf("built-in Vietnamese label should stay unique: %v", err)
+	}
+	if _, err := svc.CreateStatus(ctx, admin, "Kế hoạch", service.KindOpen); !errors.Is(err, service.ErrStatusExists) {
+		t.Fatalf("compact Vietnamese planned label should stay unique: %v", err)
+	}
+	if _, err := svc.CreateStatus(ctx, admin, "Đang làm", service.KindOpen); !errors.Is(err, service.ErrStatusExists) {
+		t.Fatalf("compact Vietnamese in-progress label should stay unique: %v", err)
+	}
+	if _, err := svc.RenameStatus(ctx, admin, next.Slug, "Done"); !errors.Is(err, service.ErrStatusExists) {
+		t.Fatalf("rename to a built-in label: %v", err)
+	}
+
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Plan the mobile offline mode"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Status != service.StatusOpen || p.StatusKind != service.KindOpen {
+		t.Fatalf("new post status: %+v", p)
+	}
+	if _, err := svc.ToggleVote(ctx, minh, p.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	p, _, err = svc.SetStatus(ctx, admin, p.ID, service.Status(next.Slug), "On the roadmap.")
+	if err != nil || p.Status != service.Status(next.Slug) || p.StatusName != "Next quarter" ||
+		p.StatusKind != service.KindPlanned {
+		t.Fatalf("set custom status: %+v err=%v", p, err)
+	}
+	foundMailName := false
+	for _, m := range fm.sent {
+		if strings.Contains(m.Subject, "Next quarter") {
+			foundMailName = true
+			break
+		}
+	}
+	if !foundMailName {
+		t.Fatal("status email should use the custom name")
+	}
+
+	board, err := svc.ListPosts(ctx, lan, service.ListInput{Status: next.Slug})
+	if err != nil || len(board.Posts) != 1 || board.Posts[0].ID != p.ID {
+		t.Fatalf("filter by custom status: %+v err=%v", board, err)
+	}
+	roadmap, err := svc.Roadmap(ctx, lan)
+	if err != nil || len(roadmap.Planned) != 1 || roadmap.Planned[0].StatusName != "Next quarter" {
+		t.Fatalf("custom status should stay in its roadmap column: %+v err=%v", roadmap, err)
+	}
+	allPlanned, err := svc.ListPosts(ctx, lan, service.ListInput{StatusKind: "planned"})
+	if err != nil || len(allPlanned.Posts) != 1 {
+		t.Fatalf("filter by kind: %+v err=%v", allPlanned, err)
+	}
+
+	notifications, err := svc.Notifications(ctx, minh)
+	if err != nil || len(notifications.Notifications) == 0 {
+		t.Fatalf("notifications: %+v err=%v", notifications, err)
+	}
+	last := notifications.Notifications[0]
+	if last.StatusName != "Next quarter" || last.StatusKind != service.KindPlanned {
+		t.Fatalf("notification status: %+v", last)
+	}
+
+	renamed, err := svc.RenameStatus(ctx, admin, next.Slug, "Q1 roadmap")
+	if err != nil || renamed.Slug != next.Slug || renamed.Name != "Q1 roadmap" || renamed.Kind != service.KindPlanned {
+		t.Fatalf("rename status: %+v err=%v", renamed, err)
+	}
+	p, err = svc.GetPost(ctx, lan, p.ID)
+	if err != nil || p.StatusName != "Q1 roadmap" || p.Status != service.Status(next.Slug) {
+		t.Fatalf("rename should show on the idea: %+v err=%v", p, err)
+	}
+	notifications, err = svc.Notifications(ctx, minh)
+	if err != nil || notifications.Notifications[0].StatusName != "Q1 roadmap" {
+		t.Fatalf("rename should show in the inbox: %+v err=%v", notifications, err)
+	}
+
+	if err := svc.DeleteStatus(ctx, admin, next.Slug, ""); err == nil {
+		t.Fatal("delete without a target should fail")
+	} else {
+		assertCode(t, err, "status_move_required")
+	}
+	if err := svc.DeleteStatus(ctx, admin, next.Slug, "open"); err == nil {
+		t.Fatal("moving to another kind should fail")
+	} else {
+		assertCode(t, err, "status_move_kind")
+	}
+	if err := svc.DeleteStatus(ctx, admin, next.Slug, "planned"); err != nil {
+		t.Fatal(err)
+	}
+	p, err = svc.GetPost(ctx, lan, p.ID)
+	if err != nil || p.Status != service.StatusPlanned || p.StatusKind != service.KindPlanned || p.StatusName != "" {
+		t.Fatalf("delete should move ideas: %+v err=%v", p, err)
+	}
+	notifications, err = svc.Notifications(ctx, minh)
+	if err != nil || notifications.Notifications[0].Status != service.StatusPlanned {
+		t.Fatalf("delete should move inbox rows: %+v err=%v", notifications, err)
+	}
+	if _, err := svc.RenameStatus(ctx, admin, next.Slug, "Gone"); !errors.Is(err, service.ErrStatusNotFound) {
+		t.Fatalf("rename deleted status: %v", err)
+	}
+
+	// The last status in a kind cannot be deleted: new posts and roadmap
+	// columns need a home.
+	open, err := svc.CreateStatus(ctx, admin, "Under review", service.KindOpen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteStatus(ctx, admin, "open", open.Slug); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteStatus(ctx, admin, open.Slug, "open"); err == nil {
+		t.Fatal("deleting the last status of a kind should fail")
+	} else {
+		assertCode(t, err, "status_last_kind")
+	}
+
+	// New ideas use the first open status, whichever it is called.
+	fresh, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "A fresh idea after the rename"})
+	if err != nil || fresh.Status != service.Status(open.Slug) || fresh.StatusName != "Under review" ||
+		fresh.StatusKind != service.KindOpen {
+		t.Fatalf("default status after delete: %+v err=%v", fresh, err)
+	}
+}
+
+func TestCustomDoneStatusPublishesChangelog(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	lan := signIn(t, svc, fm, "lan@example.com")
+
+	shipped, err := svc.CreateStatus(ctx, admin, "Shipped", service.KindDone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Export invoices to CSV"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	p, report, err := svc.SetStatusWithPublish(ctx, admin, p.ID, service.Status(shipped.Slug), "Live now.", &yes)
+	if err != nil || !report.ChangelogPublished || p.ChangelogPublishedAt == nil || p.StatusKind != service.KindDone {
+		t.Fatalf("publish custom done: %+v report=%+v err=%v", p, report, err)
+	}
+	changelog, err := svc.Changelog(ctx)
+	if err != nil || len(changelog) != 1 || changelog[0].StatusName != "Shipped" {
+		t.Fatalf("changelog: %+v err=%v", changelog, err)
+	}
+
+	// Deleting the default Done status moves the published idea to Shipped
+	// without losing its release note.
+	if err := svc.DeleteStatus(ctx, admin, "done", shipped.Slug); err != nil {
+		t.Fatal(err)
+	}
+	changelog, err = svc.Changelog(ctx)
+	if err != nil || len(changelog) != 1 || changelog[0].Status != service.Status(shipped.Slug) {
+		t.Fatalf("changelog after remap: %+v err=%v", changelog, err)
+	}
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDeclined, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetChangelogPublished(ctx, admin, p.ID, true); err == nil {
+		t.Fatal("declined idea must not publish")
+	} else {
+		assertCode(t, err, "post_not_done")
 	}
 }
 
@@ -918,6 +1533,15 @@ func TestChangelogPublishesOnlyShippedIdeas(t *testing.T) {
 		assertCode(t, err, "forbidden")
 	}
 
+	// Done alone is not enough: a public entry needs a release note.
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetChangelogPublished(ctx, admin, p.ID, true); err == nil {
+		t.Fatal("a blank release note must not be publishable")
+	} else {
+		assertCode(t, err, "empty_response")
+	}
 	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, "Shipped in v1.2."); err != nil {
 		t.Fatal(err)
 	}

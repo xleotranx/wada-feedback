@@ -39,6 +39,8 @@ type Post struct {
 	Title       string       `json:"title"`
 	Body        string       `json:"body,omitempty"`
 	Status      Status       `json:"status"`
+	StatusName  string       `json:"statusName,omitempty"`
+	StatusKind  StatusKind   `json:"statusKind"`
 	Category    *Category    `json:"category,omitempty"`
 	MergedInto  *PostRef     `json:"mergedInto,omitempty"`
 	Response    string       `json:"response,omitempty"`
@@ -78,11 +80,12 @@ type PostPage struct {
 }
 
 type ListInput struct {
-	Sort     string // top | new
-	Status   string // "" = all
-	Category string // slug, "" = all
-	Query    string
-	Cursor   string
+	Sort       string // top | new
+	Status     string // named status slug, "" = all
+	StatusKind string // behavior stage (planned, done…), "" = all
+	Category   string // slug, "" = all
+	Query      string
+	Cursor     string
 }
 
 func viewerID(u *User) int64 {
@@ -94,13 +97,16 @@ func viewerID(u *User) int64 {
 
 func nullInt(v int64) sql.NullInt64 { return sql.NullInt64{Int64: v, Valid: true} }
 
+func nullString(v string) sql.NullString { return sql.NullString{String: v, Valid: true} }
+
 func fromSummary(p store.PostSummary) Post {
 	var cat *Category
 	if p.CategoryID.Valid && p.CategorySlug != "" {
 		cat = &Category{ID: p.CategoryID.Int64, Slug: p.CategorySlug, Name: p.CategoryName}
 	}
 	return Post{
-		ID: p.ID, Slug: Slug(p.Title), Title: p.Title, Status: Status(p.Status),
+		ID: p.ID, Slug: Slug(p.Title), Title: p.Title, Status: Status(p.StatusKey),
+		StatusName: p.StatusName, StatusKind: StatusKind(p.StatusKind),
 		Category: cat,
 		Votes:    p.VoteCount, Comments: p.CommentCount, Voted: p.Voted,
 		Author:    Author{Name: displayName(p.AuthorName)},
@@ -122,10 +128,19 @@ func (s *Service) ListPosts(ctx context.Context, viewer *User, in ListInput) (*P
 		p.Sort = "new"
 	}
 	if in.Status != "" {
-		if !Status(in.Status).Valid() {
+		if _, err := s.store.GetStatus(ctx, in.Status); isNoRows(err) {
+			return nil, invalid("invalid_status", "Unknown status.")
+		} else if err != nil {
+			return nil, err
+		}
+		p.StatusKeys = []string{in.Status}
+	}
+	if in.StatusKind != "" {
+		kind := StatusKind(in.StatusKind)
+		if !kind.Valid() {
 			return nil, invalid("invalid_status", "Unknown status.")
 		}
-		p.Statuses = []string{in.Status}
+		p.StatusKinds = []string{string(kind)}
 	}
 	var seen []int64
 	if in.Cursor != "" {
@@ -214,8 +229,13 @@ func (s *Service) GetPost(ctx context.Context, viewer *User, id int64) (*Post, e
 	if r.MergedIntoID.Valid && r.MergedIntoTitle != "" {
 		mergedInto = &PostRef{ID: r.MergedIntoID.Int64, Slug: Slug(r.MergedIntoTitle), Title: r.MergedIntoTitle}
 	}
+	statusKey := r.Status
+	if r.StatusKey.Valid {
+		statusKey = r.StatusKey.String
+	}
 	p := &Post{
-		ID: r.ID, Slug: Slug(r.Title), Title: r.Title, Body: r.Body, Status: Status(r.Status),
+		ID: r.ID, Slug: Slug(r.Title), Title: r.Title, Body: r.Body,
+		Status: Status(statusKey), StatusName: r.StatusName, StatusKind: StatusKind(r.Status),
 		Category:   cat,
 		MergedInto: mergedInto,
 		Response:   r.Response, Votes: r.VoteCount, Comments: r.CommentCount, Voted: r.Voted, Following: r.IsFollowing,
@@ -250,8 +270,13 @@ func (s *Service) Changelog(ctx context.Context) ([]Post, error) {
 		if r.CategoryID.Valid && r.CategorySlug != "" {
 			cat = &Category{ID: r.CategoryID.Int64, Slug: r.CategorySlug, Name: r.CategoryName}
 		}
+		statusKey := r.Status
+		if r.StatusKey.Valid {
+			statusKey = r.StatusKey.String
+		}
 		p := Post{
-			ID: r.ID, Slug: Slug(r.Title), Title: r.Title, Status: Status(r.Status),
+			ID: r.ID, Slug: Slug(r.Title), Title: r.Title,
+			Status: Status(statusKey), StatusName: r.StatusName, StatusKind: StatusKind(r.Status),
 			Category: cat, Response: r.Response, Votes: r.VoteCount, Comments: r.CommentCount,
 			Author:    Author{ID: r.AuthorID, Name: displayName(r.AuthorName)},
 			CreatedAt: unix(r.CreatedAt),
@@ -285,8 +310,11 @@ func (s *Service) SetChangelogPublished(ctx context.Context, admin *User, id int
 	if published && meta.MergedIntoID.Valid {
 		return nil, ErrPostMerged
 	}
-	if published && Status(meta.Status) != StatusDone {
+	if published && StatusKind(meta.Status) != KindDone {
 		return nil, ErrPostNotDone
+	}
+	if published && cleanText(meta.Response) == "" {
+		return nil, invalid("empty_response", "Add an official response before publishing to the changelog.")
 	}
 	if published {
 		err = s.store.PublishPostChangelog(ctx, db.PublishPostChangelogParams{
@@ -367,7 +395,7 @@ func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (
 				target, err = q.CreateUser(ctx, db.CreateUserParams{
 					Email: onBehalfEmail,
 					Role:  "member",
-					Lang:  string(langEN),
+					Lang:  string(parseLang(u.Lang)),
 				})
 				if err != nil {
 					return err
@@ -386,7 +414,17 @@ func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (
 			}
 			authorID = target.ID
 		}
-		if id, err = q.CreatePost(ctx, db.CreatePostParams{AuthorID: authorID, CategoryID: catID, Title: title, Body: body}); err != nil {
+		status, err := q.GetDefaultStatus(ctx)
+		if isNoRows(err) {
+			return invalid("invalid_status", "No open status is configured.")
+		}
+		if err != nil {
+			return err
+		}
+		if id, err = q.CreatePost(ctx, db.CreatePostParams{
+			AuthorID: authorID, CategoryID: catID, Title: title, Body: body,
+			Status: string(status.Kind), StatusKey: nullString(status.Slug),
+		}); err != nil {
 			return err
 		}
 		if err := attachIDsToPost(ctx, q, id, u.ID, in.AttachmentIDs); err != nil {
@@ -406,6 +444,7 @@ func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (
 	if err != nil {
 		return nil, err
 	}
+	s.sendAuthorReceipt(ctx, u, post, onBehalfEmail != "")
 	s.notifyNewPost(ctx, u, post)
 	return post, nil
 }
@@ -425,7 +464,7 @@ func (s *Service) editablePost(ctx context.Context, u *User, id int64, allowAdmi
 	if meta.MergedIntoID.Valid {
 		return meta, ErrPostMerged
 	}
-	if meta.AuthorID != u.ID || Status(meta.Status) != StatusOpen {
+	if meta.AuthorID != u.ID || StatusKind(meta.Status) != KindOpen {
 		return meta, ErrNotEditable
 	}
 	return meta, nil
@@ -531,62 +570,146 @@ func (s *Service) DeletePost(ctx context.Context, u *User, id int64) error {
 	return nil
 }
 
+// StatusUpdate is one admin save: status, official response, optional topic,
+// and an optional changelog choice. Keeping them together makes the write
+// atomic and lets a no-op save leave updated_at and the queue untouched.
+type StatusUpdate struct {
+	Status           Status
+	Response         string
+	CategoryID       *int64
+	CategorySet      bool
+	PublishChangelog *bool
+}
+
 // SetStatus changes a post's status and official response (admins only) and
-// emails the author and voters when the status actually changes. The report
-// says how many of those emails were delivered, so the admin is told what
-// happened instead of a promise.
+// notifies the author and voters when either actually changes.
 func (s *Service) SetStatus(ctx context.Context, admin *User, id int64, status Status, response string) (*Post, NotifyReport, error) {
+	return s.UpdateStatus(ctx, admin, id, StatusUpdate{Status: status, Response: response})
+}
+
+// SetStatusWithPublish is SetStatus with an explicit changelog choice. The
+// triage composer publishes in the same action as the status change; nil keeps
+// the stored changelog state.
+func (s *Service) SetStatusWithPublish(ctx context.Context, admin *User, id int64, status Status, response string, publish *bool) (*Post, NotifyReport, error) {
+	return s.UpdateStatus(ctx, admin, id, StatusUpdate{Status: status, Response: response, PublishChangelog: publish})
+}
+
+func (s *Service) UpdateStatus(ctx context.Context, admin *User, id int64, in StatusUpdate) (*Post, NotifyReport, error) {
 	if !admin.Admin() {
 		return nil, NotifyReport{}, ErrForbidden
 	}
-	if !status.Valid() {
-		return nil, NotifyReport{}, invalid("invalid_status", "Unknown status.")
-	}
-	response = cleanText(response)
+	response := cleanText(in.Response)
 	if runeLen(response) > maxBodyLen {
 		return nil, NotifyReport{}, invalid("invalid_response", fmt.Sprintf("Please keep the response under %d characters.", maxBodyLen))
 	}
-	meta, err := s.store.GetPostMeta(ctx, id)
-	if isNoRows(err) {
-		return nil, NotifyReport{}, ErrPostNotFound
-	}
-	if err != nil {
-		return nil, NotifyReport{}, err
-	}
-	responseBy := sql.NullInt64{}
-	if response != "" {
-		responseBy = nullInt(admin.ID)
-	}
+
+	var (
+		meta            db.GetPostMetaRow
+		status          db.Status
+		statusChanged   bool
+		responseChanged bool
+	)
 	if err := s.store.Tx(ctx, func(q *db.Queries) error {
-		if err := q.SetPostStatus(ctx, db.SetPostStatusParams{
-			Status: string(status), Response: response, ResponseBy: responseBy, ID: id,
-		}); err != nil {
+		var err error
+		meta, err = q.GetPostMeta(ctx, id)
+		if isNoRows(err) {
+			return ErrPostNotFound
+		}
+		if err != nil {
 			return err
 		}
-		// Reopening an idea removes its public release note; publishing again is explicit.
-		if status != StatusDone {
+		if meta.MergedIntoID.Valid {
+			return ErrPostMerged
+		}
+		status, err = q.GetStatus(ctx, string(in.Status))
+		if isNoRows(err) {
+			return invalid("invalid_status", "Unknown status.")
+		}
+		if err != nil {
+			return err
+		}
+		kind := StatusKind(status.Kind)
+		if in.PublishChangelog != nil && *in.PublishChangelog && kind != KindDone {
+			return ErrPostNotDone
+		}
+		if kind == KindDone && response == "" &&
+			(meta.ChangelogPublishedAt.Valid || (in.PublishChangelog != nil && *in.PublishChangelog)) {
+			return invalid("empty_response", "Add an official response before publishing to the changelog.")
+		}
+		currentKey := meta.Status
+		if meta.StatusKey.Valid {
+			currentKey = meta.StatusKey.String
+		}
+		statusChanged = currentKey != status.Slug
+		responseChanged = meta.Response != response
+
+		if in.CategorySet {
+			catID, err := s.resolveCategoryID(ctx, q, in.CategoryID)
+			if err != nil {
+				return err
+			}
+			if catID != meta.CategoryID {
+				if err := q.SetPostCategory(ctx, db.SetPostCategoryParams{CategoryID: catID, ID: id}); err != nil {
+					return err
+				}
+			}
+		}
+
+		if statusChanged || responseChanged {
+			responseBy := meta.ResponseBy
+			if responseChanged {
+				if response == "" {
+					responseBy = sql.NullInt64{}
+				} else {
+					responseBy = nullInt(admin.ID)
+				}
+			}
+			if err := q.SetPostStatus(ctx, db.SetPostStatusParams{
+				Status: string(kind), StatusKey: nullString(status.Slug),
+				Response: response, ResponseBy: responseBy, ID: id,
+			}); err != nil {
+				return err
+			}
+		}
+
+		// Anything not Done removes the public release note. Publishing is
+		// explicit: a false/missing flag never removes an existing entry.
+		if kind != KindDone {
 			return q.UnpublishPostChangelog(ctx, id)
+		}
+		if in.PublishChangelog != nil && *in.PublishChangelog {
+			return q.PublishPostChangelog(ctx, db.PublishPostChangelogParams{
+				ChangelogPublishedAt: nullInt(s.Now().Unix()), ID: id,
+			})
 		}
 		return nil
 	}); err != nil {
 		return nil, NotifyReport{}, err
 	}
+
 	var report NotifyReport
-	if Status(meta.Status) != status {
+	if statusChanged {
 		s.createStatusNotifications(ctx, admin, id, status)
 		report = s.notifyStatusChange(ctx, admin, id, meta.Title, status, response)
 		postURL := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, id, Slug(meta.Title))
 		s.emitWebhook(ctx, "post.status_changed", postURL,
-			fmt.Sprintf("[%s] Status changed to %s: %s", s.SiteNameCtx(ctx), status, meta.Title),
+			fmt.Sprintf("[%s] Status changed to %s: %s", s.SiteNameCtx(ctx), statusDisplayName(status), meta.Title),
 			&webhook.PostPayload{
 				ID:       id,
 				Title:    meta.Title,
-				Status:   string(status),
+				Status:   status.Kind,
 				Response: response,
 				Author:   displayName(admin.Name),
 			}, nil)
+	} else if responseChanged && response != "" {
+		s.createResponseNotifications(ctx, admin, id)
+		report = s.notifyResponseChange(ctx, admin, id, meta.Title, response)
 	}
+
 	p, err := s.GetPost(ctx, admin, id)
+	if err == nil {
+		report.ChangelogPublished = p.ChangelogPublishedAt != nil
+	}
 	return p, report, err
 }
 
@@ -594,7 +717,7 @@ func (s *Service) SetPostCategory(ctx context.Context, admin *User, id int64, ca
 	if !admin.Admin() {
 		return nil, ErrForbidden
 	}
-	_, err := s.store.GetPostMeta(ctx, id)
+	meta, err := s.store.GetPostMeta(ctx, id)
 	if isNoRows(err) {
 		return nil, ErrPostNotFound
 	}
@@ -605,10 +728,12 @@ func (s *Service) SetPostCategory(ctx context.Context, admin *User, id int64, ca
 	if err != nil {
 		return nil, err
 	}
-	if err := s.store.SetPostCategory(ctx, db.SetPostCategoryParams{
-		CategoryID: catID, ID: id,
-	}); err != nil {
-		return nil, err
+	if catID != meta.CategoryID {
+		if err := s.store.SetPostCategory(ctx, db.SetPostCategoryParams{
+			CategoryID: catID, ID: id,
+		}); err != nil {
+			return nil, err
+		}
 	}
 	return s.GetPost(ctx, admin, id)
 }
@@ -676,6 +801,25 @@ func (s *Service) MergePost(ctx context.Context, admin *User, sourceID, targetID
 	return s.GetPost(ctx, admin, sourceID)
 }
 
+// sendAuthorReceipt closes the loop at minute zero: the person who shared an
+// idea gets a link and a promise that we'll write when it moves.
+func (s *Service) sendAuthorReceipt(ctx context.Context, actor *User, p *Post, onBehalf bool) {
+	// An admin posting their own idea does not need a receipt from themselves.
+	if !onBehalf && actor.Admin() {
+		return
+	}
+	author, err := s.store.GetUserByID(ctx, p.Author.ID)
+	if err != nil {
+		s.log.Error("load receipt recipient", "post", p.ID, "err", err)
+		return
+	}
+	postURL := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, p.ID, p.Slug)
+	subject, body := newPostReceiptEmail(parseLang(author.Lang), s.SiteNameCtx(ctx), p.Title, postURL)
+	if err := s.mail.Send(ctx, mailer.Message{To: author.Email, Subject: subject, Body: body}); err != nil {
+		s.log.Error("send author receipt", "post", p.ID, "err", err)
+	}
+}
+
 func (s *Service) notifyNewPost(ctx context.Context, author *User, p *Post) {
 	postURL := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, p.ID, p.Slug)
 	site := s.SiteNameCtx(ctx)
@@ -704,7 +848,7 @@ func (s *Service) notifyNewPost(ctx context.Context, author *User, p *Post) {
 		&webhook.PostPayload{
 			ID:       p.ID,
 			Title:    p.Title,
-			Status:   string(p.Status),
+			Status:   string(p.StatusKind),
 			Author:   p.Author.Name,
 			Votes:    p.Votes,
 			Category: catName,
@@ -714,15 +858,32 @@ func (s *Service) notifyNewPost(ctx context.Context, author *User, p *Post) {
 // NotifyReport is the outcome of a status-change broadcast: how many emails
 // reached their recipient and how many failed.
 type NotifyReport struct {
-	Notified int `json:"notified"`
-	Failed   int `json:"failed"`
+	Notified           int  `json:"notified"`
+	Failed             int  `json:"failed"`
+	ChangelogPublished bool `json:"changelogPublished"`
 }
 
 // notifyStatusChange emails the author and everyone who voted (respecting the
 // notify preference). Delivery is synchronous here, unlike the rest of the
 // app's mail: the admin needs to know whether the people they just informed
 // were actually reached, and the async queue swallows errors.
-func (s *Service) notifyStatusChange(ctx context.Context, admin *User, id int64, title string, status Status, response string) NotifyReport {
+func (s *Service) notifyStatusChange(ctx context.Context, admin *User, id int64, title string, status db.Status, response string) NotifyReport {
+	return s.notifySubscribers(ctx, admin, id, title, func(l lang, site, link, unsubscribe string) (string, string) {
+		return statusEmail(l, site, title, StatusKind(status.Kind), status.Name, response, link, unsubscribe)
+	})
+}
+
+// notifyResponseChange emails the same audience when only the official
+// response changed. No webhook: post.status_changed would be a lie.
+func (s *Service) notifyResponseChange(ctx context.Context, admin *User, id int64, title, response string) NotifyReport {
+	return s.notifySubscribers(ctx, admin, id, title, func(l lang, site, link, unsubscribe string) (string, string) {
+		return responseEmail(l, site, title, response, link, unsubscribe)
+	})
+}
+
+type emailBuilder func(l lang, site, link, unsubscribe string) (subject, body string)
+
+func (s *Service) notifySubscribers(ctx context.Context, admin *User, id int64, title string, build emailBuilder) NotifyReport {
 	subs, err := s.store.ListSubscribers(ctx, id)
 	if err != nil {
 		s.log.Error("list subscribers", "post", id, "err", err)
@@ -737,7 +898,7 @@ func (s *Service) notifyStatusChange(ctx context.Context, admin *User, id int64,
 		}
 		unsubscribe := fmt.Sprintf("%s/api/unsubscribe?u=%d&token=%s",
 			s.opts.BaseURL, sub.ID, s.UnsubscribeToken(sub.ID))
-		subject, body := statusEmail(parseLang(sub.Lang), site, title, status, response, link, unsubscribe)
+		subject, body := build(parseLang(sub.Lang), site, link, unsubscribe)
 		msgs = append(msgs, mailer.Message{To: sub.Email, Subject: subject, Body: body})
 	}
 	if len(msgs) == 0 {
@@ -761,7 +922,7 @@ func (s *Service) notifyStatusChange(ctx context.Context, admin *User, id int64,
 			defer wg.Done()
 			defer func() { <-sem }()
 			if err := direct.Send(ctx, m); err != nil {
-				s.log.Error("send status email", "to", m.To, "err", err)
+				s.log.Error("send update email", "to", m.To, "err", err)
 				mu.Lock()
 				rep.Failed++
 				mu.Unlock()
@@ -792,9 +953,9 @@ type Roadmap struct {
 }
 
 func (s *Service) Roadmap(ctx context.Context, viewer *User) (*Roadmap, error) {
-	list := func(st Status, sort string, limit int) ([]Post, error) {
+	list := func(kind StatusKind, sort string, limit int) ([]Post, error) {
 		rows, err := s.store.ListPosts(ctx, store.ListParams{
-			Sort: sort, Statuses: []string{string(st)}, Limit: limit, ViewerID: viewerID(viewer),
+			Sort: sort, StatusKinds: []string{string(kind)}, Limit: limit, ViewerID: viewerID(viewer),
 		})
 		return fromSummaries(rows), err
 	}
@@ -804,13 +965,13 @@ func (s *Service) Roadmap(ctx context.Context, viewer *User) (*Roadmap, error) {
 	)
 	// Planned and in progress are ranked by demand; done reads as a changelog,
 	// so it shows the most recently shipped ideas, not the most popular ones.
-	if r.Planned, err = list(StatusPlanned, "", roadmapLimit); err != nil {
+	if r.Planned, err = list(KindPlanned, "", roadmapLimit); err != nil {
 		return nil, err
 	}
-	if r.InProgress, err = list(StatusInProgress, "", roadmapLimit); err != nil {
+	if r.InProgress, err = list(KindInProgress, "", roadmapLimit); err != nil {
 		return nil, err
 	}
-	if r.Done, err = list(StatusDone, "updated", roadmapDoneLimit); err != nil {
+	if r.Done, err = list(KindDone, "updated", roadmapDoneLimit); err != nil {
 		return nil, err
 	}
 	return &r, nil

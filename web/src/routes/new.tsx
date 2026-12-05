@@ -189,7 +189,7 @@ export function NewIdea() {
                       {p.title}
                     </Link>
                   </div>
-                  <StatusBadge status={p.status} />
+                  <StatusBadge status={p.status} name={p.statusName} kind={p.statusKind} />
                 </li>
               ))}
             </ul>

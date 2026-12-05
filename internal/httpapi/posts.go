@@ -30,7 +30,8 @@ func (o *optionalID) UnmarshalJSON(data []byte) error {
 func (h *Handler) ListPosts(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	page, err := h.svc.ListPosts(r.Context(), currentUser(r), service.ListInput{
-		Sort: q.Get("sort"), Status: q.Get("status"), Category: q.Get("category"), Query: q.Get("q"), Cursor: q.Get("cursor"),
+		Sort: q.Get("sort"), Status: q.Get("status"), StatusKind: q.Get("statusKind"),
+		Category: q.Get("category"), Query: q.Get("q"), Cursor: q.Get("cursor"),
 	})
 	if err != nil {
 		h.error(w, r, err)
@@ -205,32 +206,34 @@ func (h *Handler) SetStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Status     service.Status `json:"status"`
-		Response   string         `json:"response"`
-		CategoryID optionalID     `json:"categoryId"`
+		Status           service.Status `json:"status"`
+		Response         string         `json:"response"`
+		CategoryID       optionalID     `json:"categoryId"`
+		PublishChangelog *bool          `json:"publishChangelog"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.error(w, r, err)
 		return
 	}
-	if in.CategoryID.Set {
-		if _, err := h.svc.SetPostCategory(r.Context(), currentUser(r), id, in.CategoryID.Value); err != nil {
-			h.error(w, r, err)
-			return
-		}
-	}
-	p, report, err := h.svc.SetStatus(r.Context(), currentUser(r), id, in.Status, in.Response)
+	p, report, err := h.svc.UpdateStatus(r.Context(), currentUser(r), id, service.StatusUpdate{
+		Status:           in.Status,
+		Response:         in.Response,
+		CategoryID:       in.CategoryID.Value,
+		CategorySet:      in.CategoryID.Set,
+		PublishChangelog: in.PublishChangelog,
+	})
 	if err != nil {
 		h.error(w, r, err)
 		return
 	}
 	// Flattened onto the post so existing readers of the post fields keep
-	// working; the notification counts are additive.
+	// working; the notification and changelog results are additive.
 	writeJSON(w, http.StatusOK, struct {
 		*service.Post
-		Notified int `json:"notified"`
-		Failed   int `json:"failed"`
-	}{Post: p, Notified: report.Notified, Failed: report.Failed})
+		Notified           int  `json:"notified"`
+		Failed             int  `json:"failed"`
+		ChangelogPublished bool `json:"changelogPublished"`
+	}{Post: p, Notified: report.Notified, Failed: report.Failed, ChangelogPublished: report.ChangelogPublished})
 }
 
 func (h *Handler) MergePost(w http.ResponseWriter, r *http.Request) {

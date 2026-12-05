@@ -80,7 +80,7 @@ func (s *Service) CreateComment(ctx context.Context, u *User, postID int64, body
 		if meta.MergedIntoID.Valid && !u.Admin() {
 			return ErrPostMerged
 		}
-		if Status(meta.Status).Closed() && !u.Admin() {
+		if StatusKind(meta.Status).Closed() && !u.Admin() {
 			return ErrPostClosed
 		}
 		if c, err = q.CreateComment(ctx, db.CreateCommentParams{PostID: postID, AuthorID: u.ID, Body: body}); err != nil {

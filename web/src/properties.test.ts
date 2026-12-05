@@ -69,20 +69,24 @@ describe('parsePostId properties', () => {
 })
 
 describe('validateBoardSearch properties', () => {
-  it('only lets known sort/status values and non-empty category/query through', () => {
+  it('only lets known sort/stage values and non-empty status/category/query through', () => {
     const next = rng(4)
     const sorts = ['top', 'new', 'bogus', '', 'TOP']
-    const statuses = ['open', 'planned', 'in_progress', 'done', 'declined', 'bogus', '']
+    const statuses = ['open', 'next-quarter', 'bogus', '  ', '']
+    const kinds = ['open', 'planned', 'in_progress', 'done', 'declined', 'bogus', '']
     for (let i = 0; i < 1000; i++) {
       const input = {
         sort: sorts[Math.floor(next() * sorts.length)],
         status: statuses[Math.floor(next() * statuses.length)],
+        statusKind: kinds[Math.floor(next() * kinds.length)],
         category: randomString(next, 8),
         q: `  ${randomString(next, 20)}  `,
       }
       const out = validateBoardSearch(input)
       if (out.sort !== undefined) expect(['top', 'new']).toContain(out.sort)
-      if (out.status !== undefined) expect(statuses.slice(0, 5)).toContain(out.status)
+      if (out.status !== undefined) expect(out.status.trim().length).toBeGreaterThan(0)
+      if (out.statusKind !== undefined)
+        expect(['open', 'planned', 'in_progress', 'done', 'declined']).toContain(out.statusKind)
       if (out.category !== undefined) expect(out.category.length).toBeGreaterThan(0)
       if (out.q !== undefined) {
         expect(out.q).toBe(out.q.trim())

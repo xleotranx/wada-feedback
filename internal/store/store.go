@@ -156,7 +156,9 @@ func (s *Store) Tx(ctx context.Context, fn func(q *db.Queries) error) error {
 type PostSummary struct {
 	ID           int64
 	Title        string
-	Status       string
+	StatusKey    string
+	StatusName   string
+	StatusKind   string
 	VoteCount    int64
 	CommentCount int64
 	CreatedAt    int64
@@ -169,7 +171,8 @@ type PostSummary struct {
 
 type ListParams struct {
 	Sort         string   // "top" (default), "new", or "updated" (last status/response change first)
-	Statuses     []string // empty = any
+	StatusKeys   []string // named statuses; empty = any
+	StatusKinds  []string // behavior stages (planned, done…); empty = any
 	CategorySlug string   // empty = any
 	Query        string   // full-text search; empty = none
 	AfterVotes   int64    // legacy cursor for sort=top: keyset below this vote count...
@@ -184,7 +187,8 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 		b    strings.Builder
 		args []any
 	)
-	b.WriteString(`SELECT p.id, p.title, p.status, p.vote_count, p.comment_count, p.created_at,
+	b.WriteString(`SELECT p.id, p.title, COALESCE(p.status_key, p.status), COALESCE(st.name, ''), p.status,
+		p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
 		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?),
 		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, '')
@@ -201,7 +205,7 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 	// Without a hint SQLite drives these unfiltered sorts from the
 	// merged_into_id index and builds a temp B-tree over every post. The
 	// matching order index already exists, so pin it for those cases.
-	if match == "" && len(p.Statuses) == 0 && p.CategorySlug == "" {
+	if match == "" && len(p.StatusKeys) == 0 && len(p.StatusKinds) == 0 && p.CategorySlug == "" {
 		switch p.Sort {
 		case "updated":
 			b.WriteString(` INDEXED BY posts_updated`)
@@ -213,10 +217,17 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 	}
 	b.WriteString(` JOIN users a ON a.id = p.author_id
 		LEFT JOIN categories c ON c.id = p.category_id
+		LEFT JOIN statuses st ON st.slug = p.status_key
 		WHERE p.merged_into_id IS NULL`)
-	if len(p.Statuses) > 0 {
-		b.WriteString(` AND p.status IN (?` + strings.Repeat(`, ?`, len(p.Statuses)-1) + `)`)
-		for _, st := range p.Statuses {
+	if len(p.StatusKeys) > 0 {
+		b.WriteString(` AND p.status_key IN (?` + strings.Repeat(`, ?`, len(p.StatusKeys)-1) + `)`)
+		for _, st := range p.StatusKeys {
+			args = append(args, st)
+		}
+	}
+	if len(p.StatusKinds) > 0 {
+		b.WriteString(` AND p.status IN (?` + strings.Repeat(`, ?`, len(p.StatusKinds)-1) + `)`)
+		for _, st := range p.StatusKinds {
 			args = append(args, st)
 		}
 	}
@@ -259,7 +270,8 @@ func (s *Store) SimilarPosts(ctx context.Context, text string, limit int, viewer
 	if match == "" {
 		return []PostSummary{}, nil
 	}
-	return s.queryPosts(ctx, `SELECT p.id, p.title, p.status, p.vote_count, p.comment_count, p.created_at,
+	return s.queryPosts(ctx, `SELECT p.id, p.title, COALESCE(p.status_key, p.status), COALESCE(st.name, ''), p.status,
+		p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
 		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?),
 		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, '')
@@ -267,6 +279,7 @@ func (s *Store) SimilarPosts(ctx context.Context, text string, limit int, viewer
 		JOIN posts p ON p.id = f.rowid
 		JOIN users a ON a.id = p.author_id
 		LEFT JOIN categories c ON c.id = p.category_id
+		LEFT JOIN statuses st ON st.slug = p.status_key
 		WHERE posts_fts MATCH ? AND p.merged_into_id IS NULL
 		ORDER BY bm25(posts_fts, 3.0, 1.0), p.vote_count DESC
 		LIMIT ?`, viewerID, match, limit)
@@ -274,13 +287,15 @@ func (s *Store) SimilarPosts(ctx context.Context, text string, limit int, viewer
 
 // ListSubmittedPosts returns up to limit posts authored by userID, newest first.
 func (s *Store) ListSubmittedPosts(ctx context.Context, userID int64, limit int) ([]PostSummary, error) {
-	return s.queryPosts(ctx, `SELECT p.id, p.title, p.status, p.vote_count, p.comment_count, p.created_at,
+	return s.queryPosts(ctx, `SELECT p.id, p.title, COALESCE(p.status_key, p.status), COALESCE(st.name, ''), p.status,
+		p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
 		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?),
 		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, '')
 		FROM posts p
 		JOIN users a ON a.id = p.author_id
 		LEFT JOIN categories c ON c.id = p.category_id
+		LEFT JOIN statuses st ON st.slug = p.status_key
 		WHERE p.author_id = ? AND p.merged_into_id IS NULL
 		ORDER BY p.id DESC
 		LIMIT ?`, userID, userID, limit)
@@ -303,7 +318,8 @@ func (s *Store) ListVotedPosts(ctx context.Context, userID int64, limit int) ([]
 			WHERE p.merged_into_id IS NULL
 			GROUP BY w.id
 		)
-		SELECT p.id, p.title, p.status, p.vote_count, p.comment_count, p.created_at,
+		SELECT p.id, p.title, COALESCE(p.status_key, p.status), COALESCE(st.name, ''), p.status,
+		p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
 		1,
 		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, '')
@@ -311,6 +327,7 @@ func (s *Store) ListVotedPosts(ctx context.Context, userID int64, limit int) ([]
 		JOIN posts p ON p.id = e.post_id
 		JOIN users a ON a.id = p.author_id
 		LEFT JOIN categories c ON c.id = p.category_id
+		LEFT JOIN statuses st ON st.slug = p.status_key
 		ORDER BY e.voted_at DESC, p.id DESC
 		LIMIT ?`, userID, limit)
 }
@@ -324,8 +341,9 @@ func (s *Store) queryPosts(ctx context.Context, query string, args ...any) ([]Po
 	out := []PostSummary{}
 	for rows.Next() {
 		var p PostSummary
-		if err := rows.Scan(&p.ID, &p.Title, &p.Status, &p.VoteCount, &p.CommentCount,
-			&p.CreatedAt, &p.AuthorName, &p.Voted, &p.CategoryID, &p.CategorySlug, &p.CategoryName); err != nil {
+		if err := rows.Scan(&p.ID, &p.Title, &p.StatusKey, &p.StatusName, &p.StatusKind,
+			&p.VoteCount, &p.CommentCount, &p.CreatedAt, &p.AuthorName, &p.Voted,
+			&p.CategoryID, &p.CategorySlug, &p.CategoryName); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

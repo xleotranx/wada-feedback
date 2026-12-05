@@ -222,9 +222,12 @@ func TestHTTPFlow(t *testing.T) {
 		t.Fatalf("get attachment: %d headers=%v", res.StatusCode, res.Header)
 	}
 
-	// Member cannot access /api/admin/settings (403).
+	// Member cannot access admin settings or the triage queue (403).
 	if res, _ := do("GET", "/api/admin/settings", nil); res.StatusCode != http.StatusForbidden {
 		t.Fatalf("member admin settings: %d", res.StatusCode)
+	}
+	if res, _ := do("GET", "/api/admin/triage", nil); res.StatusCode != http.StatusForbidden {
+		t.Fatalf("member triage: %d", res.StatusCode)
 	}
 
 	// Admin signs in, updates settings, manages categories, and checks /api/me site payload.
@@ -233,6 +236,13 @@ func TestHTTPFlow(t *testing.T) {
 	}
 	if res, _ := do("GET", verifyRe.FindString(cm.last.Body), nil); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("admin verify: %d", res.StatusCode)
+	}
+	if res, tr := do("GET", "/api/admin/triage", nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("admin triage: %d %+v", res.StatusCode, tr)
+	} else if bucket, ok := tr["needsReply"].(map[string]any); !ok {
+		t.Fatalf("triage needs-reply bucket: %+v", tr)
+	} else if needs, ok := bucket["count"].(float64); !ok || needs != 1 {
+		t.Fatalf("triage needs-reply count: %+v", tr)
 	}
 	if res, stResp := do("PUT", "/api/admin/settings", map[string]any{
 		"siteName":  "Acme Support",
@@ -247,15 +257,59 @@ func TestHTTPFlow(t *testing.T) {
 		t.Fatalf("create category: %d %+v", res.StatusCode, cat)
 	}
 
+	// Status CRUD: add a named planned status, rename it, move a post into it,
+	// filter by it, then delete it and remap the post to the default planned.
+	if res, out := do("GET", "/api/statuses", nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("list statuses: %d", res.StatusCode)
+	} else if list := out["statuses"].([]any); len(list) != 5 {
+		t.Fatalf("default statuses: %+v", out)
+	}
+	res, createdStatus := do("POST", "/api/admin/statuses", map[string]string{"name": "Next quarter", "kind": "planned"})
+	if res.StatusCode != http.StatusCreated || createdStatus["slug"] != "next-quarter" || createdStatus["kind"] != "planned" {
+		t.Fatalf("create status: %d %+v", res.StatusCode, createdStatus)
+	}
+	if res, renamed := do("PATCH", "/api/admin/statuses/next-quarter", map[string]string{"name": "Q1 roadmap"}); res.StatusCode != http.StatusOK || renamed["name"] != "Q1 roadmap" {
+		t.Fatalf("rename status: %d %+v", res.StatusCode, renamed)
+	}
+	if res, out := do("PUT", "/api/posts/1/status", map[string]any{
+		"status": "next-quarter", "response": "On the Q1 roadmap.",
+	}); res.StatusCode != http.StatusOK || out["status"] != "next-quarter" || out["statusName"] != "Q1 roadmap" || out["statusKind"] != "planned" {
+		t.Fatalf("set custom status: %d %+v", res.StatusCode, out)
+	}
+	if res, out := do("GET", "/api/posts?status=next-quarter", nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("filter custom status: %d", res.StatusCode)
+	} else if posts := out["posts"].([]any); len(posts) != 1 {
+		t.Fatalf("custom status filter: %+v", out)
+	}
+	if res, out := do("GET", "/api/posts?statusKind=planned", nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("filter by stage: %d", res.StatusCode)
+	} else if posts := out["posts"].([]any); len(posts) != 1 {
+		t.Fatalf("stage filter: %+v", out)
+	}
+	if res, _ := do("DELETE", "/api/admin/statuses/next-quarter", map[string]string{}); res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("delete without move: %d", res.StatusCode)
+	}
+	if res, _ := do("DELETE", "/api/admin/statuses/next-quarter", map[string]string{"moveTo": "open"}); res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("move to another stage: %d", res.StatusCode)
+	}
+	if res, _ := do("DELETE", "/api/admin/statuses/next-quarter", map[string]string{"moveTo": "planned"}); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete status: %d", res.StatusCode)
+	}
+	if res, out := do("GET", "/api/posts/1", nil); res.StatusCode != http.StatusOK || out["status"] != "planned" || out["statusName"] != nil {
+		t.Fatalf("post after status delete: %d %+v", res.StatusCode, out)
+	}
+	if res, _ := do("DELETE", "/api/admin/statuses/open", map[string]string{}); res.StatusCode != http.StatusConflict {
+		t.Fatalf("delete last status of a stage: %d", res.StatusCode)
+	}
+
 	// Only shipped ideas can be published, and the changelog is a public list.
 	if res, _ := do("PUT", "/api/posts/1/changelog", map[string]bool{"published": true}); res.StatusCode != http.StatusConflict {
 		t.Fatalf("publish open idea: %d", res.StatusCode)
 	}
-	if res, _ := do("PUT", "/api/posts/1/status", map[string]string{"status": "done", "response": "Shipped in v1.2."}); res.StatusCode != http.StatusOK {
-		t.Fatalf("ship post: %d", res.StatusCode)
-	}
-	if res, _ := do("PUT", "/api/posts/1/changelog", map[string]bool{"published": true}); res.StatusCode != http.StatusOK {
-		t.Fatalf("publish changelog: %d", res.StatusCode)
+	if res, out := do("PUT", "/api/posts/1/status", map[string]any{
+		"status": "done", "response": "Shipped in v1.2.", "publishChangelog": true,
+	}); res.StatusCode != http.StatusOK || out["changelogPublished"] != true {
+		t.Fatalf("ship and publish post: %d %+v", res.StatusCode, out)
 	}
 	if res, ch := do("GET", "/api/changelog", nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("get changelog: %d", res.StatusCode)

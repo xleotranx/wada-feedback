@@ -73,6 +73,7 @@ type Post struct {
 	CategoryID           sql.NullInt64
 	MergedIntoID         sql.NullInt64
 	ChangelogPublishedAt sql.NullInt64
+	StatusKey            sql.NullString
 }
 
 type PostFollow struct {
@@ -95,6 +96,13 @@ type Session struct {
 type SiteSetting struct {
 	Key   string
 	Value string
+}
+
+type Status struct {
+	Slug     string
+	Name     string
+	Kind     string
+	Position int64
 }
 
 type User struct {

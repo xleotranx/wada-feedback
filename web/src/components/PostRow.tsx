@@ -26,7 +26,7 @@ export function PostRow({ post }: { post: Post }) {
           {post.title}
         </Link>
         <div className={s.meta}>
-          <StatusBadge status={post.status} />
+          <StatusBadge status={post.status} name={post.statusName} kind={post.statusKind} />
           {post.category && <span className={s.category}>{post.category.name}</span>}
           <span className={s.byline}>
             <span className={s.authorWrap}>

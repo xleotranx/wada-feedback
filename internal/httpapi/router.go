@@ -89,6 +89,7 @@ func NewRouter(o Options) http.Handler {
 				r.Get("/roadmap", h.Roadmap)
 				r.Get("/changelog", h.Changelog)
 				r.Get("/categories", h.ListCategories)
+				r.Get("/statuses", h.ListStatuses)
 				r.Get("/attachments/{id}", h.GetAttachment)
 			})
 
@@ -110,15 +111,19 @@ func NewRouter(o Options) http.Handler {
 
 			r.Group(func(r chi.Router) {
 				r.Use(h.RequireAdmin)
-				r.Put("/posts/{id}/status", h.SetStatus)       // {status, response, categoryId?}
+				r.Put("/posts/{id}/status", h.SetStatus)       // {status, response, categoryId?, publishChangelog?}
 				r.Put("/posts/{id}/changelog", h.SetChangelog) // {published}
 				r.Post("/posts/{id}/merge", h.MergePost)       // {targetId}
+				r.Get("/admin/triage", h.Triage)
 				r.Get("/admin/settings", h.GetAdminSettings)
 				r.Put("/admin/settings", h.UpdateAdminSettings)
 				r.Post("/admin/webhook/test", h.TestWebhook)
 				r.Post("/admin/categories", h.CreateCategory)
 				r.Patch("/admin/categories/{id}", h.UpdateCategory)
 				r.Delete("/admin/categories/{id}", h.DeleteCategory)
+				r.Post("/admin/statuses", h.CreateStatus)
+				r.Patch("/admin/statuses/{slug}", h.RenameStatus)
+				r.Delete("/admin/statuses/{slug}", h.DeleteStatus)
 				r.Get("/admin/users", h.ListUsers)
 				r.Patch("/admin/users/{id}/role", h.SetUserRole)
 			})

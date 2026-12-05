@@ -1,5 +1,6 @@
 -- name: CreatePost :one
-INSERT INTO posts (author_id, category_id, title, body) VALUES (?, ?, ?, ?)
+INSERT INTO posts (author_id, category_id, title, body, status, status_key)
+VALUES (?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: GetPost :one
@@ -10,6 +11,7 @@ SELECT
     COALESCE(c.slug, '') AS category_slug,
     COALESCE(c.name, '') AS category_name,
     COALESCE(mt.title, '') AS merged_into_title,
+    COALESCE(st.name, '') AS status_name,
     EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = @viewer_id) AS voted,
     EXISTS (SELECT 1 FROM post_follows f WHERE f.post_id = p.id AND f.user_id = @viewer_id) AS is_following
 FROM posts p
@@ -17,10 +19,11 @@ JOIN users a ON a.id = p.author_id
 LEFT JOIN users r ON r.id = p.response_by
 LEFT JOIN categories c ON c.id = p.category_id
 LEFT JOIN posts mt ON mt.id = p.merged_into_id
+LEFT JOIN statuses st ON st.slug = p.status_key
 WHERE p.id = @id;
 
 -- name: GetPostMeta :one
-SELECT id, author_id, status, title, category_id, merged_into_id FROM posts WHERE id = ?;
+SELECT id, author_id, status, status_key, title, response, response_by, category_id, merged_into_id, changelog_published_at FROM posts WHERE id = ?;
 
 -- name: UpdatePost :exec
 UPDATE posts SET title = ?, body = ?, category_id = ?, updated_at = unixepoch() WHERE id = ?;
@@ -30,7 +33,7 @@ DELETE FROM posts WHERE id = ?;
 
 -- name: SetPostStatus :exec
 UPDATE posts
-SET status = ?, response = ?, response_by = ?, updated_at = unixepoch()
+SET status = ?, status_key = ?, response = ?, response_by = ?, updated_at = unixepoch()
 WHERE id = ?;
 
 -- name: SetPostCategory :exec
@@ -41,10 +44,12 @@ SELECT
     p.*,
     COALESCE(a.name, '') AS author_name,
     COALESCE(c.slug, '') AS category_slug,
-    COALESCE(c.name, '') AS category_name
+    COALESCE(c.name, '') AS category_name,
+    COALESCE(st.name, '') AS status_name
 FROM posts p
 JOIN users a ON a.id = p.author_id
 LEFT JOIN categories c ON c.id = p.category_id
+LEFT JOIN statuses st ON st.slug = p.status_key
 WHERE p.changelog_published_at IS NOT NULL
   AND p.status = 'done'
   AND p.merged_into_id IS NULL

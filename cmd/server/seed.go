@@ -49,13 +49,30 @@ func seed(ctx context.Context, st *store.Store) error {
 	if err != nil {
 		return err
 	}
+	statuses, err := st.ListStatuses(ctx)
+	if err != nil {
+		return err
+	}
+	statusKey := map[string]string{}
+	for _, s := range statuses {
+		if _, ok := statusKey[s.Kind]; !ok {
+			statusKey[s.Kind] = s.Slug
+		}
+	}
 	var ideaCatID sql.NullInt64
 	if len(cats) > 0 {
 		ideaCatID = sql.NullInt64{Int64: cats[0].ID, Valid: true}
 	}
 	for i, p := range posts {
 		author := users[i%len(users)]
-		id, err := st.CreatePost(ctx, db.CreatePostParams{AuthorID: author, CategoryID: ideaCatID, Title: p.title, Body: p.body})
+		key := statusKey[p.status]
+		if key == "" {
+			key = p.status
+		}
+		id, err := st.CreatePost(ctx, db.CreatePostParams{
+			AuthorID: author, CategoryID: ideaCatID, Title: p.title, Body: p.body,
+			Status: p.status, StatusKey: sql.NullString{String: key, Valid: true},
+		})
 		if err != nil {
 			return err
 		}
@@ -69,11 +86,11 @@ func seed(ctx context.Context, st *store.Store) error {
 				return err
 			}
 		}
-		if _, err := st.DB.ExecContext(ctx, `UPDATE posts SET status = ?, response = ?,
+		if _, err := st.DB.ExecContext(ctx, `UPDATE posts SET status = ?, status_key = ?, response = ?,
 			vote_count = (SELECT COUNT(*) FROM votes WHERE post_id = ?),
 			comment_count = (SELECT COUNT(*) FROM comments WHERE post_id = ?),
 			created_at = unixepoch() - ? WHERE id = ?`,
-			p.status, p.response, id, id, (len(posts)-i)*86400, id); err != nil {
+			p.status, key, p.response, id, id, (len(posts)-i)*86400, id); err != nil {
 			return err
 		}
 	}

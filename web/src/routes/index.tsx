@@ -1,8 +1,8 @@
-import { useQuery, useSuspenseInfiniteQuery } from '@tanstack/react-query'
+import { useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'wouter'
 import { meQuery, postsQuery } from '../api/queries'
-import { isStatus, STATUSES, type BoardSearch } from '../api/types'
+import { DEFAULT_STATUSES, isStatus, isStatusKind, type BoardSearch } from '../api/types'
 import { Button, buttonClass } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
 import { ChevronDownIcon, PlusIcon, SearchIcon, SparkleIcon, XIcon } from '../components/Icons'
@@ -14,7 +14,8 @@ import s from './index.module.css'
 export function validateBoardSearch(raw: Record<string, unknown>): BoardSearch {
   const out: BoardSearch = {}
   if (raw.sort === 'new' || raw.sort === 'top') out.sort = raw.sort
-  if (isStatus(raw.status)) out.status = raw.status
+  if (isStatus(raw.status)) out.status = raw.status.trim()
+  if (isStatusKind(raw.statusKind)) out.statusKind = raw.statusKind
   if (typeof raw.category === 'string' && raw.category.trim()) out.category = raw.category.trim()
   if (typeof raw.q === 'string' && raw.q.trim()) out.q = raw.q.trim()
   return out
@@ -26,10 +27,15 @@ export function Board() {
   const search = useMemo(() => validateBoardSearch(rawSearch), [rawSearch])
   const sort = search.sort ?? 'top'
   const [, navigate] = useLocation()
-  const { data: me } = useQuery(meQuery)
+  const { data: me } = useSuspenseQuery(meQuery)
   const categories = me?.site?.categories ?? []
+  const statuses = me?.site?.statuses?.length ? me.site.statuses : DEFAULT_STATUSES
+  const knownStatus = !search.status || statuses.some((s) => s.slug === search.status)
+  // A shared link to a deleted status should not 400 the board; drop it once
+  // and keep the rest of the filters.
+  const querySearch = knownStatus ? search : { ...search, status: undefined }
   const { data, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } =
-    useSuspenseInfiniteQuery(postsQuery(search))
+    useSuspenseInfiniteQuery(postsQuery(querySearch))
   const posts = data.pages.flatMap((p) => p.posts)
 
   const searchRef = useRef<HTMLInputElement>(null)
@@ -40,12 +46,18 @@ export function Board() {
     if (trimmed === search.q) return
     const timer = setTimeout(() => {
       navigate(
-        buildUrl('/', { sort: search.sort, status: search.status, category: search.category, q: trimmed }),
+        buildUrl('/', {
+          sort: search.sort,
+          status: search.status,
+          statusKind: search.statusKind,
+          category: search.category,
+          q: trimmed,
+        }),
         { replace: true },
       )
     }, 250)
     return () => clearTimeout(timer)
-  }, [q, search.q, search.sort, search.status, search.category, navigate])
+  }, [q, search.q, search.sort, search.status, search.statusKind, search.category, navigate])
 
   // A topic link can outlive its topic (deleted or renamed). Once the category
   // list is known, drop the unknown slug rather than showing an empty board
@@ -53,8 +65,29 @@ export function Board() {
   useEffect(() => {
     if (!me?.site || !search.category) return
     if (categories.some((c) => c.slug === search.category)) return
-    navigate(buildUrl('/', { sort: search.sort, status: search.status, q: search.q }), { replace: true })
-  }, [me?.site, categories, search.category, search.sort, search.status, search.q, navigate])
+    navigate(
+      buildUrl('/', {
+        sort: search.sort,
+        status: search.status,
+        statusKind: search.statusKind,
+        q: search.q,
+      }),
+      { replace: true },
+    )
+  }, [me?.site, categories, search.category, search.sort, search.status, search.statusKind, search.q, navigate])
+
+  useEffect(() => {
+    if (!me?.site || !search.status || knownStatus) return
+    navigate(
+      buildUrl('/', {
+        sort: search.sort,
+        statusKind: search.statusKind,
+        category: search.category,
+        q: search.q,
+      }),
+      { replace: true },
+    )
+  }, [me?.site, search.status, knownStatus, search.sort, search.statusKind, search.category, search.q, navigate])
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -76,7 +109,8 @@ export function Board() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  const filtered = Boolean(search.status || search.category || search.q)
+  const kindFilter = search.statusKind
+  const filtered = Boolean(search.status || kindFilter || search.category || search.q)
   const activeCategory = categories.some((c) => c.slug === search.category) ? (search.category ?? '') : ''
   useDocumentTitle(t('board.pageTitle'))
 
@@ -103,14 +137,20 @@ export function Board() {
           <div className={s.toolbarControls}>
             <div className={s.segmented} role="group" aria-label={t('board.sortGroup')}>
               <Link
-                href={buildUrl('/', { status: search.status, category: search.category, q: search.q })}
+                href={buildUrl('/', { status: search.status, statusKind: kindFilter, category: search.category, q: search.q })}
                 className={sort === 'top' ? `${s.segment} ${s.segmentActive}` : s.segment}
                 aria-current={sort === 'top' ? 'true' : undefined}
               >
                 {t('board.top')}
               </Link>
               <Link
-                href={buildUrl('/', { sort: 'new', status: search.status, category: search.category, q: search.q })}
+                href={buildUrl('/', {
+                  sort: 'new',
+                  status: search.status,
+                  statusKind: kindFilter,
+                  category: search.category,
+                  q: search.q,
+                })}
                 className={sort === 'new' ? `${s.segment} ${s.segmentActive}` : s.segment}
                 aria-current={sort === 'new' ? 'true' : undefined}
               >
@@ -130,6 +170,7 @@ export function Board() {
                       buildUrl('/', {
                         sort: search.sort,
                         status: search.status,
+                        statusKind: kindFilter,
                         category: e.target.value || undefined,
                         q: search.q,
                       }),
@@ -192,31 +233,41 @@ export function Board() {
           <nav className={s.chipRow} aria-label={t('board.filterStatus')}>
             <Link
               href={buildUrl('/', { sort: search.sort, category: search.category, q: search.q })}
-              className={!search.status ? `${s.chip} ${s.chipActive}` : s.chip}
-              aria-current={!search.status ? 'true' : undefined}
+              className={!search.status && !kindFilter ? `${s.chip} ${s.chipActive}` : s.chip}
+              aria-current={!search.status && !kindFilter ? 'true' : undefined}
             >
               {t('board.all')}
             </Link>
-            {STATUSES.map((st) => {
-              const isActive = search.status === st
+            {statuses.map((st) => {
+              const isActive = search.status === st.slug
               return (
                 <Link
-                  key={st}
-                  href={buildUrl('/', { sort: search.sort, status: st, category: search.category, q: search.q })}
+                  key={st.slug}
+                  href={buildUrl('/', {
+                    sort: search.sort,
+                    status: st.slug,
+                    category: search.category,
+                    q: search.q,
+                  })}
                   className={isActive ? `${s.chip} ${s.chipActive}` : s.chip}
                   aria-current={isActive ? 'true' : undefined}
                 >
-                  <span className={`${s.statusDot} ${s[st]}`} aria-hidden="true" />
-                  <span>{t(`status.${st}`)}</span>
+                  <span className={`${s.statusDot} ${s[st.kind]}`} aria-hidden="true" />
+                  <span>{st.name.trim() || t(`status.${st.kind}`)}</span>
                 </Link>
               )
             })}
           </nav>
 
           {filtered && (
-            <Link href={buildUrl('/', { sort: search.sort })} className={s.resetLink}>
-              {t('board.clearFilters')}
-            </Link>
+            <div className={s.filterReset}>
+              {kindFilter && (
+                <span className="small muted">{t('board.showingAll', { status: t(`status.${kindFilter}`) })}</span>
+              )}
+              <Link href={buildUrl('/', { sort: search.sort })} className={s.resetLink}>
+                {t('board.clearFilters')}
+              </Link>
+            </div>
           )}
         </div>
       </div>

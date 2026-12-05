@@ -22,28 +22,30 @@ func parseLang(s string) lang {
 
 func validLang(s string) bool { return s == string(langEN) || s == string(langVI) }
 
-func statusLabel(l lang, s Status) string {
+// Keep the Vietnamese labels in sync with web/src/i18n.ts status.*: emails and
+// the duplicate-status-name guard both compare against them.
+func statusLabel(l lang, k StatusKind) string {
 	if l == langVI {
-		switch s {
-		case StatusPlanned:
-			return "Đã lên kế hoạch"
-		case StatusInProgress:
-			return "Đang thực hiện"
-		case StatusDone:
+		switch k {
+		case KindPlanned:
+			return "Kế hoạch"
+		case KindInProgress:
+			return "Đang làm"
+		case KindDone:
 			return "Hoàn thành"
-		case StatusDeclined:
+		case KindDeclined:
 			return "Từ chối"
 		}
 		return "Đang mở"
 	}
-	switch s {
-	case StatusPlanned:
+	switch k {
+	case KindPlanned:
 		return "Planned"
-	case StatusInProgress:
+	case KindInProgress:
 		return "In progress"
-	case StatusDone:
+	case KindDone:
 		return "Done"
-	case StatusDeclined:
+	case KindDeclined:
 		return "Declined"
 	}
 	return "Open"
@@ -65,8 +67,11 @@ func signInEmail(l lang, site, link string) (subject, body string) {
 }
 
 // statusEmail is the status-change notification in each recipient's own language.
-func statusEmail(l lang, site, title string, status Status, response, link, unsubscribe string) (subject, body string) {
-	label := statusLabel(l, status)
+func statusEmail(l lang, site, title string, kind StatusKind, statusName, response, link, unsubscribe string) (subject, body string) {
+	label := statusName
+	if label == "" {
+		label = statusLabel(l, kind)
+	}
 	if l == langVI {
 		subject = fmt.Sprintf("Cập nhật: \"%s\" hiện là %s", title, label)
 		body = fmt.Sprintf("Tin vui: có cập nhật cho một ý tưởng bạn quan tâm.\n\n"+
@@ -84,6 +89,22 @@ func statusEmail(l lang, site, title string, status Status, response, link, unsu
 	if response != "" {
 		body += fmt.Sprintf("\nThe %s team says:\n\n%s\n", site, response)
 	}
+	body += fmt.Sprintf("\nSee the idea: %s\n", link)
+	body += fmt.Sprintf("\nDon't want these emails? Unsubscribe: %s\n", unsubscribe)
+	return
+}
+
+// responseEmail is for an official response that did not change the status.
+func responseEmail(l lang, site, title, response, link, unsubscribe string) (subject, body string) {
+	if l == langVI {
+		subject = fmt.Sprintf("Cập nhật mới cho \"%s\"", title)
+		body = fmt.Sprintf("Nhóm %s vừa đăng cập nhật cho \"%s\":\n\n%s\n", site, title, response)
+		body += fmt.Sprintf("\nXem ý tưởng: %s\n", link)
+		body += fmt.Sprintf("\nKhông muốn nhận email này? Huỷ đăng ký: %s\n", unsubscribe)
+		return
+	}
+	subject = fmt.Sprintf("New update on \"%s\"", title)
+	body = fmt.Sprintf("The %s team posted an update on \"%s\":\n\n%s\n", site, title, response)
 	body += fmt.Sprintf("\nSee the idea: %s\n", link)
 	body += fmt.Sprintf("\nDon't want these emails? Unsubscribe: %s\n", unsubscribe)
 	return
@@ -108,6 +129,17 @@ func newPostAdminEmail(l lang, site, authorName, title, bodyText, link, unsubscr
 	body += fmt.Sprintf("\nView it here: %s\n", link)
 	body += fmt.Sprintf("\nDon't want these emails? Unsubscribe: %s\n", unsubscribe)
 	return
+}
+
+func newPostReceiptEmail(l lang, site, title, link string) (subject, body string) {
+	if l == langVI {
+		return fmt.Sprintf("Đã nhận ý tưởng: \"%s\"", title),
+			fmt.Sprintf("Cảm ơn bạn đã chia sẻ \"%s\" với %s.\n\n"+
+				"Chúng tôi sẽ gửi email khi ý tưởng có cập nhật. Bạn có thể theo dõi tại: %s\n", title, site, link)
+	}
+	return fmt.Sprintf("We got your idea: \"%s\"", title),
+		fmt.Sprintf("Thanks for sharing \"%s\" with %s.\n\n"+
+			"We'll email you when it moves. You can follow it here: %s\n", title, site, link)
 }
 
 func newCommentEmail(l lang, site, commenterName string, isAdmin bool, title, commentBody, link, unsubscribe string) (subject, body string) {

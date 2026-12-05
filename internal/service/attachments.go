@@ -192,7 +192,7 @@ func (s *Service) DeleteAttachment(ctx context.Context, u *User, id int64) error
 			if err != nil {
 				return err
 			}
-			if meta.AuthorID != u.ID || Status(meta.Status) != StatusOpen {
+			if meta.AuthorID != u.ID || StatusKind(meta.Status) != KindOpen {
 				return ErrNotEditable
 			}
 		}

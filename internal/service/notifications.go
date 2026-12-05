@@ -12,17 +12,19 @@ type FollowResult struct {
 }
 
 type Notification struct {
-	ID            int64     `json:"id"`
-	Kind          string    `json:"kind"` // status | comment
-	Status        Status    `json:"status,omitempty"`
-	PostID        int64     `json:"postId"`
-	PostSlug      string    `json:"postSlug"`
-	PostTitle     string    `json:"postTitle"`
-	CommentID     int64     `json:"commentId,omitempty"`
-	CommentBody   string    `json:"commentBody,omitempty"`
-	CommentAuthor string    `json:"commentAuthor,omitempty"`
-	Read          bool      `json:"read"`
-	CreatedAt     time.Time `json:"createdAt"`
+	ID            int64      `json:"id"`
+	Kind          string     `json:"kind"` // status | comment
+	Status        Status     `json:"status,omitempty"`
+	StatusName    string     `json:"statusName,omitempty"`
+	StatusKind    StatusKind `json:"statusKind,omitempty"`
+	PostID        int64      `json:"postId"`
+	PostSlug      string     `json:"postSlug"`
+	PostTitle     string     `json:"postTitle"`
+	CommentID     int64      `json:"commentId,omitempty"`
+	CommentBody   string     `json:"commentBody,omitempty"`
+	CommentAuthor string     `json:"commentAuthor,omitempty"`
+	Read          bool       `json:"read"`
+	CreatedAt     time.Time  `json:"createdAt"`
 }
 
 type NotificationPage struct {
@@ -73,8 +75,9 @@ func (s *Service) Notifications(ctx context.Context, u *User) (*NotificationPage
 	out := make([]Notification, 0, len(rows))
 	for _, r := range rows {
 		n := Notification{
-			ID: r.ID, Kind: r.Kind, Status: Status(r.Status), PostID: r.PostID,
-			PostSlug: Slug(r.PostTitle), PostTitle: r.PostTitle,
+			ID: r.ID, Kind: r.Kind, Status: Status(r.Status),
+			StatusName: r.StatusName, StatusKind: StatusKind(r.StatusKind),
+			PostID: r.PostID, PostSlug: Slug(r.PostTitle), PostTitle: r.PostTitle,
 			CommentBody: r.CommentBody, CommentAuthor: r.CommentAuthor,
 			Read: r.ReadAt.Valid, CreatedAt: unix(r.CreatedAt),
 		}
@@ -91,7 +94,19 @@ func (s *Service) MarkNotificationsRead(ctx context.Context, u *User) error {
 }
 
 // createStatusNotifications mirrors the status-email audience in the in-app inbox.
-func (s *Service) createStatusNotifications(ctx context.Context, actor *User, postID int64, status Status) {
+func (s *Service) createStatusNotifications(ctx context.Context, actor *User, postID int64, status db.Status) {
+	s.createPostNotifications(ctx, actor, postID, "status", status.Slug)
+}
+
+// createResponseNotifications tells the same audience about a new official
+// response without pretending the status moved. The notifications table only
+// allows status/comment kinds, so an empty status marks a response-only update.
+// shortcut: add a "response" kind if the inbox grows a filter for it.
+func (s *Service) createResponseNotifications(ctx context.Context, actor *User, postID int64) {
+	s.createPostNotifications(ctx, actor, postID, "status", "")
+}
+
+func (s *Service) createPostNotifications(ctx context.Context, actor *User, postID int64, kind, status string) {
 	ids, err := s.store.ListStatusNotificationUserIDs(ctx, postID)
 	if err != nil {
 		s.log.Error("list status notification users", "post", postID, "err", err)
@@ -102,7 +117,7 @@ func (s *Service) createStatusNotifications(ctx context.Context, actor *User, po
 			continue
 		}
 		if err := s.store.CreateNotification(ctx, db.CreateNotificationParams{
-			UserID: id, PostID: postID, Kind: "status", Status: string(status),
+			UserID: id, PostID: postID, Kind: kind, Status: status,
 		}); err != nil {
 			s.log.Error("create status notification", "post", postID, "user", id, "err", err)
 			return
