@@ -170,8 +170,31 @@ describe('changelog', () => {
     )
 
     expect(await screen.findByRole('heading', { name: 'CSV export' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'CSV export' })).toBeTruthy()
     expect(screen.getByText('Shipped in v1.2.')).toBeTruthy()
     expect(screen.getByText(/2026/)).toBeTruthy()
+  })
+
+  it('invites the reader in when nothing has shipped yet', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/changelog') return new Response(JSON.stringify({ posts: [] }), { status: 200 })
+        throw new Error(`unexpected ${url}`)
+      }),
+    )
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <ChangelogPage />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('Nothing shipped yet.')).toBeTruthy()
+    expect(screen.getByText(/first update will show up here/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'All ideas' })).toBeTruthy()
   })
 })
 

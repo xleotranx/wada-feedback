@@ -35,6 +35,7 @@ const en = {
   'notFound.back': 'Back to all ideas',
 
   'errorBoundary.title': 'Something went wrong.',
+  'errorBoundary.body': "We couldn't load this page. Check your connection and try again.",
   'errorBoundary.retry': 'Try again',
   'errorBoundary.pageTitleNotFound': 'Idea not found',
   'errorBoundary.pageTitleError': 'Something went wrong',
@@ -71,9 +72,7 @@ const en = {
   'changelog.pageTitle': "What's new",
   'changelog.lead': "Recent updates we've shipped, and the ideas behind them.",
   'changelog.emptyTitle': 'Nothing shipped yet.',
-  'changelog.emptyBody': 'When an idea ships, the team can publish it here.',
-  'changelog.viewIdea': 'View idea',
-  'changelog.published': 'Shipped',
+  'changelog.emptyBody': "The first update will show up here. In the meantime, see what's being built.",
   'changelog.showingLatest': 'Showing the latest {n} updates.',
 
   'notifications.pageTitle': 'Notifications',
@@ -406,6 +405,7 @@ const vi: Record<MessageKey, string> = {
   'notFound.back': 'Về tất cả ý tưởng',
 
   'errorBoundary.title': 'Đã có lỗi xảy ra.',
+  'errorBoundary.body': 'Không thể tải trang này. Hãy kiểm tra kết nối và thử lại.',
   'errorBoundary.retry': 'Thử lại',
   'errorBoundary.pageTitleNotFound': 'Không tìm thấy ý tưởng',
   'errorBoundary.pageTitleError': 'Đã có lỗi xảy ra',
@@ -442,9 +442,7 @@ const vi: Record<MessageKey, string> = {
   'changelog.pageTitle': 'Có gì mới',
   'changelog.lead': 'Những cập nhật gần đây chúng tôi đã ra mắt, cùng các ý tưởng phía sau.',
   'changelog.emptyTitle': 'Chưa có cập nhật nào.',
-  'changelog.emptyBody': 'Khi một ý tưởng hoàn thành, đội ngũ có thể đăng tại đây.',
-  'changelog.viewIdea': 'Xem ý tưởng',
-  'changelog.published': 'Đã ra mắt',
+  'changelog.emptyBody': 'Cập nhật đầu tiên sẽ xuất hiện tại đây. Trong lúc chờ, hãy xem những gì đang được xây dựng.',
   'changelog.showingLatest': 'Đang hiển thị {n} cập nhật mới nhất.',
 
   'notifications.pageTitle': 'Thông báo',

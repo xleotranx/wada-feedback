@@ -166,7 +166,8 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     if (!error) return this.props.children
 
     const notFound = error instanceof ApiError && error.status === 404
-    const msg = error instanceof Error ? error.message : t('error.unknown')
+    // Server messages are user-facing; anything else (usually "Failed to fetch") is not.
+    const msg = error instanceof ApiError ? error.message : t('errorBoundary.body')
     return (
       <EmptyState
         title={notFound ? t('error.post_not_found') : t('errorBoundary.title')}
