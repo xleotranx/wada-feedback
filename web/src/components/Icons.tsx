@@ -181,6 +181,14 @@ export function SlidersIcon(props: IconProps) {
   )
 }
 
+export function PencilIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="m10.25 3 2.75 2.75M3 13l.75-2.75 6.5-6.5 2.75 2.75-6.5 6.5L3 13Z" />
+    </Icon>
+  )
+}
+
 export function ImageIcon(props: IconProps) {
   return (
     <Icon {...props}>

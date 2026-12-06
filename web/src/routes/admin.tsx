@@ -18,14 +18,26 @@ import {
   useUpdateCategory,
 } from '../api/queries'
 import { STATUS_KINDS, type AdminSettings, type AdminUser, type Category, type ImportReport, type StatusDef, type StatusKind } from '../api/types'
+import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
 import { fieldClass, Input } from '../components/Field'
-import { ArrowLeftIcon } from '../components/Icons'
+import { ArrowLeftIcon, CheckIcon, PencilIcon } from '../components/Icons'
 import { toast } from '../components/Toast'
-import { statusText, useT } from '../i18n'
+import { statusText, useT, type MessageKey } from '../i18n'
 import { useDocumentTitle } from '../router'
 import s from './admin.module.css'
+
+const NAV: Array<{ id: string; label: MessageKey }> = [
+  { id: 'workspace', label: 'adminConsole.navWorkspace' },
+  { id: 'notifications', label: 'adminConsole.navNotifications' },
+  { id: 'access', label: 'adminConsole.navAccess' },
+  { id: 'topics', label: 'adminConsole.navTopics' },
+  { id: 'statuses', label: 'adminConsole.navStatuses' },
+  { id: 'import', label: 'adminConsole.navImport' },
+  { id: 'embed', label: 'adminConsole.navEmbed' },
+  { id: 'team', label: 'adminConsole.navTeam' },
+]
 
 export function AdminPage() {
   const t = useT()
@@ -73,7 +85,7 @@ function AdminContent({
   const { data: users } = useSuspenseQuery(adminUsersQuery)
 
   return (
-    <div className={s.page}>
+    <div className={`${s.page} wide`}>
       <Link href="/admin" className="back">
         <ArrowLeftIcon size={14} />
         <span>{t('triage.pageTitle')}</span>
@@ -84,13 +96,26 @@ function AdminContent({
         <p className="lead">{t('adminConsole.lead')}</p>
       </header>
 
-      <div className={s.sections}>
-        <SettingsForm key={JSON.stringify(settings)} initial={settings} />
-        <CategoriesCard categories={categories} />
-        <StatusesCard statuses={statuses} />
-        <ImportCard statuses={statuses} />
-        <EmbedCard />
-        <TeamCard users={users} settings={settings} currentUserId={currentUserId} />
+      <div className={s.layout}>
+        <aside className={s.rail}>
+          <nav className={s.nav} aria-label={t('adminConsole.onThisPage')}>
+            <p className={s.navTitle}>{t('adminConsole.onThisPage')}</p>
+            {NAV.map((item) => (
+              <a key={item.id} href={`#${item.id}`} className={s.navLink}>
+                {t(item.label)}
+              </a>
+            ))}
+          </nav>
+        </aside>
+
+        <div className={s.content}>
+          <SettingsForm key={JSON.stringify(settings)} initial={settings} />
+          <CategoriesCard categories={categories} />
+          <StatusesCard statuses={statuses} />
+          <ImportCard statuses={statuses} />
+          <EmbedCard />
+          <TeamCard users={users} settings={settings} currentUserId={currentUserId} />
+        </div>
       </div>
     </div>
   )
@@ -147,9 +172,9 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
   }
 
   return (
-    <form className={s.sections} onSubmit={onSubmit}>
-      <section className={s.card}>
-        <h2 className={s.sectionTitle}>{t('adminConsole.branding')}</h2>
+    <form className={s.group} onSubmit={onSubmit}>
+      <section id="workspace" className={s.card} aria-labelledby="workspace-title">
+        <h2 id="workspace-title" className={s.sectionTitle}>{t('adminConsole.branding')}</h2>
         <Input
           label={t('adminConsole.siteName')}
           value={siteName}
@@ -171,17 +196,22 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
           onChange={(e) => setHeroLead(e.target.value)}
           maxLength={240}
         />
+        <div className={s.preview} aria-hidden="true">
+          <span className={s.previewLabel}>{t('adminConsole.preview')}</span>
+          <p className={s.previewTitle}>{heroTitle.trim() || t('board.heroTitle')}</p>
+          <p className={s.previewLead}>{heroLead.trim() || t('board.heroLead')}</p>
+        </div>
       </section>
 
-      <section className={s.card}>
-        <h2 className={s.sectionTitle}>{t('adminConsole.notifications')}</h2>
-        <label className={s.check}>
+      <section id="notifications" className={s.card} aria-labelledby="notifications-title">
+        <h2 id="notifications-title" className={s.sectionTitle}>{t('adminConsole.notifications')}</h2>
+        <label className={s.toggle}>
           <input
             type="checkbox"
             checked={notifyAdmins}
             onChange={(e) => setNotifyAdmins(e.target.checked)}
           />
-          <span>
+          <span className={s.toggleText}>
             <span>{t('adminConsole.notifyAdmins')}</span>
             <span className="muted small">{t('adminConsole.notifyAdminsHint')}</span>
           </span>
@@ -221,15 +251,15 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
         </div>
       </section>
 
-      <section className={s.card}>
-        <h2 className={s.sectionTitle}>{t('adminConsole.access')}</h2>
-        <label className={s.check}>
+      <section id="access" className={s.card} aria-labelledby="access-title">
+        <h2 id="access-title" className={s.sectionTitle}>{t('adminConsole.access')}</h2>
+        <label className={s.toggle}>
           <input
             type="checkbox"
             checked={privateBoard}
             onChange={(e) => setPrivateBoard(e.target.checked)}
           />
-          <span>
+          <span className={s.toggleText}>
             <span>{t('adminConsole.privateBoard')}</span>
             <span className="muted small">{t('adminConsole.privateBoardHint')}</span>
           </span>
@@ -250,15 +280,17 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
         />
       </section>
 
-      <div className={s.saveBar}>
+      <div className={`${s.saveBar} ${dirty ? s.saveBarSticky : ''}`}>
         <span className="small muted" role="status">
           {save.error ? (
             <span className="error-text">{save.error.message}</span>
           ) : dirty ? (
             t('adminConsole.unsavedChanges')
-          ) : null}
+          ) : (
+            t('adminConsole.allSaved')
+          )}
         </span>
-        <Button type="submit" loading={save.isPending}>
+        <Button type="submit" loading={save.isPending} disabled={!dirty}>
           {t('common.saveChanges')}
         </Button>
       </div>
@@ -286,8 +318,8 @@ function CategoriesCard({ categories }: { categories: Category[] }) {
   }
 
   return (
-    <section className={s.card}>
-      <h2 className={s.sectionTitle}>{t('adminConsole.categories')}</h2>
+    <section id="topics" className={s.card} aria-labelledby="topics-title">
+      <h2 id="topics-title" className={s.sectionTitle}>{t('adminConsole.categories')}</h2>
       <div className={s.catList}>
         {categories.map((cat) => (
           <CategoryRow
@@ -342,15 +374,17 @@ function CategoryRow({
   return (
     <div className={s.catItem}>
       <div className={s.catRow}>
+        <span className={s.editHint} aria-hidden="true">
+          <PencilIcon size={12} />
+        </span>
         <input
-          className="small"
-          style={{ background: 'transparent', border: 'none', flex: 1, minWidth: 100 }}
+          className={s.nameInput}
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={40}
           aria-label={cat.name}
         />
-        <span className={s.catSlug}>{cat.slug}</span>
+        <span className={s.slug}>{cat.slug}</span>
         {dirty && (
           <Button type="button" variant="secondary" size="sm" onClick={() => onSave(name)}>
             {t('common.save')}
@@ -393,6 +427,7 @@ function StatusesCard({ statuses }: { statuses: StatusDef[] }) {
   const create = useCreateStatus()
   const rename = useRenameStatus()
   const del = useDeleteStatus()
+  const hasSingletonStage = STATUS_KINDS.some((kind) => statuses.filter((status) => status.kind === kind).length === 1)
 
   function onAdd(e: FormEvent) {
     e.preventDefault()
@@ -410,30 +445,42 @@ function StatusesCard({ statuses }: { statuses: StatusDef[] }) {
   }
 
   return (
-    <section className={s.card}>
-      <h2 className={s.sectionTitle}>{t('adminConsole.statuses')}</h2>
+    <section id="statuses" className={s.card} aria-labelledby="statuses-title">
+      <h2 id="statuses-title" className={s.sectionTitle}>{t('adminConsole.statuses')}</h2>
       <p className="muted small">{t('adminConsole.statusesHint')}</p>
-      <div className={s.catList}>
-        {statuses.map((status) => (
-          <StatusRow
-            key={`${status.slug}:${status.name}`}
-            status={status}
-            statuses={statuses}
-            onRename={(name) =>
-              rename.mutate(
-                { slug: status.slug, name },
-                { onSuccess: () => toast.info(t('adminConsole.statusSaved')), onError: (e) => toast.error(e.message) },
-              )
-            }
-            onDelete={(moveTo) =>
-              del.mutate(
-                { slug: status.slug, moveTo },
-                { onSuccess: () => toast.info(t('adminConsole.statusDeleted')), onError: (e) => toast.error(e.message) },
-              )
-            }
-          />
-        ))}
+      <div className={s.stageList}>
+        {STATUS_KINDS.map((kind) => {
+          const group = statuses.filter((status) => status.kind === kind)
+          if (group.length === 0) return null
+          return (
+            <div key={kind} className={s.stage}>
+              <h3 className={s.stageTitle}>{t(`status.${kind}`)}</h3>
+              <div className={s.catList}>
+                {group.map((status) => (
+                  <StatusRow
+                    key={`${status.slug}:${status.name}`}
+                    status={status}
+                    statuses={statuses}
+                    onRename={(name) =>
+                      rename.mutate(
+                        { slug: status.slug, name },
+                        { onSuccess: () => toast.info(t('adminConsole.statusSaved')), onError: (e) => toast.error(e.message) },
+                      )
+                    }
+                    onDelete={(moveTo) =>
+                      del.mutate(
+                        { slug: status.slug, moveTo },
+                        { onSuccess: () => toast.info(t('adminConsole.statusDeleted')), onError: (e) => toast.error(e.message) },
+                      )
+                    }
+                  />
+                ))}
+              </div>
+            </div>
+          )
+        })}
       </div>
+      {hasSingletonStage && <p className="muted small">{t('adminConsole.statusesKeepOne')}</p>}
       <form className={s.inlineForm} onSubmit={onAdd}>
         <div className={s.inlineGrow}>
           <Input
@@ -445,7 +492,7 @@ function StatusesCard({ statuses }: { statuses: StatusDef[] }) {
           />
         </div>
         <div>
-          <label className="small muted" htmlFor="new-status-kind" style={{ display: 'block', marginBottom: 6 }}>
+          <label className={s.selectLabel} htmlFor="new-status-kind">
             {t('adminConsole.statusStage')}
           </label>
           <select
@@ -492,16 +539,17 @@ function StatusRow({
   return (
     <div className={s.catItem}>
       <div className={s.catRow}>
+        <span className={s.editHint} aria-hidden="true">
+          <PencilIcon size={12} />
+        </span>
         <input
-          className="small"
-          style={{ background: 'transparent', border: 'none', flex: 1, minWidth: 100 }}
+          className={s.nameInput}
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={40}
           aria-label={shown}
         />
-        <span className={s.catSlug}>{status.slug}</span>
-        <span className={s.statusStage}>{t(`status.${status.kind}`)}</span>
+        <span className={s.slug}>{status.slug}</span>
         <span className={s.statusCount}>{t('adminConsole.statusIdeas', { n: status.postCount })}</span>
         {dirty && (
           <Button type="button" variant="secondary" size="sm" onClick={() => onRename(name.trim())}>
@@ -514,9 +562,6 @@ function StatusRow({
           </Button>
         )}
       </div>
-      {!confirmDelete && alternatives.length === 0 && (
-        <p className="muted small">{t('adminConsole.statusLastKind')}</p>
-      )}
       {confirmDelete && (
         <div className={s.confirm} role="group" aria-label={t('comment.confirmGroup')}>
           <span className={s.confirmText}>
@@ -636,35 +681,59 @@ function ImportCard({ statuses }: { statuses: StatusDef[] }) {
   const unknown = report?.unknownStatuses ? Object.entries(report.unknownStatuses) : []
 
   return (
-    <section className={s.card}>
-      <h2 className={s.sectionTitle}>{t('adminConsole.import')}</h2>
+    <section id="import" className={s.card} aria-labelledby="import-title">
+      <h2 id="import-title" className={s.sectionTitle}>{t('adminConsole.import')}</h2>
       <p className="muted small">{t('adminConsole.importHint')}</p>
       <div className={s.importFiles}>
-        <label className={s.fileField}>
-          <span>{t('adminConsole.importIdeasFile')}</span>
+        <label className={s.fileTile}>
           <input
+            className={s.fileInput}
             type="file"
             accept=".csv,text/csv"
+            aria-label={t('adminConsole.importIdeasFile')}
             onChange={(e) => {
               const file = e.target.files?.[0]
               void readFile(file, setIdeas, setIdeasName)
               e.currentTarget.value = ''
             }}
           />
-          {ideasName && <span className={s.fileName}>{ideasName}</span>}
+          <span className={s.fileTitle}>{t('adminConsole.importIdeasFile')}</span>
+          <span className={s.fileMeta}>{t('adminConsole.importFileMeta')}</span>
+          <span className={ideasName ? s.fileSelected : s.fileAction}>
+            {ideasName ? (
+              <>
+                <CheckIcon size={12} />
+                {ideasName}
+              </>
+            ) : (
+              t('adminConsole.importChooseFile')
+            )}
+          </span>
         </label>
-        <label className={s.fileField}>
-          <span>{t('adminConsole.importCommentsFile')}</span>
+        <label className={s.fileTile}>
           <input
+            className={s.fileInput}
             type="file"
             accept=".csv,text/csv"
+            aria-label={t('adminConsole.importCommentsFile')}
             onChange={(e) => {
               const file = e.target.files?.[0]
               void readFile(file, setComments, setCommentsName)
               e.currentTarget.value = ''
             }}
           />
-          {commentsName && <span className={s.fileName}>{commentsName}</span>}
+          <span className={s.fileTitle}>{t('adminConsole.importCommentsFile')}</span>
+          <span className={s.fileMeta}>{t('adminConsole.importFileMeta')}</span>
+          <span className={commentsName ? s.fileSelected : s.fileAction}>
+            {commentsName ? (
+              <>
+                <CheckIcon size={12} />
+                {commentsName}
+              </>
+            ) : (
+              t('adminConsole.importChooseFile')
+            )}
+          </span>
         </label>
       </div>
       <div className={s.templateLinks}>
@@ -705,8 +774,10 @@ function ImportCard({ statuses }: { statuses: StatusDef[] }) {
         </Button>
       </div>
       {report && (
-        <div className={s.importSummary} role="status">
-          <p>{t('adminConsole.importReady', { ideas: report.ideas, comments: report.comments })}</p>
+        <div className={`${s.importSummary} ${imported ? s.importSummaryDone : ''}`} role="status">
+          <p className={s.importReady}>
+            {t('adminConsole.importReady', { ideas: report.ideas, comments: report.comments })}
+          </p>
           {report.skipped > 0 && (
             <p className="muted small">{t('adminConsole.importSkipped', { n: report.skipped })}</p>
           )}
@@ -797,8 +868,8 @@ function EmbedCard() {
   const directNew = `${origin}/new`
 
   return (
-    <section className={s.card}>
-      <h2 className={s.sectionTitle}>{t('adminConsole.embed')}</h2>
+    <section id="embed" className={s.card} aria-labelledby="embed-title">
+      <h2 id="embed-title" className={s.sectionTitle}>{t('adminConsole.embed')}</h2>
       <p className="muted small">{t('adminConsole.embedHint')}</p>
       <CopySnippet value={snippet} />
       <p className="muted small">{t('adminConsole.directLinkHint')}</p>
@@ -837,23 +908,29 @@ function TeamCard({
   }
 
   return (
-    <section className={s.card}>
-      <h2 className={s.sectionTitle}>{t('adminConsole.team')}</h2>
+    <section id="team" className={s.card} aria-labelledby="team-title">
+      <h2 id="team-title" className={s.sectionTitle}>{t('adminConsole.team')}</h2>
       <p className="muted small">{t('adminConsole.teamHint')}</p>
       {settings.plan === 'free' && adminLimit > 0 && (
-        <p className="muted small">
-          <strong>{t('adminConsole.freePlan')}</strong>
-          {' · '}
-          {t('adminConsole.freeSeats', { used: adminCount, limit: adminLimit })}
+        <div className={s.plan}>
+          <div className={s.planRow}>
+            <span className={s.planName}>{t('adminConsole.freePlan')}</span>
+            <span className={s.planSeats}>
+              {t('adminConsole.freeSeats', { used: adminCount, limit: adminLimit })}
+            </span>
+          </div>
+          <div className={s.planTrack} aria-hidden="true">
+            <span
+              className={s.planFill}
+              style={{ width: `${Math.min(100, (adminCount / adminLimit) * 100)}%` }}
+            />
+          </div>
           {settings.upgradeUrl && (
-            <>
-              {' · '}
-              <a href={settings.upgradeUrl} target="_blank" rel="noreferrer">
-                {t('adminConsole.upgradeSeats')}
-              </a>
-            </>
+            <a href={settings.upgradeUrl} target="_blank" rel="noreferrer">
+              {t('adminConsole.upgradeSeats')}
+            </a>
           )}
-        </p>
+        </div>
       )}
       <div>
         {users.map((u) => {
@@ -861,16 +938,19 @@ function TeamCard({
           return (
             <div key={u.id} className={s.userBlock}>
               <div className={s.userRow}>
+                <Avatar name={u.name || u.email} size="sm" isAdmin={u.isAdmin} />
                 <div className={s.userInfo}>
                   <div className={s.userName}>
-                    {u.name} {u.id === currentUserId ? `(${t('adminConsole.you')})` : ''}
+                    <span className={s.userNameText}>{u.name || u.email}</span>
+                    {u.isAdmin && <span className={s.roleBadge}>{t('settings.admin')}</span>}
+                    {u.id === currentUserId && <span className={s.youBadge}>{t('adminConsole.you')}</span>}
                   </div>
                   <div className={s.userEmail}>{u.email}</div>
                 </div>
                 {!confirming && (
                   <Button
                     type="button"
-                    variant={u.isAdmin ? 'secondary' : 'ghost'}
+                    variant="ghost"
                     size="sm"
                     disabled={setRole.isPending || (!u.isAdmin && seatsFull)}
                     title={!u.isAdmin && seatsFull ? t('adminConsole.seatsFull') : undefined}

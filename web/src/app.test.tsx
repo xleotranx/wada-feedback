@@ -502,6 +502,13 @@ describe('Settings page', () => {
     expect(await screen.findByText('Admin')).toBeTruthy()
     expect(await screen.findByText('Keyboard shortcuts')).toBeTruthy()
 
+    // Save stays off until the form actually differs from the account.
+    const saveButton = screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement
+    expect(saveButton.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Lan Pham' } })
+    expect(saveButton.disabled).toBe(false)
+    expect(screen.getByText('You have unsaved changes.')).toBeTruthy()
+
     // Switch to Voted tab.
     fireEvent.click(screen.getByRole('tab', { name: /Voted/ }))
     expect(await screen.findByText('Slack webhooks')).toBeTruthy()
@@ -631,12 +638,16 @@ describe('AdminPage', () => {
 
     const scope = within(view.container)
     const headingInput = await scope.findByLabelText('Board heading')
+    const saveButton = scope.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement
+    expect(saveButton.disabled).toBe(true)
     expect(scope.getByText('Free plan')).toBeTruthy()
     expect(scope.getByText(/3 of 3 admin seats used/)).toBeTruthy()
     expect(scope.getByRole('link', { name: 'Upgrade' }).getAttribute('href')).toBe('https://example.test/upgrade')
     expect((scope.getByRole('button', { name: 'Make admin' }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.change(headingInput, { target: { value: 'Clinic Feedback' } })
-    fireEvent.click(scope.getByRole('button', { name: 'Save changes' }))
+    expect(saveButton.disabled).toBe(false)
+    expect(scope.getByText('You have unsaved workspace changes.')).toBeTruthy()
+    fireEvent.click(saveButton)
     await waitFor(() => expect((savedSettings as { heroTitle?: string })?.heroTitle).toBe('Clinic Feedback'))
     expect(scope.getByText(/widget\.js/)).toBeTruthy()
   })

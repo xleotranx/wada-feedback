@@ -46,10 +46,17 @@ export function Settings() {
   const submitted = activity.data?.submitted ?? []
   const voted = activity.data?.voted ?? []
   const activePosts = tab === 'submitted' ? submitted : voted
+  const dirty = name.trim() !== user.name || notify !== user.notify
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
-    update.mutate({ name, notify }, { onSuccess: () => toast.info(t('settings.saved')) })
+    update.mutate(
+      { name, notify },
+      {
+        onSuccess: () => toast.info(t('settings.saved')),
+        onError: (err) => toast.error(err.message),
+      },
+    )
   }
 
   return (
@@ -94,29 +101,35 @@ export function Settings() {
 
             <div className={s.subsection}>
               <h3 className={s.subheading}>{t('settings.notifications')}</h3>
-              <label className={s.check}>
+              <label className={s.toggle}>
                 <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
-                <span>
+                <span className={s.toggleText}>
                   <span>{t('settings.notifyLabel')}</span>
                   <span className="muted small">{t('settings.notifyHint', { email: user.email })}</span>
                 </span>
               </label>
             </div>
 
-            <div className="actions-end">
-              <Button type="submit" loading={update.isPending}>
+            <div className={s.saveRow}>
+              <span className="small muted" role="status">
+                {dirty ? t('settings.unsavedChanges') : null}
+              </span>
+              <Button type="submit" loading={update.isPending} disabled={!dirty}>
                 {t('common.saveChanges')}
               </Button>
             </div>
           </form>
         </section>
 
-        <section className={s.card} aria-labelledby="settings-appearance">
+        <section className={`${s.card} ${s.prefs}`} aria-labelledby="settings-preferences">
+          <h2 id="settings-preferences" className={s.sectionTitle}>
+            {t('settings.preferences')}
+          </h2>
           <div className={s.cardRow}>
-            <div>
-              <h2 id="settings-appearance" className={s.sectionTitle}>
+            <div className={s.prefCopy}>
+              <h3 id="settings-appearance" className={s.prefTitle}>
                 {t('settings.appearance')}
-              </h2>
+              </h3>
               <p className="muted small">{t('settings.appearanceHint', { site: me.siteName || 'Feedback' })}</p>
             </div>
             <div className={s.segmented} role="radiogroup" aria-label={t('settings.theme')}>
@@ -135,14 +148,12 @@ export function Settings() {
               ))}
             </div>
           </div>
-        </section>
-
-        <section className={s.card} aria-labelledby="settings-language">
+          <div className={s.divider} />
           <div className={s.cardRow}>
-            <div>
-              <h2 id="settings-language" className={s.sectionTitle}>
+            <div className={s.prefCopy}>
+              <h3 id="settings-language" className={s.prefTitle}>
                 {t('settings.language')}
-              </h2>
+              </h3>
               <p className="muted small">{t('settings.languageHint')}</p>
             </div>
             <LanguageSwitch />
