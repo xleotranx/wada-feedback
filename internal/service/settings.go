@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ const (
 	settingPrivateBoard        = "private_board"
 	settingAllowedDomains      = "allowed_domains"
 	settingEmbedOrigins        = "embed_origins"
+	settingVersion             = "settings_version"
 )
 
 type PublicSite struct {
@@ -42,6 +44,7 @@ type AdminSettings struct {
 	PrivateBoard        bool   `json:"privateBoard"`
 	AllowedDomains      string `json:"allowedDomains"`
 	EmbedOrigins        string `json:"embedOrigins"`
+	Version             string `json:"version"`
 	Plan                string `json:"plan"`
 	AdminLimit          int    `json:"adminLimit"`
 	UpgradeURL          string `json:"upgradeUrl,omitempty"`
@@ -57,6 +60,7 @@ type UpdateSettingsInput struct {
 	PrivateBoard        *bool   `json:"privateBoard"`
 	AllowedDomains      *string `json:"allowedDomains"`
 	EmbedOrigins        *string `json:"embedOrigins"`
+	Version             string  `json:"version"`
 }
 
 func (s *Service) settingsMap(ctx context.Context) map[string]string {
@@ -184,6 +188,10 @@ func (s *Service) GetAdminSettings(ctx context.Context, admin *User) (*AdminSett
 	if v, ok := m[settingNotifyAdminsNewPost]; ok {
 		notify = v != "0"
 	}
+	version := m[settingVersion]
+	if version == "" {
+		version = "0"
+	}
 	return &AdminSettings{
 		SiteName:            siteName,
 		HeroTitle:           m[settingHeroTitle],
@@ -194,6 +202,7 @@ func (s *Service) GetAdminSettings(ctx context.Context, admin *User) (*AdminSett
 		PrivateBoard:        m[settingPrivateBoard] == "1",
 		AllowedDomains:      m[settingAllowedDomains],
 		EmbedOrigins:        m[settingEmbedOrigins],
+		Version:             version,
 		Plan:                s.plan,
 		AdminLimit:          s.adminLimit,
 		UpgradeURL:          s.opts.UpgradeURL,
@@ -266,6 +275,23 @@ func (s *Service) UpdateAdminSettings(ctx context.Context, admin *User, in Updat
 	}
 
 	if err := s.store.Tx(ctx, func(q *db.Queries) error {
+		rows, err := q.ListSettings(ctx)
+		if err != nil {
+			return err
+		}
+		current := make(map[string]string, len(rows))
+		for _, r := range rows {
+			current[r.Key] = r.Value
+		}
+		currentVersion := current[settingVersion]
+		if currentVersion == "" {
+			currentVersion = "0"
+		}
+		if in.Version != "" && currentVersion != in.Version {
+			return ErrSettingsChanged
+		}
+		n, _ := strconv.ParseInt(currentVersion, 10, 64)
+		updates[settingVersion] = strconv.FormatInt(n+1, 10)
 		for k, v := range updates {
 			if err := q.UpsertSetting(ctx, db.UpsertSettingParams{Key: k, Value: v}); err != nil {
 				return err

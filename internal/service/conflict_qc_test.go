@@ -46,6 +46,42 @@ func TestStatusUpdateRejectsStaleEditor(t *testing.T) {
 	}
 }
 
+func TestAdminSettingsRejectsStaleVersion(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	admin := signIn(t, svc, fm, "boss@acme.com")
+
+	first, err := svc.GetAdminSettings(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hero := "First"
+	saved, err := svc.UpdateAdminSettings(ctx, admin, service.UpdateSettingsInput{
+		HeroTitle: &hero, Version: first.Version,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Version == first.Version {
+		t.Fatalf("version did not advance: %q", saved.Version)
+	}
+
+	// A second tab still holds the old version.
+	stale := "Stale"
+	_, err = svc.UpdateAdminSettings(ctx, admin, service.UpdateSettingsInput{
+		HeroTitle: &stale, Version: first.Version,
+	})
+	assertCode(t, err, "settings_changed")
+
+	// Reloading and saving works.
+	current := "Current"
+	if _, err := svc.UpdateAdminSettings(ctx, admin, service.UpdateSettingsInput{
+		HeroTitle: &current, Version: saved.Version,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUploadRejectsWhenStorageQuotaReached(t *testing.T) {
 	st, err := store.Open(context.Background(), ":memory:")
 	if err != nil {

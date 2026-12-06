@@ -186,6 +186,7 @@ export interface AdminSettings {
   privateBoard: boolean
   allowedDomains: string
   embedOrigins: string
+  version: string
   plan: 'standard' | 'free'
   adminLimit: number
   upgradeUrl?: string

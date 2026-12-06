@@ -235,6 +235,7 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
         privateBoard,
         allowedDomains,
         embedOrigins,
+        version: baseline.version,
       },
       {
         onSuccess: (next) => {

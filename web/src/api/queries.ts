@@ -412,6 +412,10 @@ export function useUpdateAdminSettings() {
       qc.setQueryData(['admin', 'settings'], st)
       qc.invalidateQueries({ queryKey: ['me'] })
     },
+    onError: () => {
+      // A 409 means the form's version is stale; fetch the new one.
+      void qc.invalidateQueries({ queryKey: ['admin', 'settings'] })
+    },
   })
 }
 

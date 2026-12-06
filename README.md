@@ -129,6 +129,10 @@ Everything is configured through environment variables; there is no config file.
 | `ENV` | `dev` | `dev` or `prod`; production enables JSON logs and stricter config checks |
 | `TRUST_PROXY` | `false` | Set `true` when behind a reverse proxy to trust `X-Forwarded-For` / `X-Real-IP` for rate limits & logs |
 
+> **Upgrading:** `smtp://` now requires STARTTLS. If your relay does not offer it,
+> use `smtps://` on port 465, or append `?tls=off` only when the relay is on a trusted
+> local network. Existing queued email is retried after the upgrade.
+
 ## Make targets
 
 | Command | What it does |
