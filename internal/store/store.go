@@ -277,7 +277,7 @@ type PostSummary struct {
 }
 
 type ListParams struct {
-	Sort           string   // "top" (default), "new", or "updated" (last status/response change first)
+	Sort           string   // "top" (default), "new", "trending", or "updated" (last status/response change first)
 	StatusKeys     []string // named statuses; empty = any
 	StatusKinds    []string // behavior stages (planned, done…); empty = any
 	CategorySlug   string   // empty = any
@@ -288,6 +288,8 @@ type ListParams struct {
 	ExcludeIDs     []int64  // sort=top cursor: posts already shown, never return them again
 	Limit          int
 	ViewerID       int64 // 0 = anonymous
+	Mine           bool  // only posts the viewer wrote or voted for (needs ViewerID)
+	TrendingSince  int64 // sort=trending: count votes cast at or after this unix time
 }
 
 func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, error) {
@@ -313,7 +315,7 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 	// Without a hint SQLite drives these unfiltered sorts from the
 	// merged_into_id index and builds a temp B-tree over every post. The
 	// matching order index already exists, so pin it for those cases.
-	if match == "" && len(p.StatusKeys) == 0 && len(p.StatusKinds) == 0 && p.CategorySlug == "" {
+	if match == "" && len(p.StatusKeys) == 0 && len(p.StatusKinds) == 0 && p.CategorySlug == "" && !p.Mine && p.Sort != "trending" {
 		switch p.Sort {
 		case "updated":
 			b.WriteString(` INDEXED BY posts_updated`)
@@ -343,6 +345,24 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 		b.WriteString(` AND c.slug = ?`)
 		args = append(args, p.CategorySlug)
 	}
+	if p.Mine {
+		b.WriteString(` AND (p.author_id = ? OR EXISTS (SELECT 1 FROM votes mv WHERE mv.post_id = p.id AND mv.user_id = ?))`)
+		args = append(args, p.ViewerID, p.ViewerID)
+	}
+	if p.Sort == "trending" {
+		// Momentum: votes cast recently, then all-time votes. Paged with the
+		// same seen-id cursor as top, since the score moves between requests.
+		if len(p.ExcludeIDs) > 0 {
+			b.WriteString(` AND p.id NOT IN (?` + strings.Repeat(`, ?`, len(p.ExcludeIDs)-1) + `)`)
+			for _, id := range p.ExcludeIDs {
+				args = append(args, id)
+			}
+		}
+		b.WriteString(` ORDER BY (SELECT COUNT(*) FROM votes tv WHERE tv.post_id = p.id AND tv.created_at >= ?) DESC,
+			p.vote_count DESC, p.id DESC LIMIT ?`)
+		args = append(args, p.TrendingSince, p.Limit)
+		return s.queryPosts(ctx, s.DB, b.String(), args...)
+	}
 	if p.Sort == "updated" {
 		// Roadmap changelog: order by the last change to the post, which is when
 		// an idea was shipped or received its official response.
@@ -370,6 +390,35 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 		args = append(args, p.Limit)
 	}
 	return s.queryPosts(ctx, s.DB, b.String(), args...)
+}
+
+// PostResponses returns the official response of each post that has one, by id.
+func (s *Store) PostResponses(ctx context.Context, ids []int64) (map[int64]string, error) {
+	out := map[int64]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, response FROM posts WHERE response != '' AND id IN (?`+
+		strings.Repeat(`, ?`, len(ids)-1)+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			id   int64
+			resp string
+		)
+		if err := rows.Scan(&id, &resp); err != nil {
+			return nil, err
+		}
+		out[id] = resp
+	}
+	return out, rows.Err()
 }
 
 // CountPostsByStatusKind counts visible posts in a behavior stage.

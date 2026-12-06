@@ -238,3 +238,85 @@
     opacity: 1;
   }
 }
+
+/* The team's answer, right on the card: plan, ETA or reason. */
+.response {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin: 0;
+  padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3);
+  border-left: 2px solid var(--accent-border);
+  background: var(--accent-soft);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.responseIcon {
+  display: inline;
+  margin-right: var(--sp-1);
+  vertical-align: -1px;
+  color: var(--accent);
+}
+
+/* Declined ideas: collapsed by default, but never silently gone. */
+.declined {
+  margin-top: var(--sp-8);
+  border-top: 1px solid var(--border);
+  padding-top: var(--sp-4);
+}
+
+.declinedHead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  list-style: none;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.declinedHead::-webkit-details-marker {
+  display: none;
+}
+
+.declinedHead:hover {
+  color: var(--text);
+}
+
+.declinedChevron {
+  transform: rotate(-90deg);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.declined[open] .declinedChevron {
+  transform: none;
+}
+
+.declinedLead {
+  margin: var(--sp-2) 0 var(--sp-3);
+}
+
+.declinedList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  list-style: none;
+}
+
+.declinedItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-elevated);
+}

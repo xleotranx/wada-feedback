@@ -53,3 +53,15 @@ export function formatDate(iso: string): string {
 export function postParam(p: { id: number; slug: string }) {
   return p.slug ? `${p.id}-${p.slug}` : String(p.id)
 }
+
+/** Markdown → one line of plain text, for previews that clamp (roadmap cards). */
+export function plainText(md: string): string {
+  return md
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
+    .replace(/(\*\*|__|\*|_|`|~~)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}

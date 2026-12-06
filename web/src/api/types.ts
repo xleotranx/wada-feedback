@@ -153,7 +153,8 @@ export interface Roadmap {
   planned: Post[]
   inProgress: Post[]
   done: Post[]
-  counts?: { planned: number; inProgress: number; done: number }
+  declined?: Post[]
+  counts?: { planned: number; inProgress: number; done: number; declined?: number }
 }
 
 export interface Activity {
@@ -202,7 +203,9 @@ export interface AdminUser {
 }
 
 export interface BoardSearch {
-  sort?: 'top' | 'new'
+  sort?: 'top' | 'new' | 'trending'
+  /** "1": only ideas the viewer wrote or voted for. */
+  mine?: '1'
   status?: Status
   statusKind?: StatusKind
   category?: string

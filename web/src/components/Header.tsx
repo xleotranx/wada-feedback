@@ -182,6 +182,13 @@ export function Header() {
                     </Link>
                   )}
                   <Link
+                    href="/?mine=1"
+                    className={s.accountItem}
+                    onClick={closeAccount}
+                  >
+                    {t('header.myIdeas')}
+                  </Link>
+                  <Link
                     href="/settings"
                     className={s.accountItem}
                     aria-current={location === '/settings' ? 'page' : undefined}
