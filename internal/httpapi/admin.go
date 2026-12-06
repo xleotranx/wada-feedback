@@ -257,3 +257,29 @@ func (h *Handler) Insights(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, in)
 }
+
+func (h *Handler) Deliveries(w http.ResponseWriter, r *http.Request) {
+	d, err := h.svc.Deliveries(r.Context(), currentUser(r))
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (h *Handler) RetryMail(w http.ResponseWriter, r *http.Request) {
+	n, err := h.svc.RetryMail(r.Context(), currentUser(r))
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"retried": n})
+}
+
+func (h *Handler) SendDigestPreview(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.SendDigestPreview(r.Context(), currentUser(r)); err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}

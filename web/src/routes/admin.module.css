@@ -710,3 +710,72 @@
     display: none;
   }
 }
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.deliveryList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.deliveryRow {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: baseline;
+  padding: var(--sp-2) var(--sp-3);
+}
+
+.deliveryRow + .deliveryRow {
+  border-top: 1px solid var(--border);
+}
+
+.deliveryMain {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.deliverySubject {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.deliveryError {
+  font-size: var(--fs-xs);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.dotOk,
+.dotFail,
+.dotWait {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  transform: translateY(-1px);
+}
+
+.dotOk {
+  background: var(--s-done);
+}
+
+.dotFail {
+  background: var(--danger);
+}
+
+.dotWait {
+  background: var(--subtle);
+}

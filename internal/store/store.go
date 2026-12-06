@@ -394,9 +394,9 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 
 // ExportIdea is one row of the ideas CSV export.
 type ExportIdea struct {
-	ID, Votes, CreatedAt                                    int64
+	ID, Votes, CreatedAt                                   int64
 	Title, Body, Status, Category, AuthorEmail, AuthorName string
-	Response                                                string
+	Response                                               string
 }
 
 // ExportIdeas returns every visible idea (merged duplicates excluded), oldest first.

@@ -49,6 +49,7 @@ type AdminSettings struct {
 	AdminLimit          int    `json:"adminLimit"`
 	UpgradeURL          string `json:"upgradeUrl,omitempty"`
 	MailFailed          int64  `json:"mailFailed"`
+	WeeklyDigest        bool   `json:"weeklyDigest"`
 }
 
 type UpdateSettingsInput struct {
@@ -61,6 +62,7 @@ type UpdateSettingsInput struct {
 	PrivateBoard        *bool   `json:"privateBoard"`
 	AllowedDomains      *string `json:"allowedDomains"`
 	EmbedOrigins        *string `json:"embedOrigins"`
+	WeeklyDigest        *bool   `json:"weeklyDigest"`
 	Version             string  `json:"version"`
 }
 
@@ -216,6 +218,7 @@ func (s *Service) GetAdminSettings(ctx context.Context, admin *User) (*AdminSett
 		AdminLimit:          s.adminLimit,
 		UpgradeURL:          s.opts.UpgradeURL,
 		MailFailed:          mailFailed,
+		WeeklyDigest:        m[settingWeeklyDigest] == "1",
 	}, nil
 }
 
@@ -267,6 +270,15 @@ func (s *Service) UpdateAdminSettings(ctx context.Context, admin *User, in Updat
 			updates[settingPrivateBoard] = "1"
 		} else {
 			updates[settingPrivateBoard] = "0"
+		}
+	}
+	if in.WeeklyDigest != nil {
+		if *in.WeeklyDigest {
+			updates[settingWeeklyDigest] = "1"
+		} else {
+			updates[settingWeeklyDigest] = "0"
+			// Turning it back on later restarts the clock instead of firing at once.
+			updates[settingDigestLastSent] = "0"
 		}
 	}
 	if in.AllowedDomains != nil {
@@ -336,7 +348,11 @@ func (s *Service) TestWebhook(ctx context.Context, admin *User) error {
 			sender = s.opts.Webhook
 		}
 	}
-	if err := sender.Send(ctx, targetURL, secret, ev); err != nil {
+	err := sender.Send(ctx, targetURL, secret, ev)
+	if a, ok := s.opts.Webhook.(*webhook.Async); ok {
+		a.Note(targetURL, ev, err)
+	}
+	if err != nil {
 		return newErr(KindInvalid, "webhook_failed", "Webhook test failed: "+err.Error())
 	}
 	return nil

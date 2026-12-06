@@ -163,6 +163,18 @@ func (h *HTTP) Send(ctx context.Context, targetURL, secret string, ev Event) err
 	return nil
 }
 
+// Delivery is the outcome of one webhook event, kept in memory for the admin console.
+type Delivery struct {
+	At       time.Time `json:"at"`
+	Event    string    `json:"event"`
+	Host     string    `json:"host"`
+	OK       bool      `json:"ok"`
+	Error    string    `json:"error,omitempty"`
+	Attempts int       `json:"attempts"`
+}
+
+const recentKeep = 50
+
 type job struct {
 	targetURL string
 	secret    string
@@ -178,6 +190,9 @@ type Async struct {
 	done   chan struct{}
 	mu     sync.Mutex
 	closed bool
+
+	recentMu sync.Mutex
+	recent   []Delivery // newest last
 }
 
 func NewAsync(next Sender, log *slog.Logger) *Async {
@@ -207,14 +222,53 @@ func (a *Async) deliver(j job) {
 		err := a.next.Send(ctx, j.targetURL, j.secret, j.ev)
 		cancel()
 		if err == nil {
+			a.record(j, attempt+1, nil)
 			return
 		}
 		if attempt == 2 {
+			a.record(j, attempt+1, err)
 			a.log.Warn("webhook delivery failed", "event", j.ev.Type, "err", err)
 			return
 		}
 		time.Sleep(time.Duration(attempt+1) * 200 * time.Millisecond)
 	}
+}
+
+func (a *Async) record(j job, attempts int, err error) {
+	d := Delivery{At: time.Now(), Event: j.ev.Type, Attempts: attempts, OK: err == nil}
+	if u, perr := url.Parse(j.targetURL); perr == nil {
+		d.Host = u.Host // never the path: Slack-style URLs carry the secret there
+	}
+	if err != nil {
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err // drop the URL itself; the host is shown separately
+		}
+		d.Error = err.Error()
+	}
+	a.recentMu.Lock()
+	a.recent = append(a.recent, d)
+	if len(a.recent) > recentKeep {
+		a.recent = append([]Delivery(nil), a.recent[len(a.recent)-recentKeep:]...)
+	}
+	a.recentMu.Unlock()
+}
+
+// Note records a delivery made outside the queue, such as the admin's test
+// button, so it shows up next to the queued ones.
+func (a *Async) Note(targetURL string, ev Event, err error) {
+	a.record(job{targetURL: targetURL, ev: ev}, 1, err)
+}
+
+// Recent returns the latest webhook outcomes since this process started, newest first.
+func (a *Async) Recent() []Delivery {
+	a.recentMu.Lock()
+	defer a.recentMu.Unlock()
+	out := make([]Delivery, len(a.recent))
+	for i, d := range a.recent {
+		out[len(a.recent)-1-i] = d
+	}
+	return out
 }
 
 func (a *Async) Send(_ context.Context, targetURL, secret string, ev Event) error {

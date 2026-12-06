@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"sync"
 	"time"
 )
 
@@ -13,7 +14,29 @@ const (
 	outboxMaxTries    = 8
 	outboxGiveUpAfter = 30 * 24 * time.Hour
 	outboxSendLimit   = 10 * time.Second
+	outboxRecentKeep  = 50
 )
+
+// Attempt is one delivery try, kept in memory so admins can see recent mail.
+type Attempt struct {
+	At      time.Time `json:"at"`
+	To      string    `json:"to"`
+	Subject string    `json:"subject"`
+	OK      bool      `json:"ok"`
+	Error   string    `json:"error,omitempty"`
+	Attempt int       `json:"attempt"`
+}
+
+// Queued is a message still waiting in the outbox: new, or failing and retrying.
+type Queued struct {
+	ID            int64     `json:"id"`
+	To            string    `json:"to"`
+	Subject       string    `json:"subject"`
+	Attempts      int       `json:"attempts"`
+	LastError     string    `json:"lastError,omitempty"`
+	NextAttemptAt time.Time `json:"nextAttemptAt"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
 
 // Outbox is a durable Mailer: Send writes the message to SQLite, and a worker
 // delivers it with retries. A crash between the request and the SMTP handoff
@@ -32,6 +55,9 @@ type Outbox struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 	done      chan struct{}
+
+	mu     sync.Mutex
+	recent []Attempt // newest last, at most outboxRecentKeep
 }
 
 func NewOutbox(db *sql.DB, next Mailer, log *slog.Logger) *Outbox {
@@ -129,9 +155,11 @@ func (o *Outbox) drain() {
 			return
 		}
 		if err := o.deliver(m); err != nil {
+			o.record(m, err)
 			o.fail(m, err)
 			continue
 		}
+		o.record(m, nil)
 		if _, err := o.db.ExecContext(o.ctx, `DELETE FROM mail_outbox WHERE id = ?`, m.id); err != nil {
 			o.log.Error("delete sent mail", "id", m.id, "err", err)
 		}
@@ -182,6 +210,66 @@ func (o *Outbox) Failed(ctx context.Context) (int64, error) {
 	var n int64
 	err := o.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM mail_outbox WHERE attempts >= ?`, outboxMaxTries).Scan(&n)
 	return n, err
+}
+
+func (o *Outbox) record(m queuedMail, err error) {
+	a := Attempt{At: time.Now(), To: m.to, Subject: m.subject, OK: err == nil, Attempt: m.attempts + 1}
+	if err != nil {
+		a.Error = err.Error()
+	}
+	o.mu.Lock()
+	o.recent = append(o.recent, a)
+	if len(o.recent) > outboxRecentKeep {
+		o.recent = append([]Attempt(nil), o.recent[len(o.recent)-outboxRecentKeep:]...)
+	}
+	o.mu.Unlock()
+}
+
+// Recent returns the latest delivery attempts since this process started, newest first.
+func (o *Outbox) Recent() []Attempt {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := make([]Attempt, len(o.recent))
+	for i, a := range o.recent {
+		out[len(o.recent)-1-i] = a
+	}
+	return out
+}
+
+// Queue lists messages still waiting to go out, oldest first.
+func (o *Outbox) Queue(ctx context.Context, limit int) ([]Queued, error) {
+	rows, err := o.db.QueryContext(ctx,
+		`SELECT id, to_addr, subject, attempts, last_error, next_attempt_at, created_at
+		 FROM mail_outbox ORDER BY id LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Queued
+	for rows.Next() {
+		var q Queued
+		var next, created int64
+		if err := rows.Scan(&q.ID, &q.To, &q.Subject, &q.Attempts, &q.LastError, &next, &created); err != nil {
+			return nil, err
+		}
+		q.NextAttemptAt, q.CreatedAt = time.Unix(next, 0), time.Unix(created, 0)
+		out = append(out, q)
+	}
+	return out, rows.Err()
+}
+
+// RetryNow makes every queued message due immediately and wakes the worker.
+func (o *Outbox) RetryNow(ctx context.Context) (int64, error) {
+	res, err := o.db.ExecContext(ctx, `UPDATE mail_outbox SET next_attempt_at = unixepoch() WHERE next_attempt_at > unixepoch()`)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	select {
+	case o.wake <- struct{}{}:
+	default:
+	}
+	return n, nil
 }
 
 // Close stops the worker. Queued rows stay in the database for the next start.

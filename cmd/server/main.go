@@ -147,11 +147,18 @@ func run() error {
 			}
 		}
 	}()
+	// Weekly admin summary email, when turned on in workspace settings.
+	digestDone := make(chan struct{})
+	go func() {
+		defer close(digestDone)
+		svc.RunDigests(ctx)
+	}()
 	// Cancel background work and wait for it before the deferred DB close runs,
-	// so a failed startup or shutdown never races the cleanup goroutine.
+	// so a failed startup or shutdown never races the background goroutines.
 	defer func() {
 		stop()
 		<-cleanupDone
+		<-digestDone
 	}()
 
 	errc := make(chan error, 1)

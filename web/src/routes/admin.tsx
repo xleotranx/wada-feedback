@@ -1,9 +1,10 @@
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Redirect } from 'wouter'
 import {
   adminSettingsQuery,
   adminUsersQuery,
+  deliveriesQuery,
   meQuery,
   useCreateCategory,
   useCreateStatus,
@@ -11,9 +12,11 @@ import {
   useDeleteStatus,
   usePreviewImport,
   useRunImport,
+  useRetryMail,
   useRenameStatus,
   useSetUserRole,
   useTestWebhook,
+  useSendDigestPreview,
   useUpdateAdminSettings,
   useUpdateCategory,
 } from '../api/queries'
@@ -25,6 +28,7 @@ import { Button, buttonClass } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
 import { fieldClass, Input } from '../components/Field'
 import { ArrowLeftIcon, CheckIcon, PencilIcon } from '../components/Icons'
+import { timeAgo } from '../components/text'
 import { toast } from '../components/Toast'
 import { statusText, useT, type MessageKey } from '../i18n'
 import { useDocumentTitle } from '../router'
@@ -39,6 +43,7 @@ const NAV: Array<{ id: string; label: MessageKey }> = [
   { id: 'statuses', label: 'adminConsole.navStatuses' },
   { id: 'import', label: 'adminConsole.navImport' },
   { id: 'export', label: 'adminConsole.navExport' },
+  { id: 'deliveries', label: 'adminConsole.navDeliveries' },
   { id: 'team', label: 'adminConsole.navTeam' },
 ]
 
@@ -156,6 +161,7 @@ function AdminContent({
           <StatusesCard statuses={statuses} />
           <ImportCard statuses={statuses} />
           <ExportCard />
+          <DeliveriesCard />
           <TeamCard users={users} settings={settings} currentUserId={currentUserId} />
         </div>
       </div>
@@ -195,6 +201,7 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
   const [webhookSecret, setWebhookSecret] = useState('')
   const [clearSecret, setClearSecret] = useState(false)
   const [notifyAdmins, setNotifyAdmins] = useState(initial.notifyAdminsNewPost)
+  const [weeklyDigest, setWeeklyDigest] = useState(initial.weeklyDigest)
   const [privateBoard, setPrivateBoard] = useState(initial.privateBoard)
   const [allowedDomains, setAllowedDomains] = useState(initial.allowedDomains)
   const [embedOrigins, setEmbedOrigins] = useState(initial.embedOrigins)
@@ -207,6 +214,7 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
 
   const save = useUpdateAdminSettings()
   const testWh = useTestWebhook()
+  const digestPreview = useSendDigestPreview()
 
   const webhookDirty =
     webhookUrl !== baseline.webhookUrl || webhookSecret.trim() !== '' || clearSecret
@@ -216,6 +224,7 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
     heroLead !== baseline.heroLead ||
     webhookDirty ||
     notifyAdmins !== baseline.notifyAdminsNewPost ||
+    weeklyDigest !== baseline.weeklyDigest ||
     privateBoard !== baseline.privateBoard ||
     allowedDomains !== baseline.allowedDomains ||
     embedOrigins !== baseline.embedOrigins
@@ -241,6 +250,7 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
             ? { webhookSecret: '' }
             : {}),
         notifyAdminsNewPost: notifyAdmins,
+        weeklyDigest,
         privateBoard,
         allowedDomains,
         embedOrigins,
@@ -254,6 +264,7 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
           setHeroLead(next.heroLead)
           setWebhookUrl(next.webhookUrl)
           setNotifyAdmins(next.notifyAdminsNewPost)
+          setWeeklyDigest(next.weeklyDigest)
           setPrivateBoard(next.privateBoard)
           setAllowedDomains(next.allowedDomains)
           setEmbedOrigins(next.embedOrigins)
@@ -321,6 +332,33 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
               <span className="muted small">{t('adminConsole.notifyAdminsHint')}</span>
             </span>
           </label>
+          <label className={s.toggle}>
+            <input
+              type="checkbox"
+              checked={weeklyDigest}
+              onChange={(e) => setWeeklyDigest(e.target.checked)}
+            />
+            <span className={s.toggleText}>
+              <span>{t('adminConsole.weeklyDigest')}</span>
+              <span className="muted small">{t('adminConsole.weeklyDigestHint')}</span>
+            </span>
+          </label>
+          <div className={s.actions}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={digestPreview.isPending}
+              onClick={() =>
+                digestPreview.mutate(undefined, {
+                  onSuccess: () => toast.info(t('adminConsole.digestPreviewSent')),
+                  onError: (err) => toast.error(err.message),
+                })
+              }
+            >
+              {t('adminConsole.digestPreview')}
+            </Button>
+          </div>
           <Input
             label={t('adminConsole.webhookUrl')}
             placeholder="https://hooks.slack.com/services/..."
@@ -773,6 +811,117 @@ function ExportCard() {
           {t('adminConsole.exportComments')}
         </a>
       </div>
+    </section>
+  )
+}
+
+function DeliveriesCard() {
+  const t = useT()
+  const { data, isPending, isError, refetch, isFetching } = useQuery(deliveriesQuery)
+  const retry = useRetryMail()
+
+  return (
+    <section id="deliveries" className={s.card} tabIndex={-1} aria-labelledby="deliveries-title">
+      <div className={s.cardHead}>
+        <h2 id="deliveries-title" className={s.sectionTitle}>{t('adminConsole.deliveries')}</h2>
+        <Button type="button" variant="ghost" size="sm" loading={isFetching} onClick={() => void refetch()}>
+          {t('adminConsole.deliveriesRefresh')}
+        </Button>
+      </div>
+      <p className="muted small">{t('adminConsole.deliveriesHint')}</p>
+      {isPending ? (
+        <p className="muted small">{t('common.loading')}</p>
+      ) : isError ? (
+        <p className="error-text small">{t('error.unknown')}</p>
+      ) : (
+        <>
+          <h3 className={s.subsectionTitle}>{t('adminConsole.mailQueue', { n: data.mailQueue.length })}</h3>
+          {data.mailQueue.length === 0 ? (
+            <p className="muted small">{t('adminConsole.mailQueueEmpty')}</p>
+          ) : (
+            <>
+              <ul className={s.deliveryList}>
+                {data.mailQueue.map((m) => (
+                  <li key={m.id} className={s.deliveryRow}>
+                    <span className={m.attempts > 0 ? s.dotFail : s.dotWait} aria-hidden />
+                    <span className={s.deliveryMain}>
+                      <span className={s.deliverySubject}>{m.subject}</span>
+                      <span className="muted small">
+                        {m.to} ·{' '}
+                        {m.attempts > 0
+                          ? t('adminConsole.mailRetrying', { n: m.attempts, when: timeAgo(m.createdAt) })
+                          : t('adminConsole.mailWaiting')}
+                      </span>
+                      {m.lastError && <span className={s.deliveryError}>{m.lastError}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className={s.actions}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={retry.isPending}
+                  onClick={() =>
+                    retry.mutate(undefined, {
+                      onSuccess: () => toast.info(t('adminConsole.mailRetryQueued')),
+                      onError: (err) => toast.error(err.message),
+                    })
+                  }
+                >
+                  {t('adminConsole.mailRetryNow')}
+                </Button>
+              </div>
+            </>
+          )}
+
+          <h3 className={s.subsectionTitle}>{t('adminConsole.mailRecent')}</h3>
+          {data.mailRecent.length === 0 ? (
+            <p className="muted small">{t('adminConsole.deliveriesNone')}</p>
+          ) : (
+            <ul className={s.deliveryList}>
+              {data.mailRecent.slice(0, 15).map((m, i) => (
+                <li key={i} className={s.deliveryRow}>
+                  <span className={m.ok ? s.dotOk : s.dotFail} aria-hidden />
+                  <span className={s.deliveryMain}>
+                    <span className={s.deliverySubject}>{m.subject}</span>
+                    <span className="muted small">
+                      {m.to} · {m.ok ? t('adminConsole.deliveredOk') : t('adminConsole.deliveredFail')} ·{' '}
+                      {timeAgo(m.at)}
+                    </span>
+                    {m.error && <span className={s.deliveryError}>{m.error}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <h3 className={s.subsectionTitle}>{t('adminConsole.webhookRecent')}</h3>
+          {data.webhooks.length === 0 ? (
+            <p className="muted small">{t('adminConsole.deliveriesNone')}</p>
+          ) : (
+            <ul className={s.deliveryList}>
+              {data.webhooks.slice(0, 15).map((w, i) => (
+                <li key={i} className={s.deliveryRow}>
+                  <span className={w.ok ? s.dotOk : s.dotFail} aria-hidden />
+                  <span className={s.deliveryMain}>
+                    <span className={s.deliverySubject}>
+                      <code>{w.event}</code> → {w.host}
+                    </span>
+                    <span className="muted small">
+                      {w.ok ? t('adminConsole.deliveredOk') : t('adminConsole.deliveredFail')} ·{' '}
+                      {timeAgo(w.at)}
+                      {w.attempts > 1 && <> · {t('adminConsole.attempts', { n: w.attempts })}</>}
+                    </span>
+                    {w.error && <span className={s.deliveryError}>{w.error}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
     </section>
   )
 }

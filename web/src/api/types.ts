@@ -192,6 +192,44 @@ export interface AdminSettings {
   adminLimit: number
   upgradeUrl?: string
   mailFailed: number
+  weeklyDigest: boolean
+}
+
+export interface MailAttempt {
+  at: string
+  to: string
+  subject: string
+  ok: boolean
+  error?: string
+  attempt: number
+}
+
+export interface QueuedMail {
+  id: number
+  to: string
+  subject: string
+  attempts: number
+  lastError?: string
+  nextAttemptAt: string
+  createdAt: string
+}
+
+export interface WebhookDelivery {
+  at: string
+  event: string
+  host: string
+  ok: boolean
+  error?: string
+  attempts: number
+}
+
+/** Outgoing email and webhook activity. Recent lists cover the running server only. */
+export interface Deliveries {
+  mailQueue: QueuedMail[]
+  mailRecent: MailAttempt[]
+  webhooks: WebhookDelivery[]
+  mailTracked: boolean
+  webhookTracked: boolean
 }
 
 export interface AdminUser {

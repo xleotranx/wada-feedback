@@ -10,6 +10,7 @@ import { api, ApiError } from './client'
 import type { Lang } from '../i18n'
 import type {
   Activity,
+  Deliveries,
   Insights,
   AdminSettings,
   AdminUser,
@@ -431,6 +432,27 @@ export function useUpdateAdminSettings() {
         void qc.invalidateQueries({ queryKey: ['admin', 'settings'] })
       }
     },
+  })
+}
+
+export const deliveriesQuery = queryOptions({
+  queryKey: ['admin', 'deliveries'],
+  queryFn: () => api.get<Deliveries>('/admin/deliveries'),
+})
+
+export function useRetryMail() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<{ retried: number }>('/admin/deliveries/retry-mail'),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'deliveries'] }),
+  })
+}
+
+export function useSendDigestPreview() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<{ ok: boolean }>('/admin/digest/preview'),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'deliveries'] }),
   })
 }
 
