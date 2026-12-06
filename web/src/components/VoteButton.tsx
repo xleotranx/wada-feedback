@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useLocation } from 'wouter'
 import { meQuery, useVote } from '../api/queries'
 import { isClosed, type Post } from '../api/types'
+import { openEmbedSignIn } from '../embedAuth'
 import { useT } from '../i18n'
 import { buildUrl } from '../router'
 import { TriangleUpIcon } from './Icons'
@@ -28,6 +29,11 @@ export function VoteButton({
   function onClick() {
     if (closed) return
     if (!me?.user) {
+      // A cross-site iframe cannot use the cookie, so sign in through the popup.
+      if (window.self !== window.top) {
+        openEmbedSignIn()
+        return
+      }
       const current = window.location.pathname + window.location.search
       navigate(buildUrl('/signin', { redirect: current, intent: 'vote' }))
       return

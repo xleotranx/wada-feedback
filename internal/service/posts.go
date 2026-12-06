@@ -260,9 +260,7 @@ func (s *Service) GetPost(ctx context.Context, viewer *User, id int64) (*Post, e
 	if r.Response != "" {
 		p.ResponseBy = r.ResponseByName
 	}
-	if r.UpdatedAt != r.CreatedAt {
-		p.UpdatedAt = unix(r.UpdatedAt)
-	}
+	p.UpdatedAt = unix(r.UpdatedAt)
 	if r.ChangelogPublishedAt.Valid {
 		t := unix(r.ChangelogPublishedAt.Int64)
 		p.ChangelogPublishedAt = &t
@@ -473,8 +471,10 @@ func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (
 	if err != nil {
 		return nil, err
 	}
-	s.sendAuthorReceipt(ctx, u, post, onBehalfEmail != "")
-	s.notifyNewPost(ctx, u, post)
+	sideCtx, cancel := detach(ctx)
+	defer cancel()
+	s.sendAuthorReceipt(sideCtx, u, post, onBehalfEmail != "")
+	s.notifyNewPost(sideCtx, u, post)
 	return post, nil
 }
 
@@ -728,13 +728,15 @@ func (s *Service) UpdateStatus(ctx context.Context, admin *User, id int64, in St
 		return nil, NotifyReport{}, err
 	}
 
+	notifyCtx, cancel := detach(ctx)
+	defer cancel()
 	var report NotifyReport
 	if statusChanged {
-		s.createStatusNotifications(ctx, admin, id, status)
-		report = s.notifyStatusChange(ctx, admin, id, meta.Title, status, response)
+		s.createStatusNotifications(notifyCtx, admin, id, status)
+		report = s.notifyStatusChange(notifyCtx, admin, id, meta.Title, status, response)
 		postURL := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, id, Slug(meta.Title))
-		s.emitWebhook(ctx, "post.status_changed", postURL,
-			fmt.Sprintf("[%s] Status changed to %s: %s", s.SiteNameCtx(ctx), statusDisplayName(status), meta.Title),
+		s.emitWebhook(notifyCtx, "post.status_changed", postURL,
+			fmt.Sprintf("[%s] Status changed to %s: %s", s.SiteNameCtx(notifyCtx), statusDisplayName(status), meta.Title),
 			&webhook.PostPayload{
 				ID:       id,
 				Title:    meta.Title,
@@ -743,8 +745,8 @@ func (s *Service) UpdateStatus(ctx context.Context, admin *User, id int64, in St
 				Author:   displayName(admin.Name),
 			}, nil)
 	} else if responseChanged && response != "" {
-		s.createResponseNotifications(ctx, admin, id)
-		report = s.notifyResponseChange(ctx, admin, id, meta.Title, response)
+		s.createResponseNotifications(notifyCtx, admin, id)
+		report = s.notifyResponseChange(notifyCtx, admin, id, meta.Title, response)
 	}
 
 	p, err := s.GetPost(ctx, admin, id)

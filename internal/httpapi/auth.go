@@ -160,3 +160,14 @@ func (h *Handler) LogoutAll(w http.ResponseWriter, r *http.Request) {
 	h.clearSessionCookie(w)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
+
+// CreateEmbedToken mints the short-lived bearer token the widget iframe uses.
+// It runs in a top-level popup, where the normal session cookie still works.
+func (h *Handler) CreateEmbedToken(w http.ResponseWriter, r *http.Request) {
+	token, expiresAt, err := h.svc.CreateEmbedSession(r.Context(), currentUser(r))
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"token": token, "expiresAt": expiresAt.Unix()})
+}

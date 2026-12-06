@@ -68,7 +68,8 @@ export function NewIdea() {
   const requestLink = useRequestLink()
 
   const key = draftKey(me.user?.id)
-  const [initialDraft] = useState(() => loadDraft(key))
+  // After sign-in, a draft written as a guest is still under the guest key.
+  const [initialDraft] = useState(() => loadDraft(key) ?? (me.user ? loadDraft(DRAFT_KEY) : null))
   const [title, setTitle] = useState(initialDraft?.title ?? '')
   const [body, setBody] = useState(initialDraft?.body ?? '')
   const [categoryId, setCategoryId] = useState(initialDraft?.categoryId ?? '')

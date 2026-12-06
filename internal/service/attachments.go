@@ -25,7 +25,7 @@ const (
 	MaxUploadBytes        = 5 << 20 // 5 MB
 	maxImageDim           = 1600
 	maxDecodeDim          = 10000
-	maxDecodePixels       = 25_000_000 // bounds decoded memory (~100 MB RGBA, ~200 MB 16-bit)
+	maxDecodePixels       = 16_000_000 // bounds decoded memory (~64 MB RGBA, ~128 MB 16-bit)
 	maxPostAttachments    = 3
 	maxCommentAttachments = 2
 	orphanAttachmentTTL   = 24 * time.Hour

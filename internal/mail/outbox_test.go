@@ -112,3 +112,22 @@ func TestOutboxRetriesThenSucceeds(t *testing.T) {
 		return n == 0
 	})
 }
+
+func TestOutboxKeepsFailedMail(t *testing.T) {
+	st := outboxDB(t)
+	next := &outboxMailer{failFirst: 1 << 30}
+	o := newOutbox(st.DB, next, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Millisecond)
+	defer o.Close()
+
+	if err := o.Send(context.Background(), Message{To: "stuck@example.com", Subject: "Stuck", Body: "Body"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool {
+		n, _ := o.Failed(context.Background())
+		return n == 1
+	})
+	var rows int
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM mail_outbox`).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("kept mail rows = %d, err = %v; want 1", rows, err)
+	}
+}

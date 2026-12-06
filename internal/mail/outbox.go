@@ -8,10 +8,11 @@ import (
 )
 
 const (
-	outboxPollEvery = 5 * time.Second
-	outboxBatch     = 20
-	outboxMaxTries  = 8
-	outboxSendLimit = 10 * time.Second
+	outboxPollEvery   = 5 * time.Second
+	outboxBatch       = 20
+	outboxMaxTries    = 8
+	outboxGiveUpAfter = 30 * 24 * time.Hour
+	outboxSendLimit   = 10 * time.Second
 )
 
 // Outbox is a durable Mailer: Send writes the message to SQLite, and a worker
@@ -94,16 +95,17 @@ func (o *Outbox) nextDelay() time.Duration {
 }
 
 type queuedMail struct {
-	id       int64
-	to       string
-	subject  string
-	body     string
-	attempts int
+	id        int64
+	to        string
+	subject   string
+	body      string
+	attempts  int
+	createdAt int64
 }
 
 func (o *Outbox) drain() {
 	rows, err := o.db.QueryContext(o.ctx,
-		`SELECT id, to_addr, subject, body, attempts FROM mail_outbox
+		`SELECT id, to_addr, subject, body, attempts, created_at FROM mail_outbox
 		 WHERE next_attempt_at <= unixepoch() ORDER BY id LIMIT ?`, outboxBatch)
 	if err != nil {
 		if o.ctx.Err() == nil {
@@ -114,7 +116,7 @@ func (o *Outbox) drain() {
 	var pending []queuedMail
 	for rows.Next() {
 		var m queuedMail
-		if err := rows.Scan(&m.id, &m.to, &m.subject, &m.body, &m.attempts); err != nil {
+		if err := rows.Scan(&m.id, &m.to, &m.subject, &m.body, &m.attempts, &m.createdAt); err != nil {
 			o.log.Error("scan mail outbox", "err", err)
 			break
 		}
@@ -150,12 +152,15 @@ func (o *Outbox) deliver(m queuedMail) (err error) {
 
 func (o *Outbox) fail(m queuedMail, err error) {
 	attempts := m.attempts + 1
-	if attempts >= outboxMaxTries {
+	// A bad address would otherwise retry forever; keep it visible for a month.
+	if attempts >= outboxMaxTries && time.Since(time.Unix(m.createdAt, 0)) > outboxGiveUpAfter {
 		_, _ = o.db.ExecContext(o.ctx, `DELETE FROM mail_outbox WHERE id = ?`, m.id)
-		o.log.Error("mail delivery failed permanently", "to", m.to, "subject", m.subject, "err", err)
+		o.log.Error("mail delivery failed for 30 days; dropping", "to", m.to, "subject", m.subject, "err", err)
 		return
 	}
-	delay := o.retryBase << (attempts - 1)
+	// Keep the row and retry with a capped delay instead of deleting it: a mail
+	// outage must not silently lose sign-in links, and admins can see the backlog.
+	delay := o.retryBase << min(attempts-1, 6)
 	if delay > time.Hour {
 		delay = time.Hour
 	}
@@ -164,7 +169,19 @@ func (o *Outbox) fail(m queuedMail, err error) {
 		attempts, time.Now().Add(delay).Unix(), err.Error(), m.id); dbErr != nil {
 		o.log.Error("reschedule mail", "id", m.id, "err", dbErr)
 	}
+	if attempts >= outboxMaxTries {
+		o.log.Error("mail delivery keeps failing", "to", m.to, "subject", m.subject, "attempt", attempts, "err", err)
+		return
+	}
 	o.log.Warn("mail delivery failed; retrying", "to", m.to, "attempt", attempts, "err", err)
+}
+
+// Failed counts messages that exhausted the normal retry budget. They keep
+// retrying hourly so they go out once SMTP recovers.
+func (o *Outbox) Failed(ctx context.Context) (int64, error) {
+	var n int64
+	err := o.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM mail_outbox WHERE attempts >= ?`, outboxMaxTries).Scan(&n)
+	return n, err
 }
 
 // Close stops the worker. Queued rows stay in the database for the next start.

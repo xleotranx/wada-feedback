@@ -3,7 +3,12 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { refreshSessionOnUnauthorized } from './api/queries'
+import { restoreEmbedToken } from './embedAuth'
 import './styles/global.css'
+
+// In a third-party iframe the session cookie is blocked; reuse the bearer token
+// from the last popup sign-in before the first query runs.
+if (window.self !== window.top) restoreEmbedToken()
 
 const queryClient = new QueryClient({
   queryCache: new QueryCache({

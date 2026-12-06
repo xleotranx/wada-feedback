@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Suspense } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EmbedPage } from './embed'
@@ -8,15 +8,16 @@ describe('EmbedPage', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
     window.history.pushState({}, '', '/')
   })
 
-  it('opens the requested tab and returns guests to it after sign-in', async () => {
+  it('opens the requested tab and offers popup sign-in to guests', async () => {
     window.history.pushState({}, '', '/embed?tab=new')
-    let linkBody: Record<string, unknown> | undefined
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (url: string, init?: RequestInit) => {
+      vi.fn(async (url: string) => {
         const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
         if (url === '/api/me') {
           return json({
@@ -25,11 +26,7 @@ describe('EmbedPage', () => {
             site: { siteName: 'Acme', privateBoard: false, categories: [] },
           })
         }
-        if (url === '/api/auth/magic-link') {
-          linkBody = JSON.parse(String(init?.body)) as Record<string, unknown>
-          return json({ ok: true })
-        }
-        throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
+        throw new Error(`unexpected ${url}`)
       }),
     )
 
@@ -42,9 +39,9 @@ describe('EmbedPage', () => {
     )
 
     expect((await screen.findByRole('button', { name: 'Share an idea' })).getAttribute('aria-pressed')).toBe('true')
-    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'guest@example.com' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Email me a sign-in link' }))
+    expect(screen.getByText('Sign in to share an idea.')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0]!)
 
-    await waitFor(() => expect(linkBody?.redirect).toBe('/embed?tab=new'))
+    expect(open).toHaveBeenCalledWith('/embed-auth', 'wada-embed-auth', expect.stringContaining('popup'))
   })
 })

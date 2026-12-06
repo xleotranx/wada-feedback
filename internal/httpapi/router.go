@@ -55,7 +55,7 @@ func NewRouter(o Options) http.Handler {
 	}
 	r.Use(requestLogger(o.Log),
 		h.recoverer, middleware.CleanPath,
-		middleware.Timeout(15*time.Second), h.securityHeaders)
+		middleware.Timeout(60*time.Second), h.securityHeaders)
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
 	})
@@ -102,6 +102,7 @@ func NewRouter(o Options) http.Handler {
 			r.Group(func(r chi.Router) {
 				r.Use(h.RequireMember)
 				r.Post("/auth/logout-all", h.LogoutAll)
+				r.Post("/auth/embed-token", h.CreateEmbedToken)
 				r.Patch("/me", h.UpdateMe) // display name & email preference
 				r.Get("/me/activity", h.UserActivity)
 				r.Get("/notifications", h.Notifications)

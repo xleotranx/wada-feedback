@@ -3,6 +3,7 @@ import { Component, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import { Link, Redirect, Route, Switch, useLocation } from 'wouter'
 import { ApiError } from './api/client'
 import { meQuery } from './api/queries'
+import { saveEmbedToken } from './embedAuth'
 import { Button, buttonClass } from './components/Button'
 import { EmptyState } from './components/EmptyState'
 import { Header } from './components/Header'
@@ -13,6 +14,7 @@ import { Board } from './routes/index'
 import { AdminPage } from './routes/admin'
 import { ChangelogPage } from './routes/changelog'
 import { EmbedPage } from './routes/embed'
+import { EmbedAuth } from './routes/embed-auth'
 import { NewIdea } from './routes/new'
 import { NotificationsPage } from './routes/notifications'
 import { PostDetail } from './routes/p.$postId'
@@ -54,8 +56,23 @@ export function App() {
     requestAnimationFrame(() => window.scrollTo(0, scrollY.get(location) ?? 0))
   }, [location])
 
+  // The sign-in popup posts the bearer token here; it must be handled on every
+  // route, not only /embed, because the iframe can navigate inside the board.
+  useEffect(() => {
+    if (window.self === window.top) return
+    function onMessage(e: MessageEvent) {
+      if (e.origin !== window.location.origin) return
+      const data = e.data as { type?: string; token?: unknown; expiresAt?: unknown } | null
+      if (!data || data.type !== 'wada-feedback:auth' || typeof data.token !== 'string') return
+      saveEmbedToken(data.token, typeof data.expiresAt === 'number' ? data.expiresAt : undefined)
+      qc.clear() // refetch /me and every page with the new identity
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [qc])
+
   // Inside the widget iframe the site header/menu would duplicate the host page.
-  const isEmbed = location === '/embed' || window.self !== window.top
+  const isEmbed = location === '/embed' || location === '/embed-auth' || window.self !== window.top
 
   return (
     <>
@@ -77,7 +94,8 @@ export function App() {
                   <Route path="/notifications">{() => <PrivateGate><NotificationsPage /></PrivateGate>}</Route>
                   <Route path="/admin" component={TriagePage} />
                   <Route path="/admin/settings" component={AdminPage} />
-                  <Route path="/embed">{() => <PrivateGate><EmbedPage /></PrivateGate>}</Route>
+                  <Route path="/embed" component={EmbedPage} />
+                  <Route path="/embed-auth" component={EmbedAuth} />
                   <Route path="/signin" component={SignIn} />
                   <Route path="/signin/check" component={CheckInbox} />
                   <Route path="/welcome" component={Welcome} />

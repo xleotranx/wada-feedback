@@ -13,6 +13,27 @@ export class ApiError extends Error {
 
 type Params = Record<string, string | number | undefined>
 
+// The embed iframe cannot receive the SameSite=Lax session cookie, so it sends
+// a short-lived bearer token instead. Set by the embed after a popup sign-in.
+let embedToken: string | null = null
+
+export function setEmbedToken(token: string | null) {
+  embedToken = token
+}
+
+function authHeaders(): Record<string, string> {
+  return embedToken ? { Authorization: `Bearer ${embedToken}` } : {}
+}
+
+/** Fetches an attachment with the embed bearer token and returns a blob URL.
+ *  <img> requests cannot carry the token, so the embed loads images this way. */
+export async function fetchEmbedImage(url: string): Promise<string | null> {
+  if (!embedToken) return null
+  const res = await fetch(url, { credentials: 'same-origin', headers: authHeaders() })
+  if (!res.ok) return null
+  return URL.createObjectURL(await res.blob())
+}
+
 /** Reads a JSON body without throwing: a proxy's HTML error page is not JSON. */
 async function readJson(res: Response): Promise<{ data: unknown; parsed: boolean }> {
   const text = await res.text().catch(() => '')
@@ -45,7 +66,7 @@ async function request<T>(method: string, path: string, body?: unknown, params?:
       method,
       credentials: 'same-origin',
       // Every request declares JSON: the server's CSRF guard requires it on mutations.
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...authHeaders() },
       body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
     })
   } catch {
@@ -67,7 +88,7 @@ async function uploadFile<T>(path: string, file: File): Promise<T> {
     res = await fetch('/api' + path, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'X-Requested-With': 'fetch', Accept: 'application/json' },
+      headers: { 'X-Requested-With': 'fetch', Accept: 'application/json', ...authHeaders() },
       body: form,
     })
   } catch {

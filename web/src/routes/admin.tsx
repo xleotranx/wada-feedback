@@ -17,6 +17,7 @@ import {
   useUpdateAdminSettings,
   useUpdateCategory,
 } from '../api/queries'
+import { ApiError } from '../api/client'
 import { STATUS_KINDS, type AdminSettings, type AdminUser, type Category, type ImportReport, type StatusDef, type StatusKind } from '../api/types'
 import { AdminTabs } from '../components/AdminTabs'
 import { Avatar } from '../components/Avatar'
@@ -149,7 +150,7 @@ function AdminContent({
         </aside>
 
         <div className={s.content}>
-          <SettingsForm key={JSON.stringify(settings)} initial={settings} />
+          <SettingsForm initial={settings} />
           <CategoriesCard categories={categories} />
           <StatusesCard statuses={statuses} />
           <ImportCard statuses={statuses} />
@@ -195,6 +196,12 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
   const [privateBoard, setPrivateBoard] = useState(initial.privateBoard)
   const [allowedDomains, setAllowedDomains] = useState(initial.allowedDomains)
   const [embedOrigins, setEmbedOrigins] = useState(initial.embedOrigins)
+  const [conflict, setConflict] = useState(false)
+
+  useEffect(() => {
+    // A 409 refetch carries a new version. Adopt it so the edits we kept can be saved.
+    if (conflict) setBaseline((b) => ({ ...b, version: initial.version }))
+  }, [conflict, initial.version])
 
   const save = useUpdateAdminSettings()
   const testWh = useTestWebhook()
@@ -250,9 +257,13 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
           setEmbedOrigins(next.embedOrigins)
           setWebhookSecret('')
           setClearSecret(false)
+          setConflict(false)
           toast.info(t('adminConsole.saved'))
         },
-        onError: (err) => toast.error(err.message),
+        onError: (err) => {
+          if (err instanceof ApiError && err.status === 409) setConflict(true)
+          toast.error(err.message)
+        },
       },
     )
   }
@@ -292,6 +303,11 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
 
         <section id="notifications" className={s.card} tabIndex={-1} aria-labelledby="notifications-title">
           <h2 id="notifications-title" className={s.sectionTitle}>{t('adminConsole.notifications')}</h2>
+          {baseline.mailFailed > 0 && (
+            <p className="error-text small" role="alert">
+              {t('adminConsole.mailFailed', { n: baseline.mailFailed })}
+            </p>
+          )}
           <label className={s.toggle}>
             <input
               type="checkbox"
@@ -397,7 +413,10 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
         <div className={`${s.saveBar} ${dirty ? s.saveBarSticky : ''}`}>
           <span className="small muted" role={save.error ? 'alert' : 'status'}>
             {save.error ? (
-              <span className="error-text">{save.error.message}</span>
+              <span className="error-text">
+                {save.error.message}
+                {conflict && <> {t('adminConsole.settingsConflict')}</>}
+              </span>
             ) : dirty ? (
               t('adminConsole.unsavedChanges')
             ) : null}

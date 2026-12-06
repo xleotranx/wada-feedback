@@ -1,0 +1,8 @@
+# Keep the Docker context to what the image build reads.
+.git
+web/node_modules
+web/dist
+tenants
+bin
+*.db
+.env

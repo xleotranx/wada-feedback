@@ -131,7 +131,9 @@ function patchPost(qc: QueryClient, id: number, fn: (p: Post) => Post) {
     d ? { ...d, pages: d.pages.map((pg) => ({ ...pg, posts: pg.posts.map(map) })) } : d,
   )
   qc.setQueryData<Roadmap>(['roadmap'], (r) =>
-    r ? { planned: r.planned.map(map), inProgress: r.inProgress.map(map), done: r.done.map(map) } : r,
+    r
+      ? { ...r, planned: r.planned.map(map), inProgress: r.inProgress.map(map), done: r.done.map(map) }
+      : r,
   )
   qc.setQueryData<Activity>(['activity'], (a) =>
     a ? { submitted: a.submitted.map(map), voted: a.voted.map(map) } : a,
@@ -142,6 +144,7 @@ function patchPost(qc: QueryClient, id: number, fn: (p: Post) => Post) {
 export function useVote() {
   const qc = useQueryClient()
   return useMutation({
+    scope: { id: 'vote' }, // serialize votes so one rollback cannot undo another
     mutationFn: (id: number) => api.post<VoteResult>(`/posts/${id}/vote`),
     onMutate: async (id) => {
       const keys = [['post', id], ['posts'], ['roadmap'], ['similar'], ['activity']]
@@ -181,6 +184,10 @@ export function useDeleteAttachment() {
   return useMutation({
     mutationFn: (id: number) => api.del<void>(`/attachments/${id}`),
   })
+}
+
+export function mintEmbedToken() {
+  return api.post<{ token: string; expiresAt: number }>('/auth/embed-token', {})
 }
 
 export function useCreatePost() {
@@ -412,9 +419,11 @@ export function useUpdateAdminSettings() {
       qc.setQueryData(['admin', 'settings'], st)
       qc.invalidateQueries({ queryKey: ['me'] })
     },
-    onError: () => {
-      // A 409 means the form's version is stale; fetch the new one.
-      void qc.invalidateQueries({ queryKey: ['admin', 'settings'] })
+    onError: (error) => {
+      // Only a 409 means the form's version is stale; fetch the new one then.
+      if (error instanceof ApiError && error.status === 409) {
+        void qc.invalidateQueries({ queryKey: ['admin', 'settings'] })
+      }
     },
   })
 }

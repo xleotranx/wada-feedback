@@ -211,6 +211,32 @@ func TestHTTPFlow(t *testing.T) {
 		t.Fatalf("mark notifications read: %d", res.StatusCode)
 	}
 
+	// The widget iframe cannot use the cookie; a popup mints a bearer token.
+	_, tokBody := do("POST", "/api/auth/embed-token", map[string]any{})
+	embedToken, _ := tokBody["token"].(string)
+	if embedToken == "" {
+		t.Fatalf("embed token missing: %+v", tokBody)
+	}
+	bearerMe := func(token string) map[string]any {
+		t.Helper()
+		req, _ := http.NewRequest("GET", ts.URL+"/api/me", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		res, err := http.DefaultClient.Do(req) // no cookie jar
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(res.Body).Decode(&out)
+		return out
+	}
+	if got := bearerMe(embedToken); got["user"] == nil {
+		t.Fatalf("bearer token did not sign in: %+v", got)
+	}
+	if got := bearerMe("not-a-token"); got["user"] != nil {
+		t.Fatalf("bogus bearer token signed in: %+v", got)
+	}
+
 	// Member cannot access admin endpoint (403).
 	if res, _ := do("PUT", "/api/posts/1/status", map[string]string{"status": "planned"}); res.StatusCode != http.StatusForbidden {
 		t.Fatalf("non-admin set status: %d", res.StatusCode)

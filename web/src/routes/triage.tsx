@@ -419,7 +419,7 @@ function TriageDetail({
 
       <div className={s.composer}>
         <AdminActions
-          key={`${post.id}-${post.updatedAt ?? ''}`}
+          key={post.id}
           post={post}
           categories={categories}
           statuses={statuses}

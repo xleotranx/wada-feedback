@@ -20,7 +20,7 @@ file. No Redis, no queue, no external services.
 - **Two-way notifications & webhooks** — email alerts for admins on new posts, authors/commenters on replies, and voters on official responses and status changes (unsubscribe opens a confirmation page). Emails are queued durably in SQLite and retried after SMTP failures or restarts. Plus HMAC-signed JSON webhooks (`post.created`, `comment.created`, `post.status_changed`) for Slack, Discord, Teams, or n8n. The signature covers a timestamp header (`X-Webhook-Timestamp` + `.` + body) and private-network targets are blocked unless `WEBHOOK_ALLOW_PRIVATE=true`.
 - **Triage queue (`/admin`)** — new ideas, ideas with comments and no official response, stale planned work, and shipped ideas waiting for a release note in one queue; one save sets the status/response (and emails the author and voters when either changes), and can publish the changelog. Publishing requires an official response, which becomes the release note. Members get a receipt as soon as they post.
 - **Workspace settings (`/admin/settings`)** — customize site name & board hero copy, manage topics/categories and statuses, configure webhooks & private-board/domain rules, promote admins, and copy the embed widget snippet.
-- **Embeddable widget** — drop `<script src="…/widget.js" defer></script>` on any site to open `/embed` in a modal (guarded by configured `embedOrigins` CSP `frame-ancestors`).
+- **Embeddable widget** — drop `<script src="…/widget.js" defer></script>` on any site to open `/embed` in a modal (guarded by configured `embedOrigins` CSP `frame-ancestors`). Cross-site host pages sign in through a popup, because the iframe cannot receive the session cookie.
 - **Triage tools** — merge duplicate posts (transferring unique votes and linking the duplicate) and post on behalf of a customer so they receive status updates.
 - **CSV import** — bring ideas, vote counts, official responses, and comments from a CSV export. Preview first; statuses map automatically and missing topics are created.
 - **Hosted free plan** — one isolated instance per team with 3 admin seats, an upgrade link, and a one-command provisioner (`deploy/provision.sh`).
@@ -166,7 +166,7 @@ web/
 
 ## API overview
 
-JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share one shape:
+JSON over `/api`; authentication is an `HttpOnly` session cookie (the embed widget uses a short-lived bearer token instead). Errors share one shape:
 
 ```json
 { "error": { "code": "post_closed", "message": "Voting is closed for this idea." } }
@@ -179,6 +179,7 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share o
 | `GET` | `/api/auth/verify?token=…` | public | Consume link, set session, redirect |
 | `GET` | `/api/unsubscribe?u=…&token=…` | public | Opt out of status emails, redirect |
 | `POST` | `/api/auth/logout` | public | Clear session |
+| `POST` | `/api/auth/embed-token` | member | Short-lived bearer token for the embed widget |
 | `GET` | `/api/posts` | public | List ideas (`sort=top\|new`, `status`, `statusKind`, `q`, `cursor`) |
 | `GET` | `/api/posts/similar` | public | Similar ideas by title (`q`) |
 | `GET` | `/api/posts/{id}` | public | Idea detail |
@@ -262,7 +263,8 @@ docker run --rm -p 8080:8080 -v wada-feedback-data:/data \
 
 The image is multi-stage (`node:26-alpine` → `golang:1.27-alpine` →
 `distroless/static`). It defaults to `DATABASE_PATH=/data/feedback.db`; mount a volume at
-`/data` to persist data. Back up the SQLite file with `sqlite3 feedback.db .backup …`.
+`/data` to persist data. Back up the whole `/data` volume (database **and** uploads) plus the
+tenant `.env`; [deploy/README.md](deploy/README.md) has the commands.
 
 The app runs as a nonroot user. Fresh volumes are writable when the image is built with
 BuildKit; if you reuse a volume created by an older image, hand it over once:

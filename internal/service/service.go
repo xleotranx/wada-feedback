@@ -73,7 +73,13 @@ func New(st *store.Store, m mail.Mailer, opts Options, log *slog.Logger) *Servic
 	if plan == "free" {
 		adminLimit = FreeAdminSeats
 	}
-	return &Service{store: st, mail: m, opts: opts, log: log, plan: plan, adminLimit: adminLimit, Now: time.Now, decodeSem: make(chan struct{}, 4)}
+	return &Service{store: st, mail: m, opts: opts, log: log, plan: plan, adminLimit: adminLimit, Now: time.Now, decodeSem: make(chan struct{}, 2)}
+}
+
+// detach keeps post-commit side effects (mail, notifications) running when the
+// request is canceled by a client disconnect or the handler timeout.
+func detach(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 }
 
 func (s *Service) emitWebhook(ctx context.Context, eventType, postURL, text string, post *webhook.PostPayload, comment *webhook.CommentPayload) {

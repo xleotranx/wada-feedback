@@ -86,30 +86,39 @@ done
 
 ## Back up and restore
 
-Stop the tenant so SQLite and its WAL are consistent, archive the whole volume
-(database plus uploads), then start again:
+Back up the whole `/data` volume (the SQLite database **and** uploaded images) and the
+tenant directory (its `.env` holds `SESSION_SECRET`, `SMTP_URL`, and `ADMIN_EMAIL`). Stop
+the tenant so SQLite and its WAL are consistent, archive the volume, then start again:
 
 ```bash
 cd tenants/acme
+VOL=acme_feedback-data   # <compose project>_feedback-data; confirm with: docker volume ls
+docker volume inspect "$VOL" >/dev/null || { echo "wrong volume name"; exit 1; }
 cp ../../deploy/compose.yaml compose.yaml
 docker compose stop
 docker run --rm \
-  -v acme_feedback-data:/data \
+  -v "$VOL":/data \
   -v "$PWD":/backup \
   alpine tar czf "/backup/acme-$(date +%F).tgz" -C /data .
+cp .env "acme-$(date +%F).env"
 docker compose up -d
 ```
 
-Restore by stopping the tenant and replacing the volume contents:
+Restore only after checking the archive, because the next step erases the volume:
 
 ```bash
 cd tenants/acme
+VOL=acme_feedback-data
+ARCHIVE=acme-YYYY-MM-DD.tgz
+docker volume inspect "$VOL" >/dev/null || { echo "wrong volume name"; exit 1; }
+tar tzf "$ARCHIVE" | grep -q 'feedback.db' || { echo "archive is empty or truncated"; exit 1; }
+cp "acme-YYYY-MM-DD.env" .env   # skip if the current .env is still correct
 cp ../../deploy/compose.yaml compose.yaml
 docker compose stop
-docker run --rm \
-  -v acme_feedback-data:/data \
+docker run --rm -e ARCHIVE="$ARCHIVE" \
+  -v "$VOL":/data \
   -v "$PWD":/backup \
-  alpine sh -c 'rm -rf /data/* && tar xzf /backup/acme-YYYY-MM-DD.tgz -C /data'
+  alpine sh -c 'rm -rf /data/* && tar xzf "/backup/$ARCHIVE" -C /data'
 docker compose up -d
 ```
 

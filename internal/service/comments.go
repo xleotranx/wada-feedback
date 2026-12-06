@@ -140,8 +140,10 @@ func (s *Service) CreateComment(ctx context.Context, u *User, postID int64, body
 		Author:      Author{ID: u.ID, Name: displayName(u.Name), IsAdmin: u.IsAdmin},
 		Attachments: atts,
 	}
-	s.createCommentNotifications(ctx, u, meta.ID, comment.ID)
-	s.notifyNewComment(ctx, u, meta, comment)
+	sideCtx, cancel := detach(ctx)
+	defer cancel()
+	s.createCommentNotifications(sideCtx, u, meta.ID, comment.ID)
+	s.notifyNewComment(sideCtx, u, meta, comment)
 	return comment, nil
 }
 

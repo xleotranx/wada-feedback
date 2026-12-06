@@ -175,12 +175,13 @@ type Async struct {
 	log    *slog.Logger
 	ch     chan job
 	wg     sync.WaitGroup
+	done   chan struct{}
 	mu     sync.Mutex
 	closed bool
 }
 
 func NewAsync(next Sender, log *slog.Logger) *Async {
-	a := &Async{next: next, log: log, ch: make(chan job, 512)}
+	a := &Async{next: next, log: log, ch: make(chan job, 512), done: make(chan struct{})}
 	a.wg.Add(1)
 	go a.run()
 	return a
@@ -188,6 +189,7 @@ func NewAsync(next Sender, log *slog.Logger) *Async {
 
 func (a *Async) run() {
 	defer a.wg.Done()
+	defer close(a.done)
 	for j := range a.ch {
 		a.deliver(j)
 	}
@@ -242,5 +244,9 @@ func (a *Async) Close() {
 	a.closed = true
 	close(a.ch)
 	a.mu.Unlock()
-	a.wg.Wait()
+	select {
+	case <-a.done:
+	case <-time.After(5 * time.Second):
+		a.log.Warn("webhook worker did not stop in time")
+	}
 }

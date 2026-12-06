@@ -70,7 +70,7 @@ func TestUploadRejectsPixelBombBeforeDecode(t *testing.T) {
 		assertCode(t, err, "image_too_large")
 	}
 	// Exactly at the pixel cap it gets past the guard and fails as a corrupt image.
-	if _, err := svc.UploadAttachment(ctx, u, "corrupt.png", qcPNGHeader(5000, 5000)); err == nil {
+	if _, err := svc.UploadAttachment(ctx, u, "corrupt.png", qcPNGHeader(4000, 4000)); err == nil {
 		t.Fatal("header-only PNG accepted")
 	} else {
 		assertCode(t, err, "invalid_image")

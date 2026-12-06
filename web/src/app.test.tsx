@@ -1376,6 +1376,35 @@ describe('NewIdea draft-first flow', () => {
     await waitFor(() => expect(linkPayload?.redirect).toBe('/new?resume=1'))
     expect(JSON.parse(localStorage.getItem('wada_new_draft') ?? '{}').title).toBe('Add receipt photo upload')
   })
+
+  it('restores a signed-out draft after sign-in', async () => {
+    localStorage.setItem('wada_new_draft', JSON.stringify({ title: 'Guest idea', body: 'Body', categoryId: '' }))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') {
+          return json({
+            user: { id: 7, email: 'user@example.com', name: 'User', isAdmin: false, notify: true, lang: 'en' },
+            siteName: 'Acme',
+            site: { siteName: 'Acme', privateBoard: false, categories: [] },
+          })
+        }
+        throw new Error(`unexpected ${url}`)
+      }),
+    )
+
+    const view = render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <NewIdea />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    const titleInput = await within(view.container).findByLabelText('Title')
+    expect((titleInput as HTMLInputElement).value).toBe('Guest idea')
+  })
 })
 
 describe('PostDetail merged banner', () => {

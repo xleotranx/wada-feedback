@@ -86,12 +86,17 @@ export function PostDetail() {
 
   function submitComment() {
     if (!commentBody.trim() || createComment.isPending || commentUpload.uploading > 0) return
+    const body = commentBody
+    const imageIDs = commentImages.map((a) => a.id)
     createComment.mutate(
-      { body: commentBody, attachmentIds: commentImages.map((a) => a.id) },
+      { body, attachmentIds: imageIDs },
       {
         onSuccess: () => {
-          setCommentBody('')
-          setCommentImages([])
+          // Keep anything typed or attached while the request was in flight.
+          setCommentBody((current) => (current === body ? '' : current))
+          setCommentImages((current) =>
+            current.length === imageIDs.length && current.every((a) => imageIDs.includes(a.id)) ? [] : current,
+          )
         },
         onError: (err) => toast.error(err.message),
       },
@@ -464,7 +469,7 @@ function AdminBox({ post, categories, statuses }: { post: Post; categories: Cate
         <ChevronDownIcon size={15} className={s.chevron} />
       </summary>
       <div className={s.adminForm}>
-        <AdminActions key={post.updatedAt ?? post.id} post={post} categories={categories} statuses={statuses} onDirtyChange={setDirty} />
+        <AdminActions key={post.id} post={post} categories={categories} statuses={statuses} onDirtyChange={setDirty} />
         {post.changelogPublishedAt && <ChangelogControl post={post} />}
       </div>
     </details>

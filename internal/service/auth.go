@@ -211,6 +211,17 @@ func (s *Service) VerifyLink(ctx context.Context, token, intent string) (session
 // SessionUser resolves a session cookie. refreshed=true means the session was
 // extended and the cookie should be re-sent with a new expiry.
 func (s *Service) SessionUser(ctx context.Context, token string) (user *User, refreshed bool, err error) {
+	return s.sessionUser(ctx, token, true)
+}
+
+// EmbedSessionUser resolves a bearer token without extending it: embed
+// sessions keep their short lifetime.
+func (s *Service) EmbedSessionUser(ctx context.Context, token string) (*User, error) {
+	u, _, err := s.sessionUser(ctx, token, false)
+	return u, err
+}
+
+func (s *Service) sessionUser(ctx context.Context, token string, refresh bool) (user *User, refreshed bool, err error) {
 	if token == "" {
 		return nil, false, nil
 	}
@@ -226,7 +237,7 @@ func (s *Service) SessionUser(ctx context.Context, token string) (user *User, re
 		return nil, false, err
 	}
 	u := &User{ID: row.ID, Email: row.Email, Name: row.Name, IsAdmin: row.Role == "admin", Notify: row.NotifyStatus != 0, Lang: row.Lang}
-	if time.Unix(row.SessionExpiresAt, 0).Sub(now) < SessionTTL-sessionRefreshAge {
+	if refresh && time.Unix(row.SessionExpiresAt, 0).Sub(now) < SessionTTL-sessionRefreshAge {
 		if err := s.store.ExtendSession(ctx, db.ExtendSessionParams{
 			ExpiresAt: now.Add(SessionTTL).Unix(), TokenHash: hash,
 		}); err != nil {

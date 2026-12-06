@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, api } from './client'
+import { ApiError, api, setEmbedToken } from './client'
 import { setLang, t } from '../i18n'
 
 function stubFetch(response: Response | (() => Promise<Response>)) {
@@ -62,5 +62,23 @@ describe('api client', () => {
       code: 'network',
       message: t('error.network'),
     })
+  })
+
+  it('sends the embed bearer token when one is set', async () => {
+    let init: RequestInit | undefined
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, opts?: RequestInit) => {
+        init = opts
+        return new Response(JSON.stringify({ user: null }), { status: 200 })
+      }),
+    )
+    setEmbedToken('embed-token')
+    try {
+      await api.get('/me')
+      expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer embed-token')
+    } finally {
+      setEmbedToken(null)
+    }
   })
 })

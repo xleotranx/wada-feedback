@@ -30,15 +30,39 @@ func (h *Handler) sessionCookieName() string {
 
 type ctxKey struct{}
 
+// bearerToken returns the Authorization: Bearer value, if any.
+func bearerToken(r *http.Request) string {
+	const prefix = "bearer "
+	h := r.Header.Get("Authorization")
+	if len(h) <= len(prefix) || !strings.EqualFold(h[:len(prefix)], prefix) {
+		return ""
+	}
+	return strings.TrimSpace(h[len(prefix):])
+}
+
 // currentUser returns the signed-in user, or nil for visitors.
 func currentUser(r *http.Request) *service.User {
 	u, _ := r.Context().Value(ctxKey{}).(*service.User)
 	return u
 }
 
-// LoadSession puts the user in the request context if the session cookie is valid.
+// LoadSession puts the user in the request context if the session cookie or a
+// bearer token is valid. The widget iframe cannot receive the SameSite=Lax
+// cookie, so it authenticates with a bearer token minted in a top-level popup.
 func (h *Handler) LoadSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if token := bearerToken(r); token != "" {
+			u, err := h.svc.EmbedSessionUser(r.Context(), token)
+			if err != nil {
+				h.serverError(w, r, err)
+				return
+			}
+			if u != nil {
+				r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, u))
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
 		c, err := r.Cookie(h.sessionCookieName())
 		if err != nil || c.Value == "" {
 			next.ServeHTTP(w, r)

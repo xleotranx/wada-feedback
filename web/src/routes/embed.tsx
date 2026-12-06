@@ -1,7 +1,8 @@
 import { useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { Suspense, useEffect, useState, type FormEvent } from 'react'
-import { Link, Redirect } from 'wouter'
-import { changelogQuery, meQuery, postsQuery, useCreatePost, useRequestLink } from '../api/queries'
+import { Link } from 'wouter'
+import { changelogQuery, meQuery, postsQuery, useCreatePost } from '../api/queries'
+import { openEmbedSignIn } from '../embedAuth'
 import { Button } from '../components/Button'
 import { fieldClass, Input, Textarea } from '../components/Field'
 import { ImageGallery } from '../components/ImageGallery'
@@ -9,8 +10,8 @@ import { PostRow } from '../components/PostRow'
 import { toast } from '../components/Toast'
 import { Markdown } from '../components/Markdown'
 import { formatDate, postParam } from '../components/text'
-import { getLang, useT } from '../i18n'
-import { buildUrl, useDocumentTitle, useSearchParams } from '../router'
+import { useT } from '../i18n'
+import { useDocumentTitle, useSearchParams } from '../router'
 import s from './embed.module.css'
 
 type EmbedTab = 'top' | 'changelog' | 'new'
@@ -46,13 +47,28 @@ export function EmbedPage() {
   }, [tab])
 
   if (me.site?.privateBoard && !me.user) {
-    return <Redirect to={buildUrl('/signin', { redirect: buildUrl('/embed', params) })} replace />
+    return (
+      <div className={s.wrap}>
+        <header className={s.head}>
+          <h1 className={s.brand}>{me.siteName || 'Feedback'}</h1>
+        </header>
+        <div className={s.formCard}>
+          <p className="small muted">{t('embed.privateLead')}</p>
+          <Button onClick={openEmbedSignIn}>{t('common.signIn')}</Button>
+        </div>
+      </div>
+    )
   }
 
   return (
     <div className={s.wrap}>
       <header className={s.head}>
         <h1 className={s.brand}>{me.siteName || 'Feedback'}</h1>
+        {!me.user && (
+          <Button variant="ghost" size="sm" onClick={openEmbedSignIn}>
+            {t('common.signIn')}
+          </Button>
+        )}
         <a href="/" target="_blank" rel="noopener noreferrer" className={s.extLink}>
           {t('embed.openBoard')}
         </a>
@@ -160,22 +176,11 @@ function EmbedForm({ onCreated }: { onCreated: () => void }) {
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [categoryId, setCategoryId] = useState('')
-  const [email, setEmail] = useState('')
-  const [sent, setSent] = useState(false)
   const create = useCreatePost()
-  const reqLink = useRequestLink()
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (create.isPending || reqLink.isPending) return
-    if (me.user && title.trim().length < 5) return
-    if (!me.user) {
-      reqLink.mutate(
-        { email, redirect: '/embed?tab=new', lang: getLang() },
-        { onSuccess: () => setSent(true) },
-      )
-      return
-    }
+    if (create.isPending || title.trim().length < 5) return
     create.mutate(
       { title, body, categoryId: categoryId ? Number(categoryId) : null },
       {
@@ -190,81 +195,56 @@ function EmbedForm({ onCreated }: { onCreated: () => void }) {
     )
   }
 
-  if (sent) {
+  if (!me.user) {
     return (
-      <div className={s.formCard} role="status">
-        <p className="small">
-          {t('check.leadPrefix')} <strong>{email}</strong>
-          {t('check.leadSuffix')}
-        </p>
+      <div className={s.formCard}>
+        <p className="small muted">{t('embed.signInToPost')}</p>
+        <Button onClick={openEmbedSignIn}>{t('common.signIn')}</Button>
       </div>
     )
   }
 
   return (
     <form className={`stack ${s.formCard}`} onSubmit={onSubmit}>
-      {me.user ? (
-        <>
-          <Input
-            label={t('new.titleLabel')}
-            placeholder={t('new.titlePlaceholder')}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            minLength={5}
-            maxLength={120}
-            required
-          />
-          {categories.length > 0 && (
-            <select
-              className={fieldClass}
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-              aria-label={t('new.categoryLabel')}
-            >
-              <option value="">{t('new.categoryNone')}</option>
-              {categories.map((c) => (
-                <option key={c.id} value={String(c.id)}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <Textarea
-            label={t('new.bodyLabel')}
-            placeholder={t('new.bodyPlaceholder')}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            maxLength={5000}
-          />
-          {create.error && (
-            <p className="error-text" role="alert">
-              {create.error.message}
-            </p>
-          )}
-          <Button type="submit" loading={create.isPending} disabled={title.trim().length < 5}>
-            {t('new.submit')}
-          </Button>
-        </>
-      ) : (
-        <>
-          <p className="muted small">{t('signin.lead')}</p>
-          <Input
-            label={t('signin.emailLabel')}
-            type="email"
-            placeholder={t('signin.emailPlaceholder')}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            error={reqLink.error?.message}
-            required
-          />
-          <Button type="submit" loading={reqLink.isPending} disabled={!email.trim()}>
-            {t('signin.submit')}
-          </Button>
-          <p className="muted small">
-            <Link href={buildUrl('/signin', { redirect: '/embed?tab=new' })}>{t('common.signIn')}</Link>
-          </p>
-        </>
+      <Input
+        label={t('new.titleLabel')}
+        placeholder={t('new.titlePlaceholder')}
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        minLength={5}
+        maxLength={120}
+        required
+      />
+      {categories.length > 0 && (
+        <select
+          className={fieldClass}
+          value={categoryId}
+          onChange={(e) => setCategoryId(e.target.value)}
+          aria-label={t('new.categoryLabel')}
+        >
+          <option value="">{t('new.categoryNone')}</option>
+          {categories.map((c) => (
+            <option key={c.id} value={String(c.id)}>
+              {c.name}
+            </option>
+          ))}
+        </select>
       )}
+      <Textarea
+        label={t('new.bodyLabel')}
+        placeholder={t('new.bodyPlaceholder')}
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        maxLength={5000}
+      />
+      {create.error && (
+        <p className="error-text" role="alert">
+          {create.error.message}
+        </p>
+      )}
+      <Button type="submit" loading={create.isPending} disabled={title.trim().length < 5}>
+        {t('new.submit')}
+      </Button>
     </form>
   )
 }

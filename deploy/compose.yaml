@@ -11,6 +11,12 @@ services:
     image: ${IMAGE:-wada-feedback:latest}
     container_name: wada-${TENANT:?TENANT missing}
     restart: unless-stopped
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     env_file: .env
     ports:
       - "127.0.0.1:${PORT:?PORT missing}:8080"

@@ -190,6 +190,7 @@ export interface AdminSettings {
   plan: 'standard' | 'free'
   adminLimit: number
   upgradeUrl?: string
+  mailFailed: number
 }
 
 export interface AdminUser {

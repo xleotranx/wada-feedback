@@ -1,4 +1,4 @@
-import { useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'wouter'
 import { meQuery, postsQuery } from '../api/queries'
@@ -34,9 +34,9 @@ export function Board() {
   // A shared link to a deleted status should not 400 the board; drop it once
   // and keep the rest of the filters.
   const querySearch = knownStatus ? search : { ...search, status: undefined }
-  const { data, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } =
-    useSuspenseInfiniteQuery(postsQuery(querySearch))
-  const posts = data.pages.flatMap((p) => p.posts)
+  const { data, isPending, isError, refetch, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } =
+    useInfiniteQuery(postsQuery(querySearch))
+  const posts = data?.pages.flatMap((p) => p.posts) ?? []
 
   const searchRef = useRef<HTMLInputElement>(null)
   const [q, setQ] = useState(search.q ?? '')
@@ -273,7 +273,23 @@ export function Board() {
         </div>
       </div>
 
-      {posts.length === 0 ? (
+      {isPending ? (
+        <p className="muted" role="status">
+          {t('common.loading')}
+        </p>
+      ) : isError ? (
+        <div className={s.emptyWrap}>
+          <EmptyState
+            title={t('errorBoundary.title')}
+            body={t('errorBoundary.body')}
+            action={
+              <Button variant="secondary" onClick={() => refetch()}>
+                {t('errorBoundary.retry')}
+              </Button>
+            }
+          />
+        </div>
+      ) : posts.length === 0 ? (
         <div className={s.emptyWrap}>
           <EmptyState
             icon={filtered ? <SearchIcon size={18} /> : <SparkleIcon size={18} />}

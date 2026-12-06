@@ -48,6 +48,7 @@ type AdminSettings struct {
 	Plan                string `json:"plan"`
 	AdminLimit          int    `json:"adminLimit"`
 	UpgradeURL          string `json:"upgradeUrl,omitempty"`
+	MailFailed          int64  `json:"mailFailed"`
 }
 
 type UpdateSettingsInput struct {
@@ -192,6 +193,14 @@ func (s *Service) GetAdminSettings(ctx context.Context, admin *User) (*AdminSett
 	if version == "" {
 		version = "0"
 	}
+	var mailFailed int64
+	if counter, ok := s.mail.(interface {
+		Failed(context.Context) (int64, error)
+	}); ok {
+		if n, err := counter.Failed(ctx); err == nil {
+			mailFailed = n
+		}
+	}
 	return &AdminSettings{
 		SiteName:            siteName,
 		HeroTitle:           m[settingHeroTitle],
@@ -206,6 +215,7 @@ func (s *Service) GetAdminSettings(ctx context.Context, admin *User) (*AdminSett
 		Plan:                s.plan,
 		AdminLimit:          s.adminLimit,
 		UpgradeURL:          s.opts.UpgradeURL,
+		MailFailed:          mailFailed,
 	}, nil
 }
 

@@ -1,9 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { Attachment } from '../api/types'
 import { useT } from '../i18n'
+import { useEmbedImage } from './embedImage'
 import { XIcon } from './Icons'
 import { lockPageScroll } from './scrollLock'
 import s from './ImageGallery.module.css'
+
+function GalleryThumb({ att, label, onOpen }: { att: Attachment; label: string; onOpen: (e: MouseEvent<HTMLButtonElement>, att: Attachment) => void }) {
+  const src = useEmbedImage(att.url)
+  return (
+    <button type="button" className={s.thumbBtn} onClick={(e) => onOpen(e, att)} aria-label={label}>
+      <img src={src} alt="" className={s.thumbImg} loading="lazy" />
+    </button>
+  )
+}
 
 export function ImageGallery({ attachments }: { attachments?: Attachment[] }) {
   const t = useT()
@@ -13,6 +23,7 @@ export function ImageGallery({ attachments }: { attachments?: Attachment[] }) {
   // A refetched post can drop or replace the image that is currently previewed.
   const shown = open ? (attachments?.find((a) => a.id === open.id) ?? null) : null
   const shownId = shown?.id
+  const fullSrc = useEmbedImage(shown?.url ?? '')
 
   const close = useCallback(() => {
     setOpen(null)
@@ -69,18 +80,15 @@ export function ImageGallery({ attachments }: { attachments?: Attachment[] }) {
     <>
       <div className={s.grid}>
         {attachments.map((att, idx) => (
-          <button
+          <GalleryThumb
             key={att.id}
-            type="button"
-            className={s.thumbBtn}
-            onClick={(e) => {
+            att={att}
+            label={t('images.openAria', { n: idx + 1 })}
+            onOpen={(e, opened) => {
               triggerRef.current = e.currentTarget
-              setOpen(att)
+              setOpen(opened)
             }}
-            aria-label={t('images.openAria', { n: idx + 1 })}
-          >
-            <img src={att.url} alt="" className={s.thumbImg} loading="lazy" />
-          </button>
+          />
         ))}
       </div>
 
@@ -102,7 +110,7 @@ export function ImageGallery({ attachments }: { attachments?: Attachment[] }) {
             >
               <XIcon size={16} />
             </button>
-            <img src={shown.url} alt="" className={s.fullImg} />
+            <img src={fullSrc} alt="" className={s.fullImg} />
           </div>
         </div>
       )}
