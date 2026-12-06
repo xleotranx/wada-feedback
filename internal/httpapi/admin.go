@@ -126,7 +126,22 @@ func (h *Handler) DeleteStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Triage(w http.ResponseWriter, r *http.Request) {
-	page, err := h.svc.Triage(r.Context(), currentUser(r))
+	if bucket := r.URL.Query().Get("bucket"); bucket != "" {
+		page, err := h.svc.TriageOne(r.Context(), currentUser(r), bucket, r.URL.Query().Get("cursor"))
+		if err != nil {
+			h.error(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, page)
+		return
+	}
+	q := r.URL.Query()
+	page, err := h.svc.TriagePage(r.Context(), currentUser(r), service.TriageQuery{
+		New:        q.Get("new"),
+		NeedsReply: q.Get("needsReply"),
+		Stale:      q.Get("stale"),
+		Ready:      q.Get("ready"),
+	})
 	if err != nil {
 		h.error(w, r, err)
 		return

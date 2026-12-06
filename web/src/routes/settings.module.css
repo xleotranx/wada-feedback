@@ -61,6 +61,12 @@
   line-height: var(--lh-body);
 }
 
+.workspaceLink {
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+
 .divider {
   border-top: 1px solid var(--border);
   margin-block: var(--sp-1);

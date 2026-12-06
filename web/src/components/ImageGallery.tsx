@@ -17,10 +17,14 @@ export function ImageGallery({ attachments }: { attachments?: Attachment[] }) {
   useEffect(() => {
     if (!open) return
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') close()
+      if (e.key !== 'Escape') return
+      // The preview sits above other dialogs; close only the preview.
+      e.preventDefault()
+      e.stopPropagation()
+      close()
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [open, close])
 
   if (!attachments || attachments.length === 0) return null

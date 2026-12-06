@@ -1,26 +1,27 @@
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useQuery, useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
 import { Link, Redirect } from 'wouter'
-import { commentsQuery, meQuery, postQuery, triageQuery } from '../api/queries'
+import { commentsQuery, meQuery, postQuery, triageBucketQuery } from '../api/queries'
 import type { Category, StatusDef } from '../api/types'
 import { AdminActions } from '../components/AdminActions'
+import { AdminTabs } from '../components/AdminTabs'
 import { Avatar } from '../components/Avatar'
-import { buttonClass } from '../components/Button'
+import { Button } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
-import { ArrowLeftIcon, CommentIcon, SlidersIcon, SparkleIcon, TriangleUpIcon } from '../components/Icons'
+import { ArrowLeftIcon, ChevronDownIcon, CommentIcon, SparkleIcon, TriangleUpIcon, XIcon } from '../components/Icons'
 import { ImageGallery } from '../components/ImageGallery'
 import { Markdown } from '../components/Markdown'
 import { StatusBadge } from '../components/StatusBadge'
 import { postParam, timeAgo } from '../components/text'
 import { useT } from '../i18n'
-import { useDocumentTitle } from '../router'
+import { buildUrl, useDocumentTitle, useSearchParams } from '../router'
 import s from './triage.module.css'
 
 const BUCKETS = [
-  { key: 'new', label: 'triage.new' },
-  { key: 'needsReply', label: 'triage.needsReply' },
-  { key: 'stale', label: 'triage.stale' },
-  { key: 'ready', label: 'triage.ready' },
+  { key: 'new', label: 'triage.new', short: 'triage.new' },
+  { key: 'needsReply', label: 'triage.needsReply', short: 'triage.needsReplyShort' },
+  { key: 'stale', label: 'triage.stale', short: 'triage.stale' },
+  { key: 'ready', label: 'triage.ready', short: 'triage.readyShort' },
 ] as const
 
 type BucketKey = (typeof BUCKETS)[number]['key']
@@ -31,7 +32,12 @@ export function TriagePage() {
   useDocumentTitle(t('triage.pageTitle'))
 
   if (!me.user) {
-    return <Redirect to="/signin?redirect=/admin" replace />
+    return (
+      <Redirect
+        to={buildUrl('/signin', { redirect: window.location.pathname + window.location.search })}
+        replace
+      />
+    )
   }
   if (!me.user.isAdmin) {
     return (
@@ -53,43 +59,143 @@ export function TriagePage() {
 
 function TriageBoard({ categories, statuses }: { categories: Category[]; statuses: StatusDef[] }) {
   const t = useT()
-  const { data } = useSuspenseQuery(triageQuery)
-  const [bucket, setBucket] = useState<BucketKey>(() => BUCKETS.find((b) => data[b.key].count > 0)?.key ?? 'new')
-  const [selectedId, setSelectedId] = useState<number | null>(null)
-  const current = data[bucket]
-  const activeId = current.posts.some((p) => p.id === selectedId)
-    ? selectedId
-    : current.posts[0]?.id ?? null
-  const total = data.new.count + data.needsReply.count + data.stale.count + data.ready.count
+  const params = useSearchParams()
+  const newQuery = useSuspenseInfiniteQuery(triageBucketQuery('new'))
+  const needsReplyQuery = useSuspenseInfiniteQuery(triageBucketQuery('needsReply'))
+  const staleQuery = useSuspenseInfiniteQuery(triageBucketQuery('stale'))
+  const readyQuery = useSuspenseInfiniteQuery(triageBucketQuery('ready'))
+  const queries = {
+    new: newQuery,
+    needsReply: needsReplyQuery,
+    stale: staleQuery,
+    ready: readyQuery,
+  } as const
+  const counts = {
+    new: newQuery.data.pages[0]?.count ?? 0,
+    needsReply: needsReplyQuery.data.pages[0]?.count ?? 0,
+    stale: staleQuery.data.pages[0]?.count ?? 0,
+    ready: readyQuery.data.pages[0]?.count ?? 0,
+  }
+  const [bucket, setBucket] = useState<BucketKey>(() => {
+    if (params.bucket && BUCKETS.some((b) => b.key === params.bucket)) return params.bucket as BucketKey
+    return BUCKETS.find((b) => counts[b.key] > 0)?.key ?? 'new'
+  })
+  const [selectedId, setSelectedId] = useState<number | null>(() => {
+    const id = Number(params.post)
+    return Number.isInteger(id) && id > 0 ? id : null
+  })
+  const [detailOpen, setDetailOpen] = useState(selectedId !== null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLElement>(null)
+  const currentQuery = queries[bucket]
+  const currentPosts = currentQuery.data.pages.flatMap((page) => page.posts)
+  const currentCount = currentQuery.data.pages[0]?.count ?? 0
+  const total = counts.new + counts.needsReply + counts.stale + counts.ready
+  const activeId = detailOpen ? selectedId : null
+
+  function syncUrl(nextBucket: BucketKey, postId?: number | null) {
+    window.history.replaceState(null, '', buildUrl('/admin', {
+      bucket: nextBucket === 'new' ? undefined : nextBucket,
+      post: postId ? String(postId) : undefined,
+    }))
+  }
 
   function chooseBucket(next: BucketKey) {
     setBucket(next)
     setSelectedId(null)
+    setDetailOpen(false)
+    syncUrl(next)
+  }
+
+  function selectPost(id: number) {
+    setSelectedId(id)
+    setDetailOpen(true)
+    syncUrl(bucket, id)
+  }
+
+  function loadMore() {
+    const previous = currentPosts.length
+    void currentQuery.fetchNextPage().then(() => {
+      requestAnimationFrame(() => {
+        const rows = document.querySelectorAll<HTMLElement>('[data-post-id]')
+        ;(rows[previous] ?? rows[rows.length - 1])?.focus()
+      })
+    }).catch(() => {})
+  }
+
+  function closePanel(focus: 'row' | 'tab' = 'row') {
+    const id = selectedId
+    setDetailOpen(false)
+    setSelectedId(null)
+    syncUrl(bucket)
+    requestAnimationFrame(() => {
+      const target = focus === 'row' && id
+        ? document.querySelector<HTMLElement>(`[data-post-id="${id}"]`)
+        : null
+      ;(target ?? document.querySelector<HTMLElement>(`[data-bucket="${bucket}"]`))?.focus()
+    })
   }
 
   // After saving, keep the queue moving: select the next row, then the previous
   // one if the saved item was last, instead of jumping back to the top.
   function advance(id: number) {
-    const idx = current.posts.findIndex((p) => p.id === id)
-    setSelectedId(current.posts[idx + 1]?.id ?? current.posts[idx - 1]?.id ?? null)
+    const idx = currentPosts.findIndex((p) => p.id === id)
+    const next = currentPosts[idx + 1]?.id ?? currentPosts[idx - 1]?.id ?? null
+    if (!next) {
+      closePanel('tab')
+      return
+    }
+    setSelectedId(next)
+    syncUrl(bucket, next)
   }
 
+  useEffect(() => {
+    if (!detailOpen) return
+    const panel = panelRef.current
+    closeRef.current?.focus()
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented) return
+      if (event.key === 'Escape') {
+        closePanel()
+        return
+      }
+      if (event.key !== 'Tab' || !panel) return
+      const items = [...panel.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])',
+      )].filter((el) => el.offsetParent !== null)
+      const first = items[0]
+      const last = items[items.length - 1]
+      if (!first || !last) return
+      if (!panel.contains(document.activeElement)) {
+        event.preventDefault()
+        ;(event.shiftKey ? last : first).focus()
+        return
+      }
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [detailOpen, selectedId, bucket])
+
   return (
-    <div className={s.page}>
-      <div className={s.headRow}>
-        <Link href="/" className="back">
-          <ArrowLeftIcon size={14} />
-          <span>{t('common.allIdeas')}</span>
-        </Link>
-        <Link href="/admin/settings" className={buttonClass('secondary', false, 'sm')}>
-          <SlidersIcon size={14} />
-          <span>{t('triage.settings')}</span>
-        </Link>
-      </div>
+    <div className={`${s.page} wide`}>
+      <AdminTabs />
 
       <header className="page-head">
         <h1>{t('triage.pageTitle')}</h1>
-        <p className="lead">{t('triage.lead')}</p>
       </header>
 
       {total === 0 ? (
@@ -101,77 +207,126 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
       ) : (
         <>
           <div className={s.tabs} role="group" aria-label={t('triage.buckets')}>
-            {BUCKETS.map((b) => {
-              const count = data[b.key].count
-              return (
-                <button
-                  key={b.key}
-                  type="button"
-                  aria-pressed={bucket === b.key}
-                  className={`${s.tab} ${bucket === b.key ? s.tabActive : ''}`}
-                  onClick={() => chooseBucket(b.key)}
-                >
-                  <span>{t(b.label)}</span>
-                  <span className={s.tabCount}>{count}</span>
-                </button>
-              )
-            })}
+            {BUCKETS.map((b) => (
+              <button
+                key={b.key}
+                type="button"
+                data-bucket={b.key}
+                aria-pressed={bucket === b.key}
+                className={`${s.tab} ${bucket === b.key ? s.tabActive : ''}`}
+                onClick={() => chooseBucket(b.key)}
+              >
+                <span className={s.tabLabel}>{t(b.label)}</span>
+                <span className={s.tabShort}>{t(b.short)}</span>
+                <span className={s.tabCount}>{counts[b.key]}</span>
+              </button>
+            ))}
           </div>
 
-          <div className={s.layout}>
-            <section className={s.queue} aria-label={t(bucketLabel(bucket))}>
-              {current.posts.length === 0 ? (
-                <p className={`${s.empty} muted small`}>{t('triage.bucketEmpty')}</p>
-              ) : (
-                <div className={s.queueList}>
-                  {current.posts.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      className={`${s.row} ${p.id === activeId ? s.rowActive : ''}`}
-                      onClick={() => setSelectedId(p.id)}
-                      aria-current={p.id === activeId ? 'true' : undefined}
-                    >
+          {currentCount > 0 && (
+            <div className={s.queueStatus}>
+              <span className="small muted">
+                {t('triage.showingLatest', { shown: currentPosts.length, total: currentCount })}
+              </span>
+            </div>
+          )}
+
+          <section className={s.queue} aria-label={t(bucketLabel(bucket))}>
+            {currentPosts.length === 0 ? (
+              <p className={`${s.empty} muted small`}>{t('triage.bucketEmpty')}</p>
+            ) : (
+              <div className={s.list}>
+                <div className={s.listHead} aria-hidden="true">
+                  <span>{t('triage.colIdea')}</span>
+                  <span>{t('triage.colStatus')}</span>
+                  <span>{t('triage.colVotes')}</span>
+                  <span>{t('triage.colComments')}</span>
+                  <span>{t('triage.colAge')}</span>
+                  <span />
+                </div>
+                {currentPosts.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    data-post-id={p.id}
+                    className={`${s.row} ${p.id === activeId ? s.rowActive : ''}`}
+                    onClick={() => selectPost(p.id)}
+                    aria-current={p.id === activeId ? 'true' : undefined}
+                  >
+                    <span className={s.rowMain}>
                       <span className={s.rowTitle}>{p.title}</span>
                       <span className={s.rowMeta}>
-                        <StatusBadge status={p.status} name={p.statusName} kind={p.statusKind} />
-                        <span className={s.metric} aria-label={t('triage.votes', { n: p.votes })}>
+                        <span className={s.rowStatus}>
+                          <StatusBadge status={p.status} name={p.statusName} kind={p.statusKind} />
+                        </span>
+                        <span className={s.rowMetric} aria-label={t('triage.votes', { n: p.votes })}>
                           <TriangleUpIcon size={11} />
                           {p.votes}
                         </span>
-                        {p.comments > 0 && (
-                          <span className={s.metric}>
-                            <CommentIcon size={11} />
-                            {p.comments}
-                          </span>
-                        )}
-                        <span>{timeAgo(p.createdAt)}</span>
+                        <span className={s.rowMetric} aria-label={t('triage.commentCount', { n: p.comments })}>
+                          <CommentIcon size={11} />
+                          {p.comments}
+                        </span>
+                        <span className={s.rowAge}>{timeAgo(p.createdAt)}</span>
                       </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-              {current.count > current.posts.length && (
-                <p className="muted small">
-                  {t('triage.showingLatest', { shown: current.posts.length, total: current.count })}
-                </p>
-              )}
-            </section>
+                    </span>
+                    <ChevronDownIcon size={14} className={s.rowChevron} />
+                  </button>
+                ))}
+                {currentQuery.hasNextPage && currentCount > currentPosts.length && (
+                  <div className={s.loadMoreRow}>
+                    {currentQuery.isFetchNextPageError && (
+                      <span className="error-text small">{t('triage.loadMoreError')}</span>
+                    )}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      loading={currentQuery.isFetchingNextPage}
+                      onClick={loadMore}
+                    >
+                      {t('triage.loadMore')}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
 
-            <section className={s.detail} aria-label={t('triage.detail')}>
-              {activeId ? (
-                <TriageDetail
-                  id={activeId}
-                  categories={categories}
-                  statuses={statuses}
-                  onSaved={advance}
-                  onMerged={advance}
-                />
-              ) : (
-                <p className={`${s.empty} muted small`}>{t('triage.selectIdea')}</p>
-              )}
-            </section>
-          </div>
+          {detailOpen && activeId && (
+            <>
+              <div className={s.backdrop} onClick={() => closePanel()} aria-hidden="true" />
+              <aside
+                ref={panelRef}
+                className={s.panel}
+                role="dialog"
+                aria-modal="true"
+                aria-label={t('triage.detail')}
+              >
+                <header className={s.panelHead}>
+                  <span className={s.panelTitle}>{t('triage.detail')}</span>
+                  <button
+                    ref={closeRef}
+                    type="button"
+                    className={s.panelClose}
+                    onClick={() => closePanel()}
+                    aria-label={t('triage.closePanel')}
+                  >
+                    <XIcon size={18} />
+                  </button>
+                </header>
+                <div key={activeId} className={s.panelBody}>
+                  <TriageDetail
+                    id={activeId}
+                    categories={categories}
+                    statuses={statuses}
+                    onSaved={advance}
+                    onMerged={advance}
+                  />
+                </div>
+              </aside>
+            </>
+          )}
         </>
       )}
     </div>

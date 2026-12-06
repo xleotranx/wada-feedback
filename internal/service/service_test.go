@@ -737,6 +737,62 @@ func TestTriageBuckets(t *testing.T) {
 	}
 }
 
+func TestTriageCursorPaging(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	authors := make([]*service.User, 6)
+	for i := range authors {
+		authors[i] = signIn(t, svc, fm, fmt.Sprintf("pager%d@example.com", i))
+	}
+
+	for i := 0; i < 30; i++ {
+		if _, err := svc.CreatePost(ctx, authors[i%len(authors)], service.CreatePostInput{Title: fmt.Sprintf("Paged idea %02d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first, err := svc.Triage(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.New.Count != 30 || len(first.New.Posts) != 25 || first.New.Next == "" {
+		t.Fatalf("first page: count=%d posts=%d next=%q", first.New.Count, len(first.New.Posts), first.New.Next)
+	}
+
+	second, err := svc.TriagePage(ctx, admin, service.TriageQuery{New: first.New.Next})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.New.Count != 30 || len(second.New.Posts) != 5 || second.New.Next != "" {
+		t.Fatalf("second page: count=%d posts=%d next=%q", second.New.Count, len(second.New.Posts), second.New.Next)
+	}
+
+	seen := map[int64]bool{}
+	for _, post := range append(first.New.Posts, second.New.Posts...) {
+		if seen[post.ID] {
+			t.Fatalf("duplicate post %d across pages", post.ID)
+		}
+		seen[post.ID] = true
+	}
+
+	if _, err := svc.TriagePage(ctx, admin, service.TriageQuery{New: "garbage"}); err == nil {
+		t.Fatal("malformed cursor should fail")
+	} else {
+		assertCode(t, err, "invalid_cursor")
+	}
+	if _, err := svc.TriagePage(ctx, admin, service.TriageQuery{Stale: first.New.Next}); err == nil {
+		t.Fatal("cross-bucket cursor should fail")
+	} else {
+		assertCode(t, err, "invalid_cursor")
+	}
+	if _, err := svc.TriageOne(ctx, admin, "bogus", ""); err == nil {
+		t.Fatal("unknown bucket should fail")
+	} else {
+		assertCode(t, err, "invalid_bucket")
+	}
+}
+
 // The language a sign-in link was requested in flows to the new account and its emails.
 func TestLanguageFollowsTheAccount(t *testing.T) {
 	svc, fm := newTestService(t)

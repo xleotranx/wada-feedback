@@ -122,16 +122,12 @@ export interface ImportReport {
   usersCreated?: number
 }
 
+export type TriageBucketKey = 'new' | 'needsReply' | 'stale' | 'ready'
+
 export interface TriageBucket {
   count: number
   posts: Post[]
-}
-
-export interface TriagePage {
-  new: TriageBucket
-  needsReply: TriageBucket
-  stale: TriageBucket
-  ready: TriageBucket
+  next?: string
 }
 
 export interface Comment {

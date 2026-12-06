@@ -27,7 +27,8 @@ import type {
   StatusDef,
   StatusResult,
   StatusKind,
-  TriagePage,
+  TriageBucket,
+  TriageBucketKey,
   VoteResult,
 } from './types'
 
@@ -87,10 +88,13 @@ export const activityQuery = queryOptions({
   queryFn: () => api.get<Activity>('/me/activity'),
 })
 
-export const triageQuery = queryOptions({
-  queryKey: ['admin', 'triage'],
-  queryFn: () => api.get<TriagePage>('/admin/triage'),
-})
+export const triageBucketQuery = (bucket: TriageBucketKey) =>
+  infiniteQueryOptions({
+    queryKey: ['admin', 'triage', bucket],
+    queryFn: ({ pageParam }) => api.get<TriageBucket>('/admin/triage', { bucket, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next,
+  })
 
 
 // ---- voting (optimistic) ----

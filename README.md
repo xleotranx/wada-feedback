@@ -19,7 +19,7 @@ file. No Redis, no queue, no external services.
 - **Passwordless sign-in** — email a one-time magic link; no passwords, no OAuth setup. Supports multiple admins (`ADMIN_EMAIL` comma-separated or promoted in `/admin/settings`) and optional email-domain allowlists.
 - **Two-way notifications & webhooks** — email alerts for admins on new posts, authors/commenters on replies, and voters on official responses and status changes (with one-click unsubscribe), plus HMAC-signed JSON webhooks (`post.created`, `comment.created`, `post.status_changed`) for Slack, Discord, Teams, or n8n.
 - **Triage queue (`/admin`)** — new ideas, ideas with comments and no official response, stale planned work, and shipped ideas waiting for a release note in one queue; one save sets the status/response (and emails the author and voters when either changes), and can publish the changelog. Publishing requires an official response, which becomes the release note. Members get a receipt as soon as they post.
-- **Admin settings (`/admin/settings`)** — customize site name & board hero copy, manage topics/categories and statuses, configure webhooks & private-board/domain rules, promote admins, and copy the embed widget snippet.
+- **Workspace settings (`/admin/settings`)** — customize site name & board hero copy, manage topics/categories and statuses, configure webhooks & private-board/domain rules, promote admins, and copy the embed widget snippet.
 - **Embeddable widget** — drop `<script src="…/widget.js" defer></script>` on any site to open `/embed` in a modal (guarded by configured `embedOrigins` CSP `frame-ancestors`).
 - **Triage tools** — merge duplicate posts (transferring unique votes and linking the duplicate) and post on behalf of a customer so they receive status updates.
 - **CSV import** — bring ideas, vote counts, official responses, and comments from a CSV export. Preview first; statuses map automatically and missing topics are created.
@@ -197,7 +197,7 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie. Errors share o
 | `PUT` | `/api/posts/{id}/status` | admin | Set status (slug), topic, official response; `publishChangelog: true` publishes in the same save |
 | `PUT` | `/api/posts/{id}/changelog` | admin | Publish/unpublish a shipped idea in the changelog |
 | `POST` | `/api/posts/{id}/merge` | admin | Merge duplicate idea into `targetId` |
-| `GET` | `/api/admin/triage` | admin | Triage buckets: new, needs reply, stale, ready to announce |
+| `GET` | `/api/admin/triage` | admin | Triage buckets: new, needs reply, stale, ready to announce; pass `bucket` + `cursor` for the next page |
 | `GET` / `PUT` | `/api/admin/settings` | admin | Read/update workspace settings |
 | `POST` | `/api/admin/webhook/test` | admin | Send a test webhook event |
 | `POST` / `PATCH` / `DELETE` | `/api/admin/categories` | admin | Create, update, or delete topic categories |

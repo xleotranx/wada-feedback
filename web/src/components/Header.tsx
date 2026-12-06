@@ -157,7 +157,7 @@ export function Header() {
                     <Link
                       href="/admin"
                       className={s.accountItem}
-                      aria-current={location === '/admin' ? 'page' : undefined}
+                      aria-current={location === '/admin' || location.startsWith('/admin/') ? 'page' : undefined}
                       onClick={closeAccount}
                     >
                       {t('common.admin')}

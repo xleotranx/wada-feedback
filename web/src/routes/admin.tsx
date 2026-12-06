@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Redirect } from 'wouter'
 import {
   adminSettingsQuery,
@@ -18,6 +18,7 @@ import {
   useUpdateCategory,
 } from '../api/queries'
 import { STATUS_KINDS, type AdminSettings, type AdminUser, type Category, type ImportReport, type StatusDef, type StatusKind } from '../api/types'
+import { AdminTabs } from '../components/AdminTabs'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -26,6 +27,7 @@ import { ArrowLeftIcon, CheckIcon, PencilIcon } from '../components/Icons'
 import { toast } from '../components/Toast'
 import { statusText, useT, type MessageKey } from '../i18n'
 import { useDocumentTitle } from '../router'
+import { useUnsavedChanges } from '../useUnsavedChanges'
 import s from './admin.module.css'
 
 const NAV: Array<{ id: string; label: MessageKey }> = [
@@ -35,7 +37,6 @@ const NAV: Array<{ id: string; label: MessageKey }> = [
   { id: 'topics', label: 'adminConsole.navTopics' },
   { id: 'statuses', label: 'adminConsole.navStatuses' },
   { id: 'import', label: 'adminConsole.navImport' },
-  { id: 'embed', label: 'adminConsole.navEmbed' },
   { id: 'team', label: 'adminConsole.navTeam' },
 ]
 
@@ -83,13 +84,45 @@ function AdminContent({
   const t = useT()
   const { data: settings } = useSuspenseQuery(adminSettingsQuery)
   const { data: users } = useSuspenseQuery(adminUsersQuery)
+  const mobileNav = useRef<HTMLDetailsElement>(null)
+  const [active, setActive] = useState(() => {
+    const hash = window.location.hash.slice(1)
+    return NAV.some((item) => item.id === hash) ? hash : 'workspace'
+  })
+
+  useEffect(() => {
+    const ids = NAV.map((item) => item.id)
+    function update() {
+      if (window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) {
+        setActive(ids[ids.length - 1] ?? 'workspace')
+        return
+      }
+      let current = ids[0] ?? 'workspace'
+      for (const id of ids) {
+        const el = document.getElementById(id)
+        if (el && el.getBoundingClientRect().top <= 140) current = id
+      }
+      setActive(current)
+    }
+    update()
+    window.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    return () => {
+      window.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [])
+
+  function jump(id: string) {
+    if (mobileNav.current) mobileNav.current.open = false
+    document.getElementById(id)?.scrollIntoView({ block: 'start' })
+    window.history.replaceState(null, '', `#${id}`)
+    setActive(id)
+  }
 
   return (
     <div className={`${s.page} wide`}>
-      <Link href="/admin" className="back">
-        <ArrowLeftIcon size={14} />
-        <span>{t('triage.pageTitle')}</span>
-      </Link>
+      <AdminTabs />
 
       <header className="page-head">
         <h1>{t('adminConsole.pageTitle')}</h1>
@@ -100,12 +133,14 @@ function AdminContent({
         <aside className={s.rail}>
           <nav className={s.nav} aria-label={t('adminConsole.onThisPage')}>
             <p className={s.navTitle}>{t('adminConsole.onThisPage')}</p>
-            {NAV.map((item) => (
-              <a key={item.id} href={`#${item.id}`} className={s.navLink}>
-                {t(item.label)}
-              </a>
-            ))}
+            <SectionLinks active={active} onJump={jump} />
           </nav>
+          <details className={s.mobileNav} ref={mobileNav}>
+            <summary className={s.mobileSummary}>{t('adminConsole.onThisPage')}</summary>
+            <nav className={s.mobileLinks} aria-label={t('adminConsole.onThisPage')}>
+              <SectionLinks active={active} onJump={jump} />
+            </nav>
+          </details>
         </aside>
 
         <div className={s.content}>
@@ -113,7 +148,6 @@ function AdminContent({
           <CategoriesCard categories={categories} />
           <StatusesCard statuses={statuses} />
           <ImportCard statuses={statuses} />
-          <EmbedCard />
           <TeamCard users={users} settings={settings} currentUserId={currentUserId} />
         </div>
       </div>
@@ -121,8 +155,31 @@ function AdminContent({
   )
 }
 
+function SectionLinks({ active, onJump }: { active: string; onJump: (id: string) => void }) {
+  const t = useT()
+  return (
+    <>
+      {NAV.map((item) => (
+        <a
+          key={item.id}
+          href={`#${item.id}`}
+          className={`${s.navLink} ${active === item.id ? s.navLinkActive : ''}`}
+          aria-current={active === item.id ? 'location' : undefined}
+          onClick={(event) => {
+            event.preventDefault()
+            onJump(item.id)
+          }}
+        >
+          {t(item.label)}
+        </a>
+      ))}
+    </>
+  )
+}
+
 function SettingsForm({ initial }: { initial: AdminSettings }) {
   const t = useT()
+  const [baseline, setBaseline] = useState(initial)
   const [siteName, setSiteName] = useState(initial.siteName)
   const [heroTitle, setHeroTitle] = useState(initial.heroTitle)
   const [heroLead, setHeroLead] = useState(initial.heroLead)
@@ -136,16 +193,22 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
   const save = useUpdateAdminSettings()
   const testWh = useTestWebhook()
 
-  const webhookDirty = webhookUrl !== initial.webhookUrl || webhookSecret.trim() !== ''
+  const webhookDirty = webhookUrl !== baseline.webhookUrl || webhookSecret.trim() !== ''
   const dirty =
-    siteName !== initial.siteName ||
-    heroTitle !== initial.heroTitle ||
-    heroLead !== initial.heroLead ||
+    siteName !== baseline.siteName ||
+    heroTitle !== baseline.heroTitle ||
+    heroLead !== baseline.heroLead ||
     webhookDirty ||
-    notifyAdmins !== initial.notifyAdminsNewPost ||
-    privateBoard !== initial.privateBoard ||
-    allowedDomains !== initial.allowedDomains ||
-    embedOrigins !== initial.embedOrigins
+    notifyAdmins !== baseline.notifyAdminsNewPost ||
+    privateBoard !== baseline.privateBoard ||
+    allowedDomains !== baseline.allowedDomains ||
+    embedOrigins !== baseline.embedOrigins
+
+  useUnsavedChanges(dirty, t('common.unsavedLeave'))
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const snippet = `<script src="${origin}/widget.js" defer></script>`
+  const directNew = `${origin}/new`
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -162,7 +225,16 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
         embedOrigins,
       },
       {
-        onSuccess: () => {
+        onSuccess: (next) => {
+          setBaseline(next)
+          setSiteName(next.siteName)
+          setHeroTitle(next.heroTitle)
+          setHeroLead(next.heroLead)
+          setWebhookUrl(next.webhookUrl)
+          setNotifyAdmins(next.notifyAdminsNewPost)
+          setPrivateBoard(next.privateBoard)
+          setAllowedDomains(next.allowedDomains)
+          setEmbedOrigins(next.embedOrigins)
           setWebhookSecret('')
           toast.info(t('adminConsole.saved'))
         },
@@ -173,126 +245,134 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
 
   return (
     <form className={s.group} onSubmit={onSubmit}>
-      <section id="workspace" className={s.card} aria-labelledby="workspace-title">
-        <h2 id="workspace-title" className={s.sectionTitle}>{t('adminConsole.branding')}</h2>
-        <Input
-          label={t('adminConsole.siteName')}
-          value={siteName}
-          onChange={(e) => setSiteName(e.target.value)}
-          maxLength={60}
-          required
-        />
-        <Input
-          label={t('adminConsole.heroTitle')}
-          placeholder={t('board.heroTitle')}
-          value={heroTitle}
-          onChange={(e) => setHeroTitle(e.target.value)}
-          maxLength={120}
-        />
-        <Input
-          label={t('adminConsole.heroLead')}
-          placeholder={t('board.heroLead')}
-          value={heroLead}
-          onChange={(e) => setHeroLead(e.target.value)}
-          maxLength={240}
-        />
-        <div className={s.preview} aria-hidden="true">
-          <span className={s.previewLabel}>{t('adminConsole.preview')}</span>
-          <p className={s.previewTitle}>{heroTitle.trim() || t('board.heroTitle')}</p>
-          <p className={s.previewLead}>{heroLead.trim() || t('board.heroLead')}</p>
-        </div>
-      </section>
-
-      <section id="notifications" className={s.card} aria-labelledby="notifications-title">
-        <h2 id="notifications-title" className={s.sectionTitle}>{t('adminConsole.notifications')}</h2>
-        <label className={s.toggle}>
-          <input
-            type="checkbox"
-            checked={notifyAdmins}
-            onChange={(e) => setNotifyAdmins(e.target.checked)}
+      <div className={s.formGroup}>
+        <section id="workspace" className={s.card} aria-labelledby="workspace-title">
+          <h2 id="workspace-title" className={s.sectionTitle}>{t('adminConsole.branding')}</h2>
+          <Input
+            label={t('adminConsole.siteName')}
+            value={siteName}
+            onChange={(e) => setSiteName(e.target.value)}
+            maxLength={60}
+            required
           />
-          <span className={s.toggleText}>
-            <span>{t('adminConsole.notifyAdmins')}</span>
-            <span className="muted small">{t('adminConsole.notifyAdminsHint')}</span>
+          <Input
+            label={t('adminConsole.heroTitle')}
+            placeholder={t('board.heroTitle')}
+            value={heroTitle}
+            onChange={(e) => setHeroTitle(e.target.value)}
+            maxLength={120}
+          />
+          <Input
+            label={t('adminConsole.heroLead')}
+            placeholder={t('board.heroLead')}
+            value={heroLead}
+            onChange={(e) => setHeroLead(e.target.value)}
+            maxLength={240}
+          />
+          <div className={s.preview} aria-hidden="true">
+            <span className={s.previewLabel}>{t('adminConsole.preview')}</span>
+            <p className={s.previewTitle}>{heroTitle.trim() || t('board.heroTitle')}</p>
+            <p className={s.previewLead}>{heroLead.trim() || t('board.heroLead')}</p>
+          </div>
+        </section>
+
+        <section id="notifications" className={s.card} aria-labelledby="notifications-title">
+          <h2 id="notifications-title" className={s.sectionTitle}>{t('adminConsole.notifications')}</h2>
+          <label className={s.toggle}>
+            <input
+              type="checkbox"
+              checked={notifyAdmins}
+              onChange={(e) => setNotifyAdmins(e.target.checked)}
+            />
+            <span className={s.toggleText}>
+              <span>{t('adminConsole.notifyAdmins')}</span>
+              <span className="muted small">{t('adminConsole.notifyAdminsHint')}</span>
+            </span>
+          </label>
+          <Input
+            label={t('adminConsole.webhookUrl')}
+            placeholder="https://hooks.slack.com/services/..."
+            value={webhookUrl}
+            onChange={(e) => setWebhookUrl(e.target.value)}
+            hint={t('adminConsole.webhookHint')}
+          />
+          <Input
+            label={t('adminConsole.webhookSecret')}
+            type="password"
+            placeholder={baseline.webhookSecretSet ? '••••••••' : ''}
+            value={webhookSecret}
+            onChange={(e) => setWebhookSecret(e.target.value)}
+            hint={t('adminConsole.webhookSecretHint')}
+          />
+          <div className={s.actions}>
+            {webhookDirty && <span className="muted small">{t('adminConsole.webhookSaveFirst')}</span>}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={testWh.isPending}
+              disabled={!webhookUrl.trim() || webhookDirty}
+              onClick={() =>
+                testWh.mutate(undefined, {
+                  onSuccess: () => toast.info(t('adminConsole.webhookTestOk')),
+                  onError: (err) => toast.error(err.message),
+                })
+              }
+            >
+              {t('adminConsole.webhookTest')}
+            </Button>
+          </div>
+        </section>
+
+        <section id="access" className={s.card} aria-labelledby="access-title">
+          <h2 id="access-title" className={s.sectionTitle}>{t('adminConsole.access')}</h2>
+          <label className={s.toggle}>
+            <input
+              type="checkbox"
+              checked={privateBoard}
+              onChange={(e) => setPrivateBoard(e.target.checked)}
+            />
+            <span className={s.toggleText}>
+              <span>{t('adminConsole.privateBoard')}</span>
+              <span className="muted small">{t('adminConsole.privateBoardHint')}</span>
+            </span>
+          </label>
+          <Input
+            label={t('adminConsole.allowedDomains')}
+            placeholder="company.com, acme.vn"
+            value={allowedDomains}
+            onChange={(e) => setAllowedDomains(e.target.value)}
+            hint={t('adminConsole.allowedDomainsHint')}
+          />
+          <Input
+            label={t('adminConsole.embedOrigins')}
+            placeholder="https://app.example.com"
+            value={embedOrigins}
+            onChange={(e) => setEmbedOrigins(e.target.value)}
+            hint={t('adminConsole.embedOriginsHint')}
+          />
+          <div className={s.subsection}>
+            <h3 className={s.subsectionTitle}>{t('adminConsole.embed')}</h3>
+            <p className="muted small">{t('adminConsole.embedHint')}</p>
+            <CopySnippet value={snippet} />
+            <p className="muted small">{t('adminConsole.directLinkHint')}</p>
+            <CopySnippet value={directNew} />
+          </div>
+        </section>
+
+        <p className={`small muted ${s.groupHint}`}>{t('adminConsole.groupHint')}</p>
+        <div className={`${s.saveBar} ${dirty ? s.saveBarSticky : ''}`}>
+          <span className="small muted" role="status">
+            {save.error ? (
+              <span className="error-text">{save.error.message}</span>
+            ) : dirty ? (
+              t('adminConsole.unsavedChanges')
+            ) : null}
           </span>
-        </label>
-        <Input
-          label={t('adminConsole.webhookUrl')}
-          placeholder="https://hooks.slack.com/services/..."
-          value={webhookUrl}
-          onChange={(e) => setWebhookUrl(e.target.value)}
-          hint={t('adminConsole.webhookHint')}
-        />
-        <Input
-          label={t('adminConsole.webhookSecret')}
-          type="password"
-          placeholder={initial.webhookSecretSet ? '••••••••' : ''}
-          value={webhookSecret}
-          onChange={(e) => setWebhookSecret(e.target.value)}
-          hint={t('adminConsole.webhookSecretHint')}
-        />
-        <div className={s.actions}>
-          {webhookDirty && <span className="muted small">{t('adminConsole.webhookSaveFirst')}</span>}
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            loading={testWh.isPending}
-            disabled={!webhookUrl.trim() || webhookDirty}
-            onClick={() =>
-              testWh.mutate(undefined, {
-                onSuccess: () => toast.info(t('adminConsole.webhookTestOk')),
-                onError: (err) => toast.error(err.message),
-              })
-            }
-          >
-            {t('adminConsole.webhookTest')}
+          <Button type="submit" loading={save.isPending} disabled={!dirty}>
+            {t('common.saveChanges')}
           </Button>
         </div>
-      </section>
-
-      <section id="access" className={s.card} aria-labelledby="access-title">
-        <h2 id="access-title" className={s.sectionTitle}>{t('adminConsole.access')}</h2>
-        <label className={s.toggle}>
-          <input
-            type="checkbox"
-            checked={privateBoard}
-            onChange={(e) => setPrivateBoard(e.target.checked)}
-          />
-          <span className={s.toggleText}>
-            <span>{t('adminConsole.privateBoard')}</span>
-            <span className="muted small">{t('adminConsole.privateBoardHint')}</span>
-          </span>
-        </label>
-        <Input
-          label={t('adminConsole.allowedDomains')}
-          placeholder="company.com, acme.vn"
-          value={allowedDomains}
-          onChange={(e) => setAllowedDomains(e.target.value)}
-          hint={t('adminConsole.allowedDomainsHint')}
-        />
-        <Input
-          label={t('adminConsole.embedOrigins')}
-          placeholder="https://app.example.com"
-          value={embedOrigins}
-          onChange={(e) => setEmbedOrigins(e.target.value)}
-          hint={t('adminConsole.embedOriginsHint')}
-        />
-      </section>
-
-      <div className={`${s.saveBar} ${dirty ? s.saveBarSticky : ''}`}>
-        <span className="small muted" role="status">
-          {save.error ? (
-            <span className="error-text">{save.error.message}</span>
-          ) : dirty ? (
-            t('adminConsole.unsavedChanges')
-          ) : (
-            t('adminConsole.allSaved')
-          )}
-        </span>
-        <Button type="submit" loading={save.isPending} disabled={!dirty}>
-          {t('common.saveChanges')}
-        </Button>
       </div>
     </form>
   )
@@ -861,23 +941,6 @@ function CopySnippet({ value }: { value: string }) {
   )
 }
 
-function EmbedCard() {
-  const t = useT()
-  const origin = typeof window !== 'undefined' ? window.location.origin : ''
-  const snippet = `<script src="${origin}/widget.js" defer></script>`
-  const directNew = `${origin}/new`
-
-  return (
-    <section id="embed" className={s.card} aria-labelledby="embed-title">
-      <h2 id="embed-title" className={s.sectionTitle}>{t('adminConsole.embed')}</h2>
-      <p className="muted small">{t('adminConsole.embedHint')}</p>
-      <CopySnippet value={snippet} />
-      <p className="muted small">{t('adminConsole.directLinkHint')}</p>
-      <CopySnippet value={directNew} />
-    </section>
-  )
-}
-
 function TeamCard({
   users,
   settings,
@@ -890,8 +953,17 @@ function TeamCard({
   const t = useT()
   const setRole = useSetUserRole()
   const [confirmRemoveId, setConfirmRemoveId] = useState<number | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [query, setQuery] = useState('')
   const adminLimit = settings.adminLimit ?? 0
-  const adminCount = users.filter((u) => u.isAdmin).length
+  // shortcut: search covers the 200 users returned by /api/admin/users; add server-side search past that.
+  const admins = users.filter((u) => u.isAdmin)
+  const members = users.filter((u) => !u.isAdmin)
+  const match = query.trim().toLowerCase()
+  const matches = match
+    ? members.filter((u) => `${u.name} ${u.email}`.toLowerCase().includes(match))
+    : []
+  const adminCount = admins.length
   const seatsFull = settings.plan === 'free' && adminLimit > 0 && adminCount >= adminLimit
 
   function updateRole(id: number, isAdmin: boolean) {
@@ -900,10 +972,64 @@ function TeamCard({
       {
         onSuccess: () => {
           setConfirmRemoveId(null)
+          setQuery('')
           toast.info(t('adminConsole.roleUpdated'))
         },
         onError: (err) => toast.error(err.message),
       },
+    )
+  }
+
+  function renderUser(u: AdminUser) {
+    const confirming = confirmRemoveId === u.id
+    return (
+      <div key={u.id} className={s.userBlock}>
+        <div className={s.userRow}>
+          <Avatar name={u.name || u.email} size="sm" isAdmin={u.isAdmin} />
+          <div className={s.userInfo}>
+            <div className={s.userName}>
+              <span className={s.userNameText}>{u.name || u.email}</span>
+              {u.isAdmin && <span className={s.roleBadge}>{t('settings.admin')}</span>}
+              {u.id === currentUserId && <span className={s.youBadge}>{t('adminConsole.you')}</span>}
+            </div>
+            <div className={s.userEmail}>{u.email}</div>
+          </div>
+          {!confirming && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={setRole.isPending || (!u.isAdmin && seatsFull)}
+              title={!u.isAdmin && seatsFull ? t('adminConsole.seatsFull') : undefined}
+              onClick={() => {
+                if (u.isAdmin) setConfirmRemoveId(u.id)
+                else updateRole(u.id, true)
+              }}
+            >
+              {u.isAdmin ? t('adminConsole.removeAdmin') : t('adminConsole.makeAdmin')}
+            </Button>
+          )}
+        </div>
+        {confirming && (
+          <div className={s.confirm} role="group" aria-label={t('adminConsole.removeAdmin')}>
+            <span className={s.confirmText}>
+              {t('adminConsole.removeAdminConfirm', { name: u.name || u.email })}
+            </span>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              loading={setRole.isPending}
+              onClick={() => updateRole(u.id, false)}
+            >
+              {t('adminConsole.yesRemoveAdmin')}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" autoFocus onClick={() => setConfirmRemoveId(null)}>
+              {t('comment.cancel')}
+            </Button>
+          </div>
+        )}
+      </div>
     )
   }
 
@@ -932,60 +1058,42 @@ function TeamCard({
           )}
         </div>
       )}
-      <div>
-        {users.map((u) => {
-          const confirming = confirmRemoveId === u.id
-          return (
-            <div key={u.id} className={s.userBlock}>
-              <div className={s.userRow}>
-                <Avatar name={u.name || u.email} size="sm" isAdmin={u.isAdmin} />
-                <div className={s.userInfo}>
-                  <div className={s.userName}>
-                    <span className={s.userNameText}>{u.name || u.email}</span>
-                    {u.isAdmin && <span className={s.roleBadge}>{t('settings.admin')}</span>}
-                    {u.id === currentUserId && <span className={s.youBadge}>{t('adminConsole.you')}</span>}
-                  </div>
-                  <div className={s.userEmail}>{u.email}</div>
-                </div>
-                {!confirming && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={setRole.isPending || (!u.isAdmin && seatsFull)}
-                    title={!u.isAdmin && seatsFull ? t('adminConsole.seatsFull') : undefined}
-                    onClick={() => {
-                      if (u.isAdmin) setConfirmRemoveId(u.id)
-                      else updateRole(u.id, true)
-                    }}
-                  >
-                    {u.isAdmin ? t('adminConsole.removeAdmin') : t('adminConsole.makeAdmin')}
-                  </Button>
-                )}
-              </div>
-              {confirming && (
-                <div className={s.confirm} role="group" aria-label={t('adminConsole.removeAdmin')}>
-                  <span className={s.confirmText}>
-                    {t('adminConsole.removeAdminConfirm', { name: u.name || u.email })}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="danger"
-                    size="sm"
-                    loading={setRole.isPending}
-                    onClick={() => updateRole(u.id, false)}
-                  >
-                    {t('adminConsole.yesRemoveAdmin')}
-                  </Button>
-                  <Button type="button" variant="ghost" size="sm" autoFocus onClick={() => setConfirmRemoveId(null)}>
-                    {t('comment.cancel')}
-                  </Button>
+      <div>{admins.map(renderUser)}</div>
+      {members.length > 0 && (
+        <div className={s.addAdmin}>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            aria-expanded={adding}
+            aria-controls="add-admin-panel"
+            onClick={() => setAdding((open) => !open)}
+          >
+            {t('adminConsole.addAdmin')}
+          </Button>
+          {adding && (
+            <div id="add-admin-panel" className={s.addAdminPanel}>
+              <Input
+                label={t('adminConsole.findMember')}
+                placeholder={t('adminConsole.memberSearchPlaceholder')}
+                hint={t('adminConsole.memberSearchHint')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              {seatsFull && <p className="muted small">{t('adminConsole.seatsFullHint')}</p>}
+              {match && (
+                <div>
+                  {matches.length > 0 ? (
+                    matches.map(renderUser)
+                  ) : (
+                    <p className="muted small">{t('adminConsole.noMemberMatch')}</p>
+                  )}
                 </div>
               )}
             </div>
-          )
-        })}
-      </div>
+          )}
+        </div>
+      )}
     </section>
   )
 }

@@ -3,14 +3,6 @@
   flex-direction: column;
 }
 
-.headRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  margin-bottom: var(--sp-4);
-}
-
 .tabs {
   display: flex;
   gap: var(--sp-1);
@@ -43,6 +35,10 @@
   border-bottom-color: var(--accent);
 }
 
+.tabShort {
+  display: none;
+}
+
 .tabCount {
   min-width: 1.5rem;
   padding: 0 var(--sp-1);
@@ -58,82 +54,211 @@
   color: var(--accent);
 }
 
-.layout {
-  display: grid;
-  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
-  gap: var(--sp-4);
-  align-items: start;
+.queueStatus {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  min-height: 32px;
+  margin-bottom: var(--sp-3);
 }
 
 .queue {
   min-width: 0;
 }
 
-.queueList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
+.list {
+  overflow: hidden;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+}
+
+.listHead,
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px 64px 84px 64px 16px;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.listHead {
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--subtle);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
   width: 100%;
-  padding: var(--sp-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-elevated);
+  padding: var(--sp-3) var(--sp-4);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.row:last-child {
+  border-bottom: 0;
 }
 
 .row:hover {
-  border-color: var(--border-strong);
+  background: var(--surface-hover);
 }
 
 .rowActive {
-  border-color: var(--accent);
   background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.rowMain,
+.rowMeta {
+  display: contents;
 }
 
 .rowTitle {
+  overflow: hidden;
   font-size: var(--fs-sm);
   font-weight: 550;
   line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.rowMeta {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1) var(--sp-2);
-  flex-wrap: wrap;
+.rowStatus {
+  overflow: hidden;
+}
+
+.rowStatus > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rowStatus,
+.rowMetric,
+.rowAge {
   font-size: var(--fs-xs);
   color: var(--muted);
+  white-space: nowrap;
 }
 
-.metric {
-  display: inline-flex;
+.rowMetric {
+  display: flex;
   align-items: center;
   gap: 2px;
 }
 
-.detail {
-  min-width: 0;
+.rowChevron {
+  flex: none;
+  color: var(--subtle);
+  transform: rotate(-90deg);
+}
+
+.loadMoreRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: color-mix(in srgb, var(--gray-900) 55%, transparent);
+  animation: fadeIn var(--dur-fast) var(--ease);
+}
+
+.panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 51;
+  display: flex;
+  flex-direction: column;
+  width: min(600px, 100vw);
+  background: var(--surface-elevated);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  animation: slideIn var(--dur-fast) var(--ease);
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0.6;
+    transform: translateX(16px);
+  }
+}
+
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--border);
+}
+
+.panelTitle {
+  color: var(--subtle);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.panelClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.panelClose:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.panelBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--sp-5);
 }
 
 .card {
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
-  padding: var(--sp-5);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
 }
 
 .detailHead {
@@ -223,8 +348,77 @@
   text-align: center;
 }
 
+@media (max-width: 560px) {
+  .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tab {
+    flex: none;
+    padding-inline: var(--sp-2);
+  }
+
+  .tabLabel {
+    display: none;
+  }
+
+  .tabShort {
+    display: inline;
+  }
+}
+
 @media (max-width: 760px) {
-  .layout {
-    grid-template-columns: 1fr;
+  .panel {
+    width: 100%;
+    border-left: 0;
+  }
+
+  .panelHead {
+    padding: var(--sp-3) var(--sp-4);
+  }
+
+  .panelBody {
+    padding: var(--sp-4);
+  }
+
+  .listHead {
+    display: none;
+  }
+
+  .row {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--sp-2);
+    padding: var(--sp-3);
+  }
+
+  .rowMain {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--sp-1);
+    min-width: 0;
+  }
+
+  .rowMeta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--sp-1) var(--sp-2);
+  }
+
+  .rowTitle {
+    white-space: normal;
+  }
+
+  .rowChevron {
+    display: none;
   }
 }

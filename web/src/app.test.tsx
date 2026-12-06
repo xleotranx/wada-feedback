@@ -498,8 +498,9 @@ describe('Settings page', () => {
       </QueryClientProvider>,
     )
 
-    // Profile + Admin badge + Submitted idea render.
+    // Profile + Admin badge + workspace shortcut + Submitted idea render.
     expect(await screen.findByText('Admin')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Manage workspace' }).getAttribute('href')).toBe('/admin/settings')
     expect(await screen.findByText('Keyboard shortcuts')).toBeTruthy()
 
     // Save stays off until the form actually differs from the account.
@@ -549,6 +550,8 @@ describe('Settings page', () => {
 })
 
 describe('ImageGallery', () => {
+  afterEach(() => cleanup())
+
   it('opens and closes a lightbox preview for attached images', () => {
     render(
       <ImageGallery
@@ -563,6 +566,23 @@ describe('ImageGallery', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(openBtn)
+  })
+
+  it('stops Escape from reaching the page behind the preview', () => {
+    const onPageKeyDown = vi.fn()
+    document.addEventListener('keydown', onPageKeyDown)
+    render(
+      <ImageGallery
+        attachments={[
+          { id: 11, url: '/api/attachments/11', mime: 'image/png', width: 400, height: 300, size: 1024 },
+        ]}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'View image 1' }))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onPageKeyDown).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    document.removeEventListener('keydown', onPageKeyDown)
   })
 })
 
@@ -593,6 +613,7 @@ describe('AdminPage', () => {
             savedSettings = JSON.parse(String(init.body)) as Record<string, unknown>
             return json({
               ...savedSettings,
+              heroTitle: String(savedSettings.heroTitle ?? '').trim(),
               webhookSecretSet: false,
               plan: 'free',
               adminLimit: 3,
@@ -643,12 +664,16 @@ describe('AdminPage', () => {
     expect(scope.getByText('Free plan')).toBeTruthy()
     expect(scope.getByText(/3 of 3 admin seats used/)).toBeTruthy()
     expect(scope.getByRole('link', { name: 'Upgrade' }).getAttribute('href')).toBe('https://example.test/upgrade')
+    fireEvent.click(scope.getByRole('button', { name: 'Add an admin' }))
+    fireEvent.change(scope.getByLabelText('Find a member'), { target: { value: 'mem' } })
     expect((scope.getByRole('button', { name: 'Make admin' }) as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.change(headingInput, { target: { value: 'Clinic Feedback' } })
+    expect(scope.getByText('All admin seats are used. Upgrade to add more.')).toBeTruthy()
+    fireEvent.change(headingInput, { target: { value: ' Clinic Feedback ' } })
     expect(saveButton.disabled).toBe(false)
     expect(scope.getByText('You have unsaved workspace changes.')).toBeTruthy()
     fireEvent.click(saveButton)
-    await waitFor(() => expect((savedSettings as { heroTitle?: string })?.heroTitle).toBe('Clinic Feedback'))
+    await waitFor(() => expect((savedSettings as { heroTitle?: string })?.heroTitle).toBe(' Clinic Feedback '))
+    await waitFor(() => expect(scope.queryByText('You have unsaved workspace changes.')).toBeNull())
     expect(scope.getByText(/widget\.js/)).toBeTruthy()
   })
 
@@ -815,13 +840,16 @@ describe('TriagePage', () => {
             siteName: 'Acme',
             site: { siteName: 'Acme', privateBoard: false, categories: [] },
           })
-        if (url === '/api/admin/triage')
-          return json({
+        if (url.startsWith('/api/admin/triage')) {
+          const data = {
             new: { count: 0, posts: [] },
             needsReply: { count: 0, posts: [] },
             stale: { count: 0, posts: [] },
-            ready: { count: 51, posts: [post] },
-          })
+            ready: { count: 51, posts: [post], next: 'ready:0:1' },
+          }
+          const bucket = new URL(url, 'http://test').searchParams.get('bucket')
+          return json(bucket ? data[bucket as keyof typeof data] : data)
+        }
         if (url === '/api/posts/1') return json(post)
         if (url === '/api/posts/1/comments') return json({ comments: [] })
         if (url === '/api/posts/1/status' && init?.method === 'PUT') {
@@ -846,7 +874,9 @@ describe('TriagePage', () => {
     expect(readyTab.getAttribute('aria-pressed')).toBe('true')
     expect(await scope.findByText('CSV export')).toBeTruthy()
     expect(scope.getByText('Showing 1 of 51.')).toBeTruthy()
+    expect(scope.getByRole('button', { name: 'Load more' })).toBeTruthy()
 
+    fireEvent.click(scope.getByRole('button', { name: /CSV export/ }))
     const publish = (await scope.findByRole('checkbox', { name: /Publish to changelog/ })) as HTMLInputElement
     expect(publish.checked).toBe(true)
     fireEvent.click(scope.getByRole('button', { name: 'Save and notify' }))
@@ -859,6 +889,121 @@ describe('TriagePage', () => {
         publishChangelog: true,
       }),
     )
+  })
+
+  it('loads the next page from the footer', async () => {
+    const first = {
+      id: 1,
+      slug: 'first',
+      title: 'First idea',
+      status: 'open',
+      response: '',
+      votes: 2,
+      comments: 0,
+      voted: false,
+      author: { id: 2, name: 'Lan' },
+      createdAt: '2026-01-01T00:00:00Z',
+    }
+    const second = { ...first, id: 2, slug: 'second', title: 'Second idea' }
+    let requestedCursor = ''
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') {
+          return json({
+            user: { id: 9, email: 'boss@acme.com', name: 'Boss', isAdmin: true, notify: true },
+            siteName: 'Acme',
+            site: { siteName: 'Acme', privateBoard: false, categories: [] },
+          })
+        }
+        if (url.startsWith('/api/admin/triage')) {
+          const params = new URL(url, 'http://test').searchParams
+          if (params.get('bucket') !== 'ready') return json({ count: 0, posts: [] })
+          if (params.get('cursor')) {
+            requestedCursor = params.get('cursor') ?? ''
+            return json({ count: 2, posts: [second] })
+          }
+          return json({ count: 2, posts: [first], next: 'ready:0:1' })
+        }
+        throw new Error(`unexpected ${url}`)
+      }),
+    )
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <TriagePage />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('First idea')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(await screen.findByText('Second idea')).toBeTruthy()
+    expect(requestedCursor).toBe('ready:0:1')
+    expect(screen.getByText('Showing 2 of 2.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+  })
+
+  it('opens the drawer, locks scroll, traps focus, and closes on Escape', async () => {
+    const post = {
+      id: 1,
+      slug: 'csv-export',
+      title: 'CSV export',
+      status: 'open',
+      response: '',
+      votes: 3,
+      comments: 0,
+      voted: false,
+      author: { id: 2, name: 'Lan' },
+      createdAt: '2026-01-01T00:00:00Z',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') {
+          return json({
+            user: { id: 9, email: 'boss@acme.com', name: 'Boss', isAdmin: true, notify: true },
+            siteName: 'Acme',
+            site: { siteName: 'Acme', privateBoard: false, categories: [] },
+          })
+        }
+        if (url.startsWith('/api/admin/triage')) {
+          const bucket = new URL(url, 'http://test').searchParams.get('bucket')
+          return json(bucket === 'ready' ? { count: 1, posts: [post] } : { count: 0, posts: [] })
+        }
+        if (url === '/api/posts/1') return json(post)
+        if (url === '/api/posts/1/comments') return json({ comments: [] })
+        throw new Error(`unexpected ${url}`)
+      }),
+    )
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <TriagePage />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    const row = await screen.findByRole('button', { name: /CSV export/ })
+    fireEvent.click(row)
+    const close = await screen.findByRole('button', { name: 'Close idea' })
+    expect(screen.getByRole('dialog', { name: 'Idea detail' })).toBeTruthy()
+    expect(document.body.style.overflow).toBe('hidden')
+    await waitFor(() => expect(document.activeElement).toBe(close))
+
+    // Focus can land on the page body; the next Tab must come back into the panel.
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(document.activeElement).toBe(close)
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.body.style.overflow).toBe('')
+    await waitFor(() => expect(document.activeElement).toBe(row))
   })
 })
 

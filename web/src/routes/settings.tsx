@@ -12,6 +12,7 @@ import { toast } from '../components/Toast'
 import { useT, type MessageKey } from '../i18n'
 import { buildUrl, useDocumentTitle } from '../router'
 import { useTheme, type ThemePreference } from '../theme'
+import { useUnsavedChanges } from '../useUnsavedChanges'
 import s from './settings.module.css'
 
 type ActivityTab = 'submitted' | 'voted'
@@ -37,6 +38,8 @@ export function Settings() {
   const [tab, setTab] = useState<ActivityTab>('submitted')
   const activity = useQuery({ ...activityQuery, enabled: Boolean(user) })
   useDocumentTitle(t('settings.pageTitle'))
+  const dirty = user !== null && (name.trim() !== user.name || notify !== user.notify)
+  useUnsavedChanges(dirty, t('common.unsavedLeave'))
 
   if (!user) {
     return <Redirect to={buildUrl('/signin', { redirect: '/settings' })} replace />
@@ -46,7 +49,6 @@ export function Settings() {
   const submitted = activity.data?.submitted ?? []
   const voted = activity.data?.voted ?? []
   const activePosts = tab === 'submitted' ? submitted : voted
-  const dirty = name.trim() !== user.name || notify !== user.notify
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -60,7 +62,7 @@ export function Settings() {
   }
 
   return (
-    <div className={s.page}>
+    <div className={`${s.page} wide`}>
       <Link href="/" className="back">
         <ArrowLeftIcon size={14} />
         {t('common.allIdeas')}
@@ -81,6 +83,11 @@ export function Settings() {
                   {name.trim() || t('settings.anonymous')}
                 </h2>
                 {user.isAdmin && <span className={s.roleBadge}>{t('settings.admin')}</span>}
+                {user.isAdmin && (
+                  <Link href="/admin/settings" className={s.workspaceLink}>
+                    {t('settings.workspace')}
+                  </Link>
+                )}
               </div>
               <p className="muted small">{user.email}</p>
             </div>
@@ -125,6 +132,7 @@ export function Settings() {
           <h2 id="settings-preferences" className={s.sectionTitle}>
             {t('settings.preferences')}
           </h2>
+          <p className="muted small">{t('settings.preferencesHint')}</p>
           <div className={s.cardRow}>
             <div className={s.prefCopy}>
               <h3 id="settings-appearance" className={s.prefTitle}>
