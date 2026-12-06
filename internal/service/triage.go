@@ -143,3 +143,49 @@ func (s *Service) TriageOne(ctx context.Context, admin *User, bucket, cursor str
 		return &page.Ready, nil
 	}
 }
+
+const maxBulkIDs = 100
+
+// BulkStatusResult reports a bulk status change, one idea at a time.
+type BulkStatusResult struct {
+	Updated  []int64 `json:"updated"`
+	Failed   []int64 `json:"failed"`
+	Notified int     `json:"notified"`
+}
+
+// BulkSetStatus moves several ideas to one status. Each keeps its official
+// response, and each move notifies exactly like a single save would. A failure
+// on one idea (deleted, merged meanwhile) never stops the rest.
+func (s *Service) BulkSetStatus(ctx context.Context, admin *User, ids []int64, status Status) (*BulkStatusResult, error) {
+	if !admin.Admin() {
+		return nil, ErrForbidden
+	}
+	ids = dedupeIDs(ids)
+	if len(ids) == 0 {
+		return nil, invalid("invalid_ids", "Choose at least one idea.")
+	}
+	if len(ids) > maxBulkIDs {
+		return nil, invalid("invalid_ids", fmt.Sprintf("Choose at most %d ideas at a time.", maxBulkIDs))
+	}
+	if _, err := s.store.GetStatus(ctx, string(status)); isNoRows(err) {
+		return nil, invalid("invalid_status", "Unknown status.")
+	} else if err != nil {
+		return nil, err
+	}
+	res := &BulkStatusResult{Updated: []int64{}, Failed: []int64{}}
+	for _, id := range ids {
+		p, err := s.GetPost(ctx, admin, id)
+		if err == nil {
+			var rep NotifyReport
+			_, rep, err = s.UpdateStatus(ctx, admin, id, StatusUpdate{Status: status, Response: p.Response})
+			res.Notified += rep.Notified
+		}
+		if err != nil {
+			s.log.Warn("bulk status: idea skipped", "post_id", id, "err", err)
+			res.Failed = append(res.Failed, id)
+			continue
+		}
+		res.Updated = append(res.Updated, id)
+	}
+	return res, nil
+}

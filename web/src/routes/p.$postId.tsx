@@ -65,7 +65,9 @@ export function PostDetail() {
   const categories = me.site?.categories ?? []
   const statuses = me.site?.statuses ?? []
   const isAuthor = Boolean(user && user.id === post.author.id)
-  const canEdit = isAuthor && (post.statusKind === 'open' || (!post.statusKind && post.status === 'open')) && !post.mergedInto
+  const isOpen = post.statusKind === 'open' || (!post.statusKind && post.status === 'open')
+  // Admins tidy any idea (typos, a clearer title); members edit their own while it is open.
+  const canEdit = ((isAuthor && isOpen) || Boolean(user?.isAdmin)) && !post.mergedInto
   const canDelete = canEdit || Boolean(user?.isAdmin)
   const closed = isClosed(post.status, post.statusKind) || Boolean(post.mergedInto)
 

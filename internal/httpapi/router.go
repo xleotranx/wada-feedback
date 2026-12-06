@@ -125,6 +125,7 @@ func NewRouter(o Options) http.Handler {
 				r.Put("/posts/{id}/changelog", h.SetChangelog) // {published}
 				r.Post("/posts/{id}/merge", h.MergePost)       // {targetId}
 				r.Get("/admin/triage", h.Triage)
+				r.Post("/admin/posts/bulk-status", h.BulkSetStatus) // {ids, status}
 				r.Get("/admin/settings", h.GetAdminSettings)
 				r.Put("/admin/settings", h.UpdateAdminSettings)
 				r.Post("/admin/webhook/test", h.TestWebhook)

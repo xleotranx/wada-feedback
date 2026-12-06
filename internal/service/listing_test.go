@@ -84,3 +84,49 @@ func TestListTrending(t *testing.T) {
 		t.Fatalf("trending = %v", got)
 	}
 }
+
+// Admins can tidy any idea at any stage; members still only their own open ones.
+func TestAdminEditsAnyIdea(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	lan := signIn(t, svc, fm, "lan@example.com")
+	minh := signIn(t, svc, fm, "minh@example.com")
+	p, _ := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "dakr mode pls"})
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Soon"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.UpdatePost(ctx, admin, p.ID, service.UpdatePostInput{Title: "Dark mode"})
+	if err != nil || got.Title != "Dark mode" || got.Response != "Soon" {
+		t.Fatalf("admin edit = %+v, %v", got, err)
+	}
+	if _, err := svc.UpdatePost(ctx, minh, p.ID, service.UpdatePostInput{Title: "Hijack"}); err == nil {
+		t.Fatal("another member must not edit")
+	}
+}
+
+func TestBulkSetStatusKeepsResponses(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	lan := signIn(t, svc, fm, "lan@example.com")
+	a, _ := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Idea A"})
+	b, _ := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Idea B"})
+	if _, _, err := svc.SetStatus(ctx, admin, a.ID, service.StatusOpen, "Keep me"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.BulkSetStatus(ctx, lan, []int64{a.ID}, service.StatusPlanned); err == nil {
+		t.Fatal("members must not bulk-update")
+	}
+	res, err := svc.BulkSetStatus(ctx, admin, []int64{a.ID, b.ID, 999999, a.ID}, service.StatusPlanned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Updated) != 2 || len(res.Failed) != 1 || res.Failed[0] != 999999 {
+		t.Fatalf("result = %+v", res)
+	}
+	got, _ := svc.GetPost(ctx, admin, a.ID)
+	if got.Status != service.StatusPlanned || got.Response != "Keep me" {
+		t.Fatalf("idea A = %s %q", got.Status, got.Response)
+	}
+}

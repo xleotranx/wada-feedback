@@ -539,3 +539,18 @@ export function useSetUserRole() {
     },
   })
 }
+
+/** Admin: move several ideas to one status; each is notified like a single save. */
+export function useBulkSetStatus() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { ids: number[]; status: string }) =>
+      api.post<{ updated: number[]; failed: number[]; notified: number }>('/admin/posts/bulk-status', body),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['admin', 'triage'] })
+      void qc.invalidateQueries({ queryKey: ['posts'] })
+      void qc.invalidateQueries({ queryKey: ['post'] })
+      void qc.invalidateQueries({ queryKey: ['roadmap'] })
+    },
+  })
+}

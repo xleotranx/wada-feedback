@@ -230,3 +230,21 @@ func (h *Handler) ExportCSV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(buf.Bytes())
 }
+
+// BulkSetStatus moves several triage ideas to one status ({ids, status}).
+func (h *Handler) BulkSetStatus(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IDs    []int64        `json:"ids"`
+		Status service.Status `json:"status"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.error(w, r, err)
+		return
+	}
+	res, err := h.svc.BulkSetStatus(r.Context(), currentUser(r), in.IDs, in.Status)
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}

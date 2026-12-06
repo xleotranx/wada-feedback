@@ -525,9 +525,14 @@ func (s *Service) UpdatePost(ctx context.Context, u *User, id int64, in UpdatePo
 	}
 	var removedFiles []string
 	err = s.store.Tx(ctx, func(q *db.Queries) error {
-		meta, err := s.editablePost(ctx, q, u, id, false)
+		// Admins may tidy any idea (typos, a clearer title, the right topic) at
+		// any stage; members only their own open ones. Merged ideas stay frozen.
+		meta, err := s.editablePost(ctx, q, u, id, true)
 		if err != nil {
 			return err
+		}
+		if meta.MergedIntoID.Valid {
+			return ErrPostMerged
 		}
 		catID := meta.CategoryID
 		if in.CategorySet {
