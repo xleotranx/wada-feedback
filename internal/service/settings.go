@@ -67,8 +67,10 @@ func (s *Service) settingsMap(ctx context.Context) map[string]string {
 	}
 	rows, err := s.store.ListSettings(ctx)
 	if err != nil {
+		// Even an empty settings table yields a non-nil map, so nil always means
+		// "could not read", which access checks treat as closed.
 		s.log.Error("list settings", "err", err)
-		return map[string]string{}
+		return nil
 	}
 	m := make(map[string]string, len(rows))
 	for _, r := range rows {
@@ -94,7 +96,8 @@ func (s *Service) SiteNameCtx(ctx context.Context) string {
 }
 
 func (s *Service) IsPrivateBoard(ctx context.Context) bool {
-	return s.settingsMap(ctx)[settingPrivateBoard] == "1"
+	m := s.settingsMap(ctx)
+	return m == nil || m[settingPrivateBoard] == "1"
 }
 
 func (s *Service) EmbedOrigins(ctx context.Context) string {
@@ -102,7 +105,11 @@ func (s *Service) EmbedOrigins(ctx context.Context) string {
 }
 
 func (s *Service) allowedDomains(ctx context.Context) []string {
-	raw := strings.TrimSpace(s.settingsMap(ctx)[settingAllowedDomains])
+	m := s.settingsMap(ctx)
+	if m == nil {
+		return []string{"\x00settings-unavailable"} // matches no email domain
+	}
+	raw := strings.TrimSpace(m[settingAllowedDomains])
 	if raw == "" {
 		return nil
 	}
@@ -141,7 +148,7 @@ func (s *Service) GetPublicSite(ctx context.Context, viewer *User) (*PublicSite,
 	if siteName == "" {
 		siteName = s.opts.SiteName
 	}
-	priv := m[settingPrivateBoard] == "1"
+	priv := s.IsPrivateBoard(ctx)
 	cats := []Category{}
 	statuses := []StatusDef{}
 	if !priv || viewer != nil {
@@ -287,7 +294,7 @@ func (s *Service) TestWebhook(ctx context.Context, admin *User) error {
 		URL:       s.opts.BaseURL,
 		Text:      fmt.Sprintf("[%s] Test webhook from %s", s.SiteNameCtx(ctx), displayName(admin.Name)),
 	}
-	var sender webhook.Sender = webhook.NewHTTP()
+	var sender webhook.Sender = webhook.NewHTTP(s.opts.WebhookAllowPrivate)
 	if s.opts.Webhook != nil {
 		if _, isAsync := s.opts.Webhook.(*webhook.Async); !isAsync {
 			sender = s.opts.Webhook
@@ -311,7 +318,7 @@ func normalizeDomainList(raw string) (string, error) {
 		if d == "" {
 			continue
 		}
-		if strings.ContainsAny(d, " \t\n;/?:@") || !strings.Contains(d, ".") {
+		if strings.ContainsAny(d, " \t\n;/?:@*") || !strings.Contains(d, ".") {
 			return "", invalid("invalid_domain", "Enter comma-separated email domains like company.com.")
 		}
 		if !seen[d] {
@@ -341,6 +348,11 @@ func validateEmbedOrigins(raw string) (string, error) {
 		}
 		u, err := url.Parse(item)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || strings.Contains(item, ";") {
+			return "", invalid("invalid_embed_origins", "Embed origins must be * or comma-separated origins like https://app.example.com.")
+		}
+		// The origin is copied verbatim into frame-ancestors; quote-like host
+		// characters would corrupt that CSP source list.
+		if host := u.Hostname(); host == "" || strings.ContainsAny(host, "'\"`\\<>(){}|^") {
 			return "", invalid("invalid_embed_origins", "Embed origins must be * or comma-separated origins like https://app.example.com.")
 		}
 		origin := u.Scheme + "://" + u.Host

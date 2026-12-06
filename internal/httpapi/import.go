@@ -6,7 +6,9 @@ import (
 	"wada-feedback/internal/service"
 )
 
-const maxImportBodyBytes = 20 << 20 // 20 MB
+// 40 MB leaves room for JSON escaping: the admin UI accepts two 8 MB files,
+// and quoted CSV text can roughly double when the request is encoded.
+const maxImportBodyBytes = 40 << 20
 
 type importInput struct {
 	Ideas    string `json:"ideas"`

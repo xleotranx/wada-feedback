@@ -46,7 +46,7 @@ SELECT
     COALESCE(c.slug, '') AS category_slug,
     COALESCE(c.name, '') AS category_name,
     COALESCE(st.name, '') AS status_name
-FROM posts p
+FROM posts p INDEXED BY posts_changelog
 JOIN users a ON a.id = p.author_id
 LEFT JOIN categories c ON c.id = p.category_id
 LEFT JOIN statuses st ON st.slug = p.status_key

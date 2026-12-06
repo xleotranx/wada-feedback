@@ -16,8 +16,8 @@ file. No Redis, no queue, no external services.
 - **Follow & in-app inbox** — follow an idea without voting; replies, official responses, and status changes land in a notification inbox with an unread badge in the header.
 - **Roadmap** — ideas grouped into Planned / In progress / Done (newest shipped first); admins move a card between columns in place, and each column links to the full list on the board.
 - **Changelog** — admins publish shipped ideas to a public **What's new** page; each entry shows the official response, images, and a link back to the idea. The embed widget has a matching tab.
-- **Passwordless sign-in** — email a one-time magic link; no passwords, no OAuth setup. Supports multiple admins (`ADMIN_EMAIL` comma-separated or promoted in `/admin/settings`) and optional email-domain allowlists.
-- **Two-way notifications & webhooks** — email alerts for admins on new posts, authors/commenters on replies, and voters on official responses and status changes (with one-click unsubscribe), plus HMAC-signed JSON webhooks (`post.created`, `comment.created`, `post.status_changed`) for Slack, Discord, Teams, or n8n.
+- **Passwordless sign-in** — email a one-time magic link; no passwords, no OAuth setup. The link must be opened in the same browser that requested it, and the token travels in the URL fragment so it never reaches server logs. Supports multiple admins (`ADMIN_EMAIL` comma-separated or promoted in `/admin/settings`), optional email-domain allowlists, and "sign out everywhere".
+- **Two-way notifications & webhooks** — email alerts for admins on new posts, authors/commenters on replies, and voters on official responses and status changes (unsubscribe opens a confirmation page), plus HMAC-signed JSON webhooks (`post.created`, `comment.created`, `post.status_changed`) for Slack, Discord, Teams, or n8n. The signature covers a timestamp header (`X-Webhook-Timestamp` + `.` + body) and private-network targets are blocked unless `WEBHOOK_ALLOW_PRIVATE=true`.
 - **Triage queue (`/admin`)** — new ideas, ideas with comments and no official response, stale planned work, and shipped ideas waiting for a release note in one queue; one save sets the status/response (and emails the author and voters when either changes), and can publish the changelog. Publishing requires an official response, which becomes the release note. Members get a receipt as soon as they post.
 - **Workspace settings (`/admin/settings`)** — customize site name & board hero copy, manage topics/categories and statuses, configure webhooks & private-board/domain rules, promote admins, and copy the embed widget snippet.
 - **Embeddable widget** — drop `<script src="…/widget.js" defer></script>` on any site to open `/embed` in a modal (guarded by configured `embedOrigins` CSP `frame-ancestors`).
@@ -73,7 +73,8 @@ of them to see existing posts and votes. New accounts (and accounts without a di
 name) are asked once for an optional display name.
 
 To sign in as an admin, start the server with `ADMIN_EMAIL` set to your address; any
-sign-in with that email gets the admin role.
+sign-in with that email gets the admin role. An `ADMIN_EMAIL` admin cannot be demoted in
+the UI — remove the address from the environment and restart first.
 
 ```bash
 ADMIN_EMAIL=you@example.com make dev
@@ -114,12 +115,13 @@ Everything is configured through environment variables; there is no config file.
 | `ADDR` | `:8080` | HTTP listen address |
 | `DATABASE_PATH` | `feedback.db` | SQLite file; created and migrated automatically |
 | `UPLOADS_DIR` | `<db-dir>/uploads` | Local directory for uploaded images |
-| `BASE_URL` | `http://localhost:5173` | Public origin. Used in magic links and notification links — set it to your HTTPS origin in production |
+| `BASE_URL` | `http://localhost:5173` | Public origin. Used in magic links and notification links — **must be `https://`** when `ENV=prod` |
 | `SESSION_SECRET` | _(empty)_ | HMAC key for token hashes. **Required** (≥ 32 chars) when `ENV=prod` |
 | `ADMIN_EMAIL` | _(empty)_ | Comma-separated email address(es) granted the admin role on sign-in |
 | `SMTP_URL` | _(empty)_ | `smtp://user:pass@host:587?from=Feedback%20<hello@example.com>`; empty = console mailer. **Required** when `ENV=prod` |
 | `WEBHOOK_URL` | _(empty)_ | Default outbound webhook URL (can also be edited in `/admin/settings`) |
 | `WEBHOOK_SECRET` | _(empty)_ | Optional HMAC-SHA256 secret sent in `X-Webhook-Signature` |
+| `WEBHOOK_ALLOW_PRIVATE` | `false` | Allow webhook targets on loopback/RFC1918 hosts. Needed for self-hosted n8n/Mattermost; blocked by default to prevent SSRF |
 | `SITE_NAME` | `Feedback` | Product name shown in the UI and emails |
 | `PLAN` | `standard` | `free` includes 3 admin seats; `standard` is unlimited |
 | `UPGRADE_URL` | _(empty)_ | Link shown to free-plan admins when all seats are used (`http(s)` or `mailto:`) |
@@ -131,7 +133,7 @@ Everything is configured through environment variables; there is no config file.
 | Command | What it does |
 |---|---|
 | `make dev` | Run the Go API on `:8080` and Vite on `:5173` (with `/api` proxy) |
-| `make seed` | Insert demo users and posts if the database has no posts |
+| `make seed` | Insert demo users and posts if the database has no posts (refused when `ENV=prod`) |
 | `make gen` | Regenerate sqlc queries (via isolated `tools/go.mod`) |
 | `make test` | Go tests (`-race`), TypeScript typecheck, and Vitest |
 | `make build` | Build the SPA, embed it, and produce `bin/feedback` |

@@ -39,12 +39,13 @@ type Comment struct {
 }
 
 type LoginToken struct {
-	TokenHash string
-	Email     string
-	ExpiresAt int64
-	UsedAt    sql.NullInt64
-	CreatedAt int64
-	Lang      string
+	TokenHash  string
+	Email      string
+	ExpiresAt  int64
+	UsedAt     sql.NullInt64
+	CreatedAt  int64
+	Lang       string
+	IntentHash sql.NullString
 }
 
 type Notification struct {
@@ -91,6 +92,7 @@ type Session struct {
 	TokenHash string
 	UserID    int64
 	ExpiresAt int64
+	CreatedAt int64
 }
 
 type SiteSetting struct {

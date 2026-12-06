@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -46,6 +47,7 @@ func (h *Handler) error(w http.ResponseWriter, r *http.Request, err error) {
 		service.KindNotFound:     http.StatusNotFound,
 		service.KindConflict:     http.StatusConflict,
 		service.KindRateLimited:  http.StatusTooManyRequests,
+		service.KindTooLarge:     http.StatusRequestEntityTooLarge,
 	}[se.Kind]
 	if status == 0 {
 		status = http.StatusInternalServerError
@@ -74,9 +76,16 @@ func decodeBody(w http.ResponseWriter, r *http.Request, dst any, limit int64, bu
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
 		var maxErr *http.MaxBytesError
-		if bulk && errors.As(err, &maxErr) {
-			return &service.Error{Kind: service.KindInvalid, Code: "import_too_large", Message: "That import is too large. Split it into smaller files."}
+		if errors.As(err, &maxErr) {
+			if bulk {
+				return &service.Error{Kind: service.KindInvalid, Code: "import_too_large", Message: "That import is too large. Split it into smaller files."}
+			}
+			return &service.Error{Kind: service.KindTooLarge, Code: "request_too_large", Message: "The request body is too large."}
 		}
+		return &service.Error{Kind: service.KindInvalid, Code: "invalid_json", Message: "The request body is not valid."}
+	}
+	// Reject a second JSON value after the first.
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return &service.Error{Kind: service.KindInvalid, Code: "invalid_json", Message: "The request body is not valid."}
 	}
 	return nil

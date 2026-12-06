@@ -38,14 +38,15 @@ func (q *Queries) CountRecentLoginTokens(ctx context.Context, arg CountRecentLog
 }
 
 const createLoginToken = `-- name: CreateLoginToken :exec
-INSERT INTO login_tokens (token_hash, email, expires_at, lang) VALUES (?, ?, ?, ?)
+INSERT INTO login_tokens (token_hash, email, expires_at, lang, intent_hash) VALUES (?, ?, ?, ?, ?)
 `
 
 type CreateLoginTokenParams struct {
-	TokenHash string
-	Email     string
-	ExpiresAt int64
-	Lang      string
+	TokenHash  string
+	Email      string
+	ExpiresAt  int64
+	Lang       string
+	IntentHash sql.NullString
 }
 
 func (q *Queries) CreateLoginToken(ctx context.Context, arg CreateLoginTokenParams) error {
@@ -54,22 +55,29 @@ func (q *Queries) CreateLoginToken(ctx context.Context, arg CreateLoginTokenPara
 		arg.Email,
 		arg.ExpiresAt,
 		arg.Lang,
+		arg.IntentHash,
 	)
 	return err
 }
 
 const createSession = `-- name: CreateSession :exec
-INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)
+INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)
 `
 
 type CreateSessionParams struct {
 	TokenHash string
 	UserID    int64
 	ExpiresAt int64
+	CreatedAt int64
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
-	_, err := q.db.ExecContext(ctx, createSession, arg.TokenHash, arg.UserID, arg.ExpiresAt)
+	_, err := q.db.ExecContext(ctx, createSession,
+		arg.TokenHash,
+		arg.UserID,
+		arg.ExpiresAt,
+		arg.CreatedAt,
+	)
 	return err
 }
 
@@ -108,6 +116,15 @@ func (q *Queries) DeleteExpiredSessions(ctx context.Context, expiresAt int64) er
 	return err
 }
 
+const deleteLoginTokensForEmail = `-- name: DeleteLoginTokensForEmail :exec
+DELETE FROM login_tokens WHERE email = ?
+`
+
+func (q *Queries) DeleteLoginTokensForEmail(ctx context.Context, email string) error {
+	_, err := q.db.ExecContext(ctx, deleteLoginTokensForEmail, email)
+	return err
+}
+
 const deleteOldLoginTokens = `-- name: DeleteOldLoginTokens :exec
 DELETE FROM login_tokens WHERE expires_at <= ?
 `
@@ -123,6 +140,15 @@ DELETE FROM sessions WHERE token_hash = ?
 
 func (q *Queries) DeleteSession(ctx context.Context, tokenHash string) error {
 	_, err := q.db.ExecContext(ctx, deleteSession, tokenHash)
+	return err
+}
+
+const deleteUserSessions = `-- name: DeleteUserSessions :exec
+DELETE FROM sessions WHERE user_id = ?
+`
+
+func (q *Queries) DeleteUserSessions(ctx context.Context, userID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteUserSessions, userID)
 	return err
 }
 
@@ -145,11 +171,13 @@ SELECT u.id, u.email, u.name, u.role, u.created_at, u.notify_status, u.lang, s.e
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = ?1 AND s.expires_at > ?2
+  AND s.created_at > ?3
 `
 
 type GetSessionUserParams struct {
-	TokenHash string
-	Now       int64
+	TokenHash  string
+	Now        int64
+	MinCreated int64
 }
 
 type GetSessionUserRow struct {
@@ -164,7 +192,7 @@ type GetSessionUserRow struct {
 }
 
 func (q *Queries) GetSessionUser(ctx context.Context, arg GetSessionUserParams) (GetSessionUserRow, error) {
-	row := q.db.QueryRowContext(ctx, getSessionUser, arg.TokenHash, arg.Now)
+	row := q.db.QueryRowContext(ctx, getSessionUser, arg.TokenHash, arg.Now, arg.MinCreated)
 	var i GetSessionUserRow
 	err := row.Scan(
 		&i.ID,
@@ -262,7 +290,6 @@ const listUsers = `-- name: ListUsers :many
 SELECT id, email, name, role, created_at
 FROM users
 ORDER BY CASE WHEN role = 'admin' THEN 0 ELSE 1 END, created_at DESC
-LIMIT 200
 `
 
 type ListUsersRow struct {
@@ -394,12 +421,14 @@ func (q *Queries) UpdateUserName(ctx context.Context, arg UpdateUserNameParams) 
 const useLoginToken = `-- name: UseLoginToken :one
 UPDATE login_tokens SET used_at = ?1
 WHERE token_hash = ?2 AND used_at IS NULL AND expires_at > ?1
+  AND intent_hash IS NOT NULL AND intent_hash = ?3
 RETURNING email, lang
 `
 
 type UseLoginTokenParams struct {
-	Now       sql.NullInt64
-	TokenHash string
+	Now        sql.NullInt64
+	TokenHash  string
+	IntentHash sql.NullString
 }
 
 type UseLoginTokenRow struct {
@@ -408,7 +437,7 @@ type UseLoginTokenRow struct {
 }
 
 func (q *Queries) UseLoginToken(ctx context.Context, arg UseLoginTokenParams) (UseLoginTokenRow, error) {
-	row := q.db.QueryRowContext(ctx, useLoginToken, arg.Now, arg.TokenHash)
+	row := q.db.QueryRowContext(ctx, useLoginToken, arg.Now, arg.TokenHash, arg.IntentHash)
 	var i UseLoginTokenRow
 	err := row.Scan(&i.Email, &i.Lang)
 	return i, err

@@ -15,15 +15,18 @@ import s from './new.module.css'
 
 const DRAFT_KEY = 'wada_new_draft'
 
+// Keep each account's draft separate on a shared browser; guests share one.
+const draftKey = (userID?: number) => (userID ? `${DRAFT_KEY}:${userID}` : DRAFT_KEY)
+
 interface Draft {
   title: string
   body: string
   categoryId: string
 }
 
-function loadDraft(): Draft | null {
+function loadDraft(key: string): Draft | null {
   try {
-    const raw = localStorage.getItem(DRAFT_KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<Draft>
     if (typeof parsed.title !== 'string' && typeof parsed.body !== 'string') return null
@@ -37,21 +40,21 @@ function loadDraft(): Draft | null {
   }
 }
 
-function saveDraft(draft: Draft) {
+function saveDraft(key: string, draft: Draft) {
   try {
     if (!draft.title && !draft.body && !draft.categoryId) {
-      localStorage.removeItem(DRAFT_KEY)
+      localStorage.removeItem(key)
       return
     }
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft))
+    localStorage.setItem(key, JSON.stringify(draft))
   } catch {
     // ignore storage errors
   }
 }
 
-function clearDraft() {
+function clearDraft(key: string) {
   try {
-    localStorage.removeItem(DRAFT_KEY)
+    localStorage.removeItem(key)
   } catch {
     // ignore storage errors
   }
@@ -64,7 +67,8 @@ export function NewIdea() {
   const create = useCreatePost()
   const requestLink = useRequestLink()
 
-  const initialDraft = loadDraft()
+  const key = draftKey(me.user?.id)
+  const [initialDraft] = useState(() => loadDraft(key))
   const [title, setTitle] = useState(initialDraft?.title ?? '')
   const [body, setBody] = useState(initialDraft?.body ?? '')
   const [categoryId, setCategoryId] = useState(initialDraft?.categoryId ?? '')
@@ -74,17 +78,22 @@ export function NewIdea() {
   const [onBehalfName, setOnBehalfName] = useState('')
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [debounced, setDebounced] = useState('')
-  const { onPaste: onPasteImages } = useImageUpload(attachments, setAttachments, 3)
+  const imageUpload = useImageUpload(attachments, setAttachments, 3)
   const categories = me.site?.categories ?? []
 
   useEffect(() => {
-    saveDraft({ title, body, categoryId })
+    saveDraft(key, { title, body, categoryId })
   }, [title, body, categoryId])
 
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(title.trim()), 300)
     return () => clearTimeout(timer)
   }, [title])
+
+  // A restored draft can point at a topic an admin has since deleted.
+  useEffect(() => {
+    if (categoryId && !categories.some((c) => String(c.id) === categoryId)) setCategoryId('')
+  }, [categories, categoryId])
 
   const { data: similar = [] } = useQuery(similarQuery(debounced))
   useDocumentTitle(t('new.pageTitle'))
@@ -94,7 +103,7 @@ export function NewIdea() {
   }
 
   function discardDraft() {
-    clearDraft()
+    clearDraft(key)
     setTitle('')
     setBody('')
     setCategoryId('')
@@ -103,11 +112,15 @@ export function NewIdea() {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
+    if (create.isPending || requestLink.isPending || imageUpload.uploading > 0) return
     if (!me.user) {
-      saveDraft({ title, body, categoryId })
+      saveDraft(key, { title, body, categoryId })
       requestLink.mutate(
         { email, redirect: '/new?resume=1', lang: getLang() },
-        { onSuccess: () => navigate(buildUrl('/signin/check', { email })) },
+        {
+          onSuccess: () =>
+            navigate(buildUrl('/signin/check', { email, redirect: '/new?resume=1', intent: 'idea' })),
+        },
       )
       return
     }
@@ -123,7 +136,7 @@ export function NewIdea() {
       },
       {
         onSuccess: (p) => {
-          clearDraft()
+          clearDraft(key)
           navigate(`/p/${postParam(p)}`)
         },
       },
@@ -145,7 +158,7 @@ export function NewIdea() {
       <form
         className={`stack ${s.formCard}`}
         onSubmit={onSubmit}
-        onPaste={me.user ? onPasteImages : undefined}
+        onPaste={me.user ? imageUpload.onPaste : undefined}
       >
         {restored && (
           <div className={s.draftBanner} role="status">
@@ -228,7 +241,7 @@ export function NewIdea() {
         />
 
         {me.user ? (
-          <ImagePicker items={attachments} onChange={setAttachments} max={3} />
+          <ImagePicker upload={imageUpload} items={attachments} max={3} />
         ) : (
           <p className="muted small">{t('new.imagesNeedSignIn')}</p>
         )}
@@ -264,8 +277,12 @@ export function NewIdea() {
               </p>
             )}
             <div className={s.actions}>
-              <Button type="submit" loading={create.isPending} disabled={title.trim().length < 5}>
-                {t('new.submit')}
+              <Button
+                type="submit"
+                loading={create.isPending}
+                disabled={title.trim().length < 5 || imageUpload.uploading > 0}
+              >
+                {t(imageUpload.uploading > 0 ? 'images.uploading' : 'new.submit')}
               </Button>
             </div>
           </>

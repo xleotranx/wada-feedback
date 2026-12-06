@@ -9,11 +9,11 @@ SELECT * FROM attachments WHERE id = ?;
 -- name: ListPostAttachments :many
 SELECT * FROM attachments WHERE post_id = ? ORDER BY id;
 
--- name: ListCommentAttachmentsByPost :many
+-- name: ListCommentAttachmentsBetween :many
 SELECT a.*
 FROM attachments a
 JOIN comments c ON c.id = a.comment_id
-WHERE c.post_id = ?
+WHERE c.post_id = @post_id AND c.id >= @min_id AND c.id <= @max_id
 ORDER BY a.id;
 
 -- name: AttachToPost :execrows
@@ -28,6 +28,13 @@ WHERE id = ? AND uploader_id = ? AND post_id IS NULL AND comment_id IS NULL;
 
 -- name: DeleteAttachment :exec
 DELETE FROM attachments WHERE id = ?;
+
+-- name: ListAttachmentFilenames :many
+SELECT filename FROM attachments;
+
+-- name: DeleteOrphanAttachment :execrows
+DELETE FROM attachments
+WHERE id = ? AND post_id IS NULL AND comment_id IS NULL;
 
 -- name: DeletePostAttachment :execrows
 DELETE FROM attachments WHERE id = ? AND post_id = ?;

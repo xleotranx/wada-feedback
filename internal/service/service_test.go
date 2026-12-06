@@ -50,7 +50,7 @@ func (f *fakeWebhook) Send(_ context.Context, targetURL, secret string, ev webho
 	return nil
 }
 
-var linkRe = regexp.MustCompile(`https?://\S+/api/auth/verify\?(\S+)`)
+var linkRe = regexp.MustCompile(`https?://\S+/signin/check#(\S+)`)
 
 func (f *fakeMail) lastToken(t *testing.T) string {
 	t.Helper()
@@ -98,13 +98,20 @@ func newTestService(t *testing.T) (*service.Service, *fakeMail) {
 	return svc, fm
 }
 
+func requestLink(t *testing.T, svc *service.Service, fm *fakeMail, email, redirect, lang string) (token, intent string) {
+	t.Helper()
+	intent, err := svc.RequestLink(context.Background(), email, redirect, lang)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fm.lastToken(t), intent
+}
+
 func signIn(t *testing.T, svc *service.Service, fm *fakeMail, email string) *service.User {
 	t.Helper()
 	ctx := context.Background()
-	if err := svc.RequestLink(ctx, email, "/", "en"); err != nil {
-		t.Fatal(err)
-	}
-	_, u, _, err := svc.VerifyLink(ctx, fm.lastToken(t))
+	token, intent := requestLink(t, svc, fm, email, "/", "en")
+	_, u, _, err := svc.VerifyLink(ctx, token, intent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,16 +137,14 @@ func TestMagicLinkAndRoles(t *testing.T) {
 	}
 
 	// Regular user is a member; link works only once.
-	if err := svc.RequestLink(ctx, "lan@example.com", "/new", "en"); err != nil {
-		t.Fatal(err)
-	}
-	tok := fm.lastToken(t)
-	sess, u, isNew, err := svc.VerifyLink(ctx, tok)
+	tok, intent := requestLink(t, svc, fm, "lan@example.com", "/new", "en")
+	sess, u, isNew, err := svc.VerifyLink(ctx, tok, intent)
 	if err != nil || !isNew || u.IsAdmin {
 		t.Fatalf("verify: isNew=%v admin=%v err=%v", isNew, u.IsAdmin, err)
 	}
-	// Replaying the same token fails.
-	_, _, _, err = svc.VerifyLink(ctx, tok)
+	// Replaying the same token, or using it without the requesting browser,
+	// fails.
+	_, _, _, err = svc.VerifyLink(ctx, tok, intent)
 	assertCode(t, err, "invalid_link")
 
 	// Session resolves and can be logged out.
@@ -155,12 +160,9 @@ func TestMagicLinkAndRoles(t *testing.T) {
 	}
 
 	// Expired link is rejected.
-	if err := svc.RequestLink(ctx, "lan@example.com", "/", "en"); err != nil {
-		t.Fatal(err)
-	}
-	tok = fm.lastToken(t)
+	tok, intent = requestLink(t, svc, fm, "lan@example.com", "/", "en")
 	svc.Now = func() time.Time { return time.Now().Add(20 * time.Minute) }
-	_, _, _, err = svc.VerifyLink(ctx, tok)
+	_, _, _, err = svc.VerifyLink(ctx, tok, intent)
 	assertCode(t, err, "invalid_link")
 }
 
@@ -212,17 +214,9 @@ func TestFreePlanAdminSeatLimit(t *testing.T) {
 		t.Fatalf("settings plan = %+v", settings)
 	}
 
-	// A bootstrap admin cannot bypass the cap by signing in again.
-	if _, err := svc.SetUserRole(ctx, boss, boss.ID, false); err != nil {
-		t.Fatal(err)
-	}
-	firstAgain := signIn(t, svc, fm, "one@acme.com")
-	if _, err := svc.SetUserRole(ctx, firstAgain, second.ID, true); err != nil {
-		t.Fatal(err)
-	}
-	again := signIn(t, svc, fm, "boss@acme.com")
-	if again.IsAdmin {
-		t.Fatal("bootstrap sign-in exceeded the admin cap")
+	// A bootstrap admin is permanent, so it cannot free a seat by demotion.
+	if _, err := svc.SetUserRole(ctx, boss, boss.ID, false); !errors.Is(err, service.ErrBootstrapAdmin) {
+		t.Fatalf("demote bootstrap admin: %v", err)
 	}
 	var admins int
 	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM users WHERE role = 'admin'`).Scan(&admins); err != nil {
@@ -424,7 +418,7 @@ func TestSetStatusWithPublish(t *testing.T) {
 		t.Fatalf("publish status: post=%+v report=%+v err=%v", p, report, err)
 	}
 	cl, err := svc.Changelog(ctx)
-	if err != nil || len(cl) != 1 || cl[0].ID != p.ID {
+	if err != nil || len(cl.Posts) != 1 || cl.Posts[0].ID != p.ID {
 		t.Fatalf("changelog after publish: %+v err=%v", cl, err)
 	}
 
@@ -516,7 +510,7 @@ func TestResponseOnlyUpdateNotifies(t *testing.T) {
 	if len(fw.events) != beforeEvents {
 		t.Fatalf("response-only update should not emit a status webhook: %+v", fw.events[beforeEvents:])
 	}
-	page, err := svc.Notifications(ctx, lan)
+	page, err := svc.Notifications(ctx, lan, 0)
 	if err != nil || page.Unread != 1 || len(page.Notifications) != 1 ||
 		page.Notifications[0].Kind != "status" || page.Notifications[0].Status != "" {
 		t.Fatalf("response notification: %+v err=%v", page, err)
@@ -533,7 +527,7 @@ func TestResponseOnlyUpdateNotifies(t *testing.T) {
 	if got := len(fm.sent) - beforeMail; got != 0 {
 		t.Fatalf("no-op save sent %d emails", got)
 	}
-	if page, err := svc.Notifications(ctx, lan); err != nil || page.Unread != 1 {
+	if page, err := svc.Notifications(ctx, lan, 0); err != nil || page.Unread != 1 {
 		t.Fatalf("no-op save changed notifications: %+v err=%v", page, err)
 	}
 
@@ -798,14 +792,15 @@ func TestLanguageFollowsTheAccount(t *testing.T) {
 	svc, fm := newTestService(t)
 	ctx := context.Background()
 
-	if err := svc.RequestLink(ctx, "lan@example.com", "/", "vi"); err != nil {
+	intent, err := svc.RequestLink(ctx, "lan@example.com", "/", "vi")
+	if err != nil {
 		t.Fatal(err)
 	}
 	signInMail := fm.sent[len(fm.sent)-1]
 	if !strings.Contains(signInMail.Subject, "Liên kết đăng nhập") || !strings.Contains(signInMail.Body, "Xin chào") {
 		t.Fatalf("sign-in email not in Vietnamese: %+v", signInMail)
 	}
-	_, lan, _, err := svc.VerifyLink(ctx, fm.lastToken(t))
+	_, lan, _, err := svc.VerifyLink(ctx, fm.lastToken(t), intent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -867,12 +862,13 @@ func TestNotificationOptOut(t *testing.T) {
 	if got := len(fm.sent) - before; got != 2 {
 		t.Fatalf("status change sent %d emails, want 2", got)
 	}
-	link := regexp.MustCompile(`/api/unsubscribe\?u=(\d+)&token=([0-9a-f]+)`)
+	link := regexp.MustCompile(`/unsubscribed#token=([0-9a-f]+)&u=(\d+)`)
 	m := link.FindStringSubmatch(fm.sent[len(fm.sent)-1].Body)
 	if m == nil {
 		t.Fatalf("no unsubscribe link in body: %s", fm.sent[len(fm.sent)-1].Body)
 	}
-	id, _ := strconv.ParseInt(m[1], 10, 64)
+	id, _ := strconv.ParseInt(m[2], 10, 64)
+	unsubToken := m[1]
 
 	// A forged token is rejected and changes nothing.
 	if err := svc.Unsubscribe(ctx, id, "deadbeef"); !errors.Is(err, service.ErrInvalidUnsub) {
@@ -884,7 +880,7 @@ func TestNotificationOptOut(t *testing.T) {
 	}
 
 	// The real link works, and only that user stops receiving mail.
-	if err := svc.Unsubscribe(ctx, id, m[2]); err != nil {
+	if err := svc.Unsubscribe(ctx, id, unsubToken); err != nil {
 		t.Fatal(err)
 	}
 	before = len(fm.sent)
@@ -916,10 +912,8 @@ func TestNotifyFlagComesFromSession(t *testing.T) {
 	svc, fm := newTestService(t)
 	ctx := context.Background()
 	signIn(t, svc, fm, "lan@example.com")
-	if err := svc.RequestLink(ctx, "lan@example.com", "/", "en"); err != nil {
-		t.Fatal(err)
-	}
-	sess, _, _, err := svc.VerifyLink(ctx, fm.lastToken(t))
+	tok, intent := requestLink(t, svc, fm, "lan@example.com", "/", "en")
+	sess, _, _, err := svc.VerifyLink(ctx, tok, intent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1082,9 +1076,9 @@ func TestAttachmentsLifecycle(t *testing.T) {
 	if err != nil || len(c.Attachments) != 1 {
 		t.Fatalf("comment with attachment: %+v err=%v", c, err)
 	}
-	cs, err := svc.ListComments(ctx, post.ID)
-	if err != nil || len(cs) != 1 || len(cs[0].Attachments) != 1 {
-		t.Fatalf("list comments attachments: %+v err=%v", cs, err)
+	page, err := svc.ListComments(ctx, post.ID, 0)
+	if err != nil || len(page.Comments) != 1 || len(page.Comments[0].Attachments) != 1 {
+		t.Fatalf("list comments attachments: %+v err=%v", page, err)
 	}
 
 	// Deleting the post cleans up attached files on disk.
@@ -1193,14 +1187,15 @@ func TestCategoriesSettingsAndMultiAdmin(t *testing.T) {
 	if u, err := svc2.SetUserRole(ctx, a1, mem.ID, true); err != nil || !u.IsAdmin {
 		t.Fatalf("promote: %+v err=%v", u, err)
 	}
-	if _, err := svc2.SetUserRole(ctx, a1, a2.ID, false); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := svc2.SetUserRole(ctx, a1, mem.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc2.SetUserRole(ctx, a1, a1.ID, false); !errors.Is(err, service.ErrLastAdmin) {
-		t.Fatalf("demote last admin: %v", err)
+	// ADMIN_EMAIL admins are permanent until the address is removed and the
+	// server restarted, so a UI demotion cannot be undone by the next sign-in.
+	for _, target := range []int64{a1.ID, a2.ID} {
+		if _, err := svc2.SetUserRole(ctx, a1, target, false); !errors.Is(err, service.ErrBootstrapAdmin) {
+			t.Fatalf("demote bootstrap admin %d: %v", target, err)
+		}
 	}
 
 	// Categories CRUD + filtering + recategorize preserves official response.
@@ -1343,7 +1338,7 @@ func TestStatusesCRUDAndRemap(t *testing.T) {
 		t.Fatalf("filter by kind: %+v err=%v", allPlanned, err)
 	}
 
-	notifications, err := svc.Notifications(ctx, minh)
+	notifications, err := svc.Notifications(ctx, minh, 0)
 	if err != nil || len(notifications.Notifications) == 0 {
 		t.Fatalf("notifications: %+v err=%v", notifications, err)
 	}
@@ -1360,7 +1355,7 @@ func TestStatusesCRUDAndRemap(t *testing.T) {
 	if err != nil || p.StatusName != "Q1 roadmap" || p.Status != service.Status(next.Slug) {
 		t.Fatalf("rename should show on the idea: %+v err=%v", p, err)
 	}
-	notifications, err = svc.Notifications(ctx, minh)
+	notifications, err = svc.Notifications(ctx, minh, 0)
 	if err != nil || notifications.Notifications[0].StatusName != "Q1 roadmap" {
 		t.Fatalf("rename should show in the inbox: %+v err=%v", notifications, err)
 	}
@@ -1382,7 +1377,7 @@ func TestStatusesCRUDAndRemap(t *testing.T) {
 	if err != nil || p.Status != service.StatusPlanned || p.StatusKind != service.KindPlanned || p.StatusName != "" {
 		t.Fatalf("delete should move ideas: %+v err=%v", p, err)
 	}
-	notifications, err = svc.Notifications(ctx, minh)
+	notifications, err = svc.Notifications(ctx, minh, 0)
 	if err != nil || notifications.Notifications[0].Status != service.StatusPlanned {
 		t.Fatalf("delete should move inbox rows: %+v err=%v", notifications, err)
 	}
@@ -1433,7 +1428,7 @@ func TestCustomDoneStatusPublishesChangelog(t *testing.T) {
 		t.Fatalf("publish custom done: %+v report=%+v err=%v", p, report, err)
 	}
 	changelog, err := svc.Changelog(ctx)
-	if err != nil || len(changelog) != 1 || changelog[0].StatusName != "Shipped" {
+	if err != nil || len(changelog.Posts) != 1 || changelog.Posts[0].StatusName != "Shipped" {
 		t.Fatalf("changelog: %+v err=%v", changelog, err)
 	}
 
@@ -1443,7 +1438,7 @@ func TestCustomDoneStatusPublishesChangelog(t *testing.T) {
 		t.Fatal(err)
 	}
 	changelog, err = svc.Changelog(ctx)
-	if err != nil || len(changelog) != 1 || changelog[0].Status != service.Status(shipped.Slug) {
+	if err != nil || len(changelog.Posts) != 1 || changelog.Posts[0].Status != service.Status(shipped.Slug) {
 		t.Fatalf("changelog after remap: %+v err=%v", changelog, err)
 	}
 	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDeclined, ""); err != nil {
@@ -1523,13 +1518,20 @@ func TestMergeOnBehalfPrivateAndDomains(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	err = svc.RequestLink(ctx, "outsider@gmail.com", "/", "en")
-	assertCode(t, err, "domain_not_allowed")
-	if err := svc.RequestLink(ctx, "staff@acme.com", "/", "en"); err != nil {
-		t.Fatalf("allowed domain rejected: %v", err)
+	// A disallowed address gets the same success response as any other, but no
+	// email is sent and no intent cookie is issued.
+	before := len(fm.sent)
+	if intent, err := svc.RequestLink(ctx, "outsider@gmail.com", "/", "en"); err != nil || intent != "" {
+		t.Fatalf("disallowed domain: intent=%q err=%v", intent, err)
 	}
-	if err := svc.RequestLink(ctx, "boss@acme.com", "/", "en"); err != nil {
-		t.Fatalf("admin should bypass domain allowlist: %v", err)
+	if len(fm.sent) != before {
+		t.Fatal("disallowed domain sent an email")
+	}
+	if intent, err := svc.RequestLink(ctx, "staff@acme.com", "/", "en"); err != nil || intent == "" {
+		t.Fatalf("allowed domain rejected: intent=%q err=%v", intent, err)
+	}
+	if intent, err := svc.RequestLink(ctx, "boss@acme.com", "/", "en"); err != nil || intent == "" {
+		t.Fatalf("admin should bypass domain allowlist: intent=%q err=%v", intent, err)
 	}
 }
 
@@ -1605,10 +1607,11 @@ func TestStatusChangeReportsEmailDelivery(t *testing.T) {
 
 	signInWith := func(email string) *service.User {
 		t.Helper()
-		if err := svc.RequestLink(ctx, email, "/", "en"); err != nil {
+		intent, err := svc.RequestLink(ctx, email, "/", "en")
+		if err != nil {
 			t.Fatal(err)
 		}
-		_, u, _, err := svc.VerifyLink(ctx, fm.lastToken(t))
+		_, u, _, err := svc.VerifyLink(ctx, fm.lastToken(t), intent)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1699,7 +1702,7 @@ func TestChangelogPublishesOnlyShippedIdeas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].ID != p.ID || entries[0].Response != "Shipped in v1.2." {
+	if len(entries.Posts) != 1 || entries.Posts[0].ID != p.ID || entries.Posts[0].Response != "Shipped in v1.2." {
 		t.Fatalf("changelog = %+v", entries)
 	}
 
@@ -1714,7 +1717,7 @@ func TestChangelogPublishesOnlyShippedIdeas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 0 {
+	if len(entries.Posts) != 0 {
 		t.Fatalf("reopened idea still in changelog: %+v", entries)
 	}
 
@@ -1743,7 +1746,7 @@ func TestChangelogQueryRequiresDoneStatus(t *testing.T) {
 	if _, err := st.DB.ExecContext(ctx, `UPDATE posts SET changelog_published_at = unixepoch() WHERE id = ?`, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	if entries, err := svc.Changelog(ctx); err != nil || len(entries) != 0 {
+	if entries, err := svc.Changelog(ctx); err != nil || len(entries.Posts) != 0 {
 		t.Fatalf("non-done changelog = %+v err=%v", entries, err)
 	}
 	if _, err := svc.SetChangelogPublished(ctx, admin, p.ID, true); err == nil {
@@ -1788,7 +1791,7 @@ func TestFollowAndInAppNotifications(t *testing.T) {
 		user *service.User
 		want int
 	}{{lan, 1}, {bao, 1}, {minh, 0}, {admin, 0}} {
-		page, err := svc.Notifications(ctx, tc.user)
+		page, err := svc.Notifications(ctx, tc.user, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1810,14 +1813,14 @@ func TestFollowAndInAppNotifications(t *testing.T) {
 	if _, err := svc.CreateComment(ctx, minh, p.ID, "Can't wait for this.", nil); err != nil {
 		t.Fatal(err)
 	}
-	page, err := svc.Notifications(ctx, bao)
+	page, err := svc.Notifications(ctx, bao, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(page.Notifications) != 2 || page.Notifications[0].Kind != "comment" || page.Notifications[0].CommentAuthor != "Minh" {
 		t.Fatalf("comment notification: %+v", page.Notifications)
 	}
-	if page, _ := svc.Notifications(ctx, minh); len(page.Notifications) != 0 {
+	if page, _ := svc.Notifications(ctx, minh, 0); len(page.Notifications) != 0 {
 		t.Fatalf("commenter notified about own comment: %+v", page.Notifications)
 	}
 
@@ -1828,7 +1831,7 @@ func TestFollowAndInAppNotifications(t *testing.T) {
 	if err := svc.MarkNotificationsRead(ctx, bao); err != nil {
 		t.Fatal(err)
 	}
-	page, err = svc.Notifications(ctx, bao)
+	page, err = svc.Notifications(ctx, bao, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1836,7 +1839,7 @@ func TestFollowAndInAppNotifications(t *testing.T) {
 		t.Fatalf("after mark read: unread=%d %+v", page.Unread, page.Notifications)
 	}
 	// Reading one inbox must not clear another user's unread count.
-	if other, err := svc.Notifications(ctx, lan); err != nil || other.Unread != 2 {
+	if other, err := svc.Notifications(ctx, lan, 0); err != nil || other.Unread != 2 {
 		t.Fatalf("lan unread after bao read = %d err=%v", other.Unread, err)
 	}
 
@@ -1864,13 +1867,13 @@ func TestNotificationCleanupAndMergeFollowers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page, _ := svc.Notifications(ctx, lan); len(page.Notifications) != 1 {
+	if page, _ := svc.Notifications(ctx, lan, 0); len(page.Notifications) != 1 {
 		t.Fatalf("want one comment notification, got %+v", page.Notifications)
 	}
 	if err := svc.DeleteComment(ctx, minh, comment.ID); err != nil {
 		t.Fatal(err)
 	}
-	if page, _ := svc.Notifications(ctx, lan); len(page.Notifications) != 0 {
+	if page, _ := svc.Notifications(ctx, lan, 0); len(page.Notifications) != 0 {
 		t.Fatalf("deleted comment notification survived: %+v", page.Notifications)
 	}
 
@@ -1933,13 +1936,13 @@ func TestNotificationCleanupAndMergeFollowers(t *testing.T) {
 	if got, err := svc.GetPost(ctx, admin, source.ID); err != nil || got.ChangelogPublishedAt != nil {
 		t.Fatalf("merged source changelog timestamp = %v err=%v", got.ChangelogPublishedAt, err)
 	}
-	if entries, err := svc.Changelog(ctx); err != nil || len(entries) != 0 {
+	if entries, err := svc.Changelog(ctx); err != nil || len(entries.Posts) != 0 {
 		t.Fatalf("merged changelog = %+v err=%v", entries, err)
 	}
 	if _, err := svc.CreateComment(ctx, lan, target.ID, "Still interested.", nil); err != nil {
 		t.Fatal(err)
 	}
-	if page, _ := svc.Notifications(ctx, bao); len(page.Notifications) != 1 || page.Notifications[0].Kind != "comment" {
+	if page, _ := svc.Notifications(ctx, bao, 0); len(page.Notifications) != 1 || page.Notifications[0].Kind != "comment" {
 		t.Fatalf("merged follower notification = %+v", page.Notifications)
 	}
 }
@@ -1961,7 +1964,7 @@ func TestNotificationInboxLimitIsExplicit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	page, err := svc.Notifications(ctx, lan)
+	page, err := svc.Notifications(ctx, lan, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

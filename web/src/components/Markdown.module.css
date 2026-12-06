@@ -1,5 +1,6 @@
 .md {
   line-height: var(--lh-body);
+  overflow-wrap: anywhere;
 }
 
 .md > :first-child {

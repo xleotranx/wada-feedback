@@ -1,6 +1,9 @@
 package httpapi
 
-import "net/http"
+import (
+	"net/http"
+	"strconv"
+)
 
 func (h *Handler) ListComments(w http.ResponseWriter, r *http.Request) {
 	id, err := idParam(r)
@@ -8,12 +11,20 @@ func (h *Handler) ListComments(w http.ResponseWriter, r *http.Request) {
 		h.error(w, r, err)
 		return
 	}
-	cs, err := h.svc.ListComments(r.Context(), id)
+	var before int64
+	if raw := r.URL.Query().Get("before"); raw != "" {
+		before, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || before <= 0 {
+			writeError(w, http.StatusBadRequest, "invalid_cursor", "Invalid page cursor.")
+			return
+		}
+	}
+	page, err := h.svc.ListComments(r.Context(), id, before)
 	if err != nil {
 		h.error(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"comments": cs})
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (h *Handler) CreateComment(w http.ResponseWriter, r *http.Request) {

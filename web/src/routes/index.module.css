@@ -9,6 +9,7 @@
 
 .heroCopy {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .toolbar {

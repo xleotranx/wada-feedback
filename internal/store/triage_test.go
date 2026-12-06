@@ -128,3 +128,50 @@ func TestTriageCursorPagesAllBuckets(t *testing.T) {
 	})
 	check("ready", first.Ready, second.Ready, readyWant)
 }
+
+// A bucket with exactly limit rows is complete; it must not offer a cursor
+// that leads to an empty page.
+func TestTriageExactPageDoesNotAdvertiseMore(t *testing.T) {
+	st, err := Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	var userID int64
+	if err := st.DB.QueryRowContext(ctx, `INSERT INTO users (email) VALUES ('exact@example.com') RETURNING id`).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	insert := func(n int) {
+		t.Helper()
+		for i := 0; i < n; i++ {
+			if _, err := st.DB.ExecContext(ctx,
+				`INSERT INTO posts (author_id, title, status, response, comment_count) VALUES (?, 'Exact', 'open', '', 0)`,
+				userID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	params := TriageParams{ViewerID: userID, StaleBefore: time.Now().Unix(), Limit: 25}
+
+	insert(25)
+	page, err := st.Triage(ctx, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.New) != 25 {
+		t.Fatalf("new = %d, want 25", len(page.New))
+	}
+	if page.NewNext != nil || page.NeedsReplyNext != nil || page.StaleNext != nil || page.ReadyNext != nil {
+		t.Fatal("exact-size page advertised another page")
+	}
+
+	insert(1)
+	page, err = st.Triage(ctx, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.NewNext == nil {
+		t.Fatal("26 rows should advertise a second page")
+	}
+}

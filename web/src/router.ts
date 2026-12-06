@@ -1,5 +1,4 @@
-import { useEffect, useMemo } from 'react'
-import { useSearch } from 'wouter'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { t } from './i18n'
 
 /** Names the current page in the tab, so history entries and tabs tell routes apart. */
@@ -42,19 +41,41 @@ export function parseSearch(searchStr: string): Record<string, string> {
   return Object.fromEntries(new URLSearchParams(searchStr))
 }
 
+/** Parse a URL fragment such as "#u=1&token=x" into a plain object. */
+export function parseFragment(fragment: string): Record<string, string> {
+  const raw = fragment.startsWith('#') ? fragment.slice(1) : fragment
+  return raw ? Object.fromEntries(new URLSearchParams(raw)) : {}
+}
+
 /** Reactive parsed query parameters for the current route. */
+const SEARCH_EVENTS = ['popstate', 'pushState', 'replaceState', 'hashchange'] as const
+
+function subscribeSearch(onChange: () => void) {
+  for (const event of SEARCH_EVENTS) window.addEventListener(event, onChange)
+  return () => {
+    for (const event of SEARCH_EVENTS) window.removeEventListener(event, onChange)
+  }
+}
+
+// Read location.search raw: wouter's useSearch() pre-decodes it, so a redirect
+// value that is itself percent-encoded would be decoded twice.
+const rawSearch = () => window.location.search
+
 export function useSearchParams(): Record<string, string> {
-  const raw = useSearch()
+  const raw = useSyncExternalStore(subscribeSearch, rawSearch, () => '')
   return useMemo(() => parseSearch(raw), [raw])
 }
 
-/** Only allow same-site relative paths (mirrors Go service.SafeRedirect). */
+/** Only allow same-site relative paths (matches Go service.SafeRedirect). */
 export function safeRedirect(raw: unknown): string | undefined {
   if (
     typeof raw !== 'string' ||
+    // Browsers strip tabs/newlines while resolving a URL, so "/\t/evil.com"
+    // would become the protocol-relative "//evil.com".
+    /[\u0000-\u001f\u007f]/.test(raw) ||
     !raw.startsWith('/') ||
     raw.startsWith('//') ||
-    raw.startsWith('/\\') ||
+    raw.includes('\\') ||
     raw.startsWith('/api/')
   ) {
     return undefined

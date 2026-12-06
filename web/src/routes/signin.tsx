@@ -39,7 +39,8 @@ export function SignIn() {
     requestLink.mutate(
       { email, redirect, lang: getLang() },
       {
-        onSuccess: () => navigate(buildUrl('/signin/check', { email })),
+        onSuccess: () =>
+          navigate(buildUrl('/signin/check', { email, redirect, intent: params.intent })),
       },
     )
   }
@@ -72,7 +73,10 @@ export function SignIn() {
             autoComplete="email"
             placeholder={t('signin.emailPlaceholder')}
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value)
+              if (requestLink.error) requestLink.reset()
+            }}
             error={requestLink.error?.message}
             required
             autoFocus

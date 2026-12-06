@@ -6,7 +6,7 @@ import {
   type InfiniteData,
   type QueryClient,
 } from '@tanstack/react-query'
-import { api } from './client'
+import { api, ApiError } from './client'
 import type { Lang } from '../i18n'
 import type {
   Activity,
@@ -15,7 +15,9 @@ import type {
   Attachment,
   BoardSearch,
   Category,
+  ChangelogPage,
   Comment,
+  CommentPage,
   FollowResult,
   ImportReport,
   Me,
@@ -40,6 +42,17 @@ export const meQuery = queryOptions({
   staleTime: 5 * 60_000,
 })
 
+/** A 401 means the cached user is stale; refetch `/me` so the header and gates catch up. */
+export function refreshSessionOnUnauthorized(
+  qc: QueryClient,
+  error: unknown,
+  queryKey?: readonly unknown[],
+) {
+  if (error instanceof ApiError && error.status === 401 && queryKey?.[0] !== 'me') {
+    void qc.invalidateQueries({ queryKey: ['me'] })
+  }
+}
+
 export const postsQuery = (s: BoardSearch) =>
   infiniteQueryOptions({
     queryKey: ['posts', s],
@@ -55,9 +68,11 @@ export const postQuery = (id: number) =>
   })
 
 export const commentsQuery = (postId: number) =>
-  queryOptions({
+  infiniteQueryOptions({
     queryKey: ['comments', postId],
-    queryFn: () => api.get<{ comments: Comment[] }>(`/posts/${postId}/comments`).then((r) => r.comments),
+    queryFn: ({ pageParam }) => api.get<CommentPage>(`/posts/${postId}/comments`, { before: pageParam }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.next,
   })
 
 export const similarQuery = (q: string) =>
@@ -75,12 +90,14 @@ export const roadmapQuery = queryOptions({
 
 export const changelogQuery = queryOptions({
   queryKey: ['changelog'],
-  queryFn: () => api.get<{ posts: Post[] }>('/changelog').then((r) => r.posts),
+  queryFn: () => api.get<ChangelogPage>('/changelog'),
 })
 
-export const notificationsQuery = queryOptions({
+export const notificationsQuery = infiniteQueryOptions({
   queryKey: ['notifications'],
-  queryFn: () => api.get<NotificationPage>('/notifications'),
+  queryFn: ({ pageParam }) => api.get<NotificationPage>('/notifications', { before: pageParam }),
+  initialPageParam: undefined as string | undefined,
+  getNextPageParam: (last) => last.next,
 })
 
 export const activityQuery = queryOptions({
@@ -272,7 +289,13 @@ export function useCreateComment(postId: number) {
     mutationFn: (input: { body: string; attachmentIds?: number[] }) =>
       api.post<Comment>(`/posts/${postId}/comments`, input),
     onSuccess: (c) => {
-      qc.setQueryData<Comment[]>(['comments', postId], (cs) => [...(cs ?? []), c])
+      qc.setQueryData<InfiniteData<CommentPage>>(['comments', postId], (data) => {
+        const first = data?.pages[0]
+        if (!data || !first) return data
+        const pages = data.pages.slice()
+        pages[0] = { ...first, comments: [...first.comments, c] }
+        return { ...data, pages }
+      })
       patchPost(qc, postId, (p) => ({ ...p, comments: p.comments + 1 }))
       qc.invalidateQueries({ queryKey: ['admin', 'triage'] })
     },
@@ -284,7 +307,17 @@ export function useDeleteComment(postId: number) {
   return useMutation({
     mutationFn: (id: number) => api.del<void>(`/comments/${id}`),
     onSuccess: (_r, id) => {
-      qc.setQueryData<Comment[]>(['comments', postId], (cs) => cs?.filter((c) => c.id !== id))
+      qc.setQueryData<InfiniteData<CommentPage>>(['comments', postId], (data) =>
+        data
+          ? {
+              ...data,
+              pages: data.pages.map((page) => ({
+                ...page,
+                comments: page.comments.filter((c) => c.id !== id),
+              })),
+            }
+          : data,
+      )
       patchPost(qc, postId, (p) => ({ ...p, comments: Math.max(0, p.comments - 1) }))
       qc.invalidateQueries({ queryKey: ['notifications'] })
       qc.invalidateQueries({ queryKey: ['admin', 'triage'] })
@@ -299,8 +332,17 @@ export function useMarkNotificationsRead() {
   return useMutation({
     mutationFn: () => api.post<{ unread: number }>('/notifications/read'),
     onSuccess: () =>
-      qc.setQueryData<NotificationPage>(['notifications'], (d) =>
-        d ? { ...d, unread: 0, notifications: d.notifications.map((n) => ({ ...n, read: true })) } : d,
+      qc.setQueryData<InfiniteData<NotificationPage>>(['notifications'], (data) =>
+        data
+          ? {
+              ...data,
+              pages: data.pages.map((page) => ({
+                ...page,
+                unread: 0,
+                notifications: page.notifications.map((n) => ({ ...n, read: true })),
+              })),
+            }
+          : data,
       ),
   })
 }
@@ -331,6 +373,14 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => api.post<{ ok: boolean }>('/auth/logout'),
     onSuccess: () => qc.clear(), // drop everything personalised (voted flags, etc.)
+  })
+}
+
+export function useLogoutAll() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<{ ok: boolean }>('/auth/logout-all'),
+    onSuccess: () => qc.clear(),
   })
 }
 
@@ -458,6 +508,9 @@ export function useSetUserRole() {
   return useMutation({
     mutationFn: ({ id, isAdmin }: { id: number; isAdmin: boolean }) =>
       api.patch<AdminUser>(`/admin/users/${id}/role`, { isAdmin }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'users'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin', 'users'] })
+      qc.invalidateQueries({ queryKey: ['me'] })
+    },
   })
 }

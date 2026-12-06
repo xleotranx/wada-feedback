@@ -6,8 +6,9 @@ import s from './Markdown.module.css'
 // fenced code, headings, lists, quotes, bold, italic, inline code, and links.
 // Raw HTML stays text, and only http(s) links become anchors.
 
-const INLINE_RE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g
-const LINK_RE = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/
+const INLINE_RE =
+  /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*|\[[^\]\n]+\]\(https?:\/\/(?:[^\s()]|\([^\s()]*\))+\))/gi
+const LINK_RE = /^\[([^\]]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)$/i
 
 function inline(text: string, key = 'i', autolink = true): ReactNode[] {
   const out: ReactNode[] = []

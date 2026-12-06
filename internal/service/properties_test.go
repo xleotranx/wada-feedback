@@ -230,11 +230,11 @@ func TestPropertyCommentCounters(t *testing.T) {
 				}
 			}
 			for id, postID := range postOf {
-				cs, err := svc.ListComments(ctx, postID)
+				page, err := svc.ListComments(ctx, postID, 0)
 				if err != nil {
 					t.Fatal(err)
 				}
-				for _, c := range cs {
+				for _, c := range page.Comments {
 					if c.ID == id {
 						t.Fatalf("comment %d still listed after deletion", id)
 					}

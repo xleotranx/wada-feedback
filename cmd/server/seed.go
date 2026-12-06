@@ -3,7 +3,11 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"os"
+	"strings"
+	"time"
 
 	"wada-feedback/internal/store"
 	"wada-feedback/internal/store/db"
@@ -11,6 +15,18 @@ import (
 
 // seed fills an empty database with demo data: `go run ./cmd/server seed`.
 func seed(ctx context.Context, st *store.Store) error {
+	env := strings.ToLower(strings.TrimSpace(os.Getenv("ENV")))
+	if env == "" {
+		env = "dev"
+	}
+	return seedEnv(ctx, st, env)
+}
+
+// seedEnv carries the already-normalized environment from config.Load.
+func seedEnv(ctx context.Context, st *store.Store, env string) error {
+	if env == "prod" {
+		return errors.New("refusing to seed demo data when ENV=prod")
+	}
 	var n int
 	if err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM posts`).Scan(&n); err != nil {
 		return err
@@ -20,17 +36,6 @@ func seed(ctx context.Context, st *store.Store) error {
 		return nil
 	}
 	names := []string{"Lan", "Minh", "Huy", "Thao", "Alex", "Sam"}
-	users := make([]int64, len(names))
-	for i, name := range names {
-		u, err := st.CreateUser(ctx, db.CreateUserParams{Email: fmt.Sprintf("demo%d@example.com", i+1), Role: "member"})
-		if err != nil {
-			return err
-		}
-		if _, err := st.UpdateUserName(ctx, db.UpdateUserNameParams{Name: name, ID: u.ID}); err != nil {
-			return err
-		}
-		users[i] = u.ID
-	}
 	posts := []struct {
 		title, body, status, response string
 		votes                         int
@@ -45,55 +50,84 @@ func seed(ctx context.Context, st *store.Store) error {
 		{"Bring back the old dashboard", "", "declined", "Thanks for the feedback. We're keeping the new dashboard, but we've added a compact view based on your comments.", 1, nil},
 		{"Keyboard shortcuts for common actions", "Power users would love shortcuts like N for new and / for search.", "open", "", 1, nil},
 	}
-	cats, err := st.ListCategories(ctx)
-	if err != nil {
-		return err
-	}
-	statuses, err := st.ListStatuses(ctx)
-	if err != nil {
-		return err
-	}
-	statusKey := map[string]string{}
-	for _, s := range statuses {
-		if _, ok := statusKey[s.Kind]; !ok {
-			statusKey[s.Kind] = s.Slug
+	// One transaction so a failure halfway leaves no demo users or posts behind.
+	err := st.Tx(ctx, func(q *db.Queries) error {
+		users := make([]int64, len(names))
+		for i, name := range names {
+			email := fmt.Sprintf("demo%d@example.com", i+1)
+			u, err := q.GetUserByEmail(ctx, email)
+			if errors.Is(err, sql.ErrNoRows) {
+				u, err = q.CreateUser(ctx, db.CreateUserParams{Email: email, Role: "member", Lang: "en"})
+				if err != nil {
+					return err
+				}
+			} else if err != nil {
+				return err
+			}
+			if u.Name == "" {
+				if u, err = q.UpdateUserName(ctx, db.UpdateUserNameParams{Name: name, ID: u.ID}); err != nil {
+					return err
+				}
+			}
+			users[i] = u.ID
 		}
-	}
-	var ideaCatID sql.NullInt64
-	if len(cats) > 0 {
-		ideaCatID = sql.NullInt64{Int64: cats[0].ID, Valid: true}
-	}
-	for i, p := range posts {
-		author := users[i%len(users)]
-		key := statusKey[p.status]
-		if key == "" {
-			key = p.status
-		}
-		id, err := st.CreatePost(ctx, db.CreatePostParams{
-			AuthorID: author, CategoryID: ideaCatID, Title: p.title, Body: p.body,
-			Status: p.status, StatusKey: sql.NullString{String: key, Valid: true},
-		})
+		cats, err := q.ListCategories(ctx)
 		if err != nil {
 			return err
 		}
-		for v := 0; v < p.votes && v < len(users); v++ {
-			if _, err := st.InsertVote(ctx, db.InsertVoteParams{PostID: id, UserID: users[(i+v)%len(users)]}); err != nil {
-				return err
-			}
-		}
-		for j, c := range p.comments {
-			if _, err := st.CreateComment(ctx, db.CreateCommentParams{PostID: id, AuthorID: users[(i+j+1)%len(users)], Body: c}); err != nil {
-				return err
-			}
-		}
-		if _, err := st.DB.ExecContext(ctx, `UPDATE posts SET status = ?, status_key = ?, response = ?,
-			vote_count = (SELECT COUNT(*) FROM votes WHERE post_id = ?),
-			comment_count = (SELECT COUNT(*) FROM comments WHERE post_id = ?),
-			created_at = unixepoch() - ? WHERE id = ?`,
-			p.status, key, p.response, id, id, (len(posts)-i)*86400, id); err != nil {
+		statuses, err := q.ListStatuses(ctx)
+		if err != nil {
 			return err
 		}
+		statusKey := map[string]string{}
+		for _, s := range statuses {
+			if _, ok := statusKey[s.Kind]; !ok {
+				statusKey[s.Kind] = s.Slug
+			}
+		}
+		var ideaCatID sql.NullInt64
+		if len(cats) > 0 {
+			ideaCatID = sql.NullInt64{Int64: cats[0].ID, Valid: true}
+		}
+		now := time.Now()
+		for i, p := range posts {
+			author := users[i%len(users)]
+			key := statusKey[p.status]
+			if key == "" {
+				key = p.status
+			}
+			createdAt := now.Add(-time.Duration(len(posts)-i) * 24 * time.Hour).Unix()
+			id, err := q.ImportPost(ctx, db.ImportPostParams{
+				AuthorID: author, CategoryID: ideaCatID,
+				Title: p.title, Body: p.body,
+				Status: p.status, StatusKey: sql.NullString{String: key, Valid: true},
+				Response: p.response, VoteCount: int64(p.votes),
+				CreatedAt: createdAt, UpdatedAt: createdAt,
+			})
+			if err != nil {
+				return err
+			}
+			for v := 0; v < p.votes && v < len(users); v++ {
+				if _, err := q.InsertVote(ctx, db.InsertVoteParams{PostID: id, UserID: users[(i+v)%len(users)]}); err != nil {
+					return err
+				}
+			}
+			for j, c := range p.comments {
+				if _, err := q.CreateComment(ctx, db.CreateCommentParams{PostID: id, AuthorID: users[(i+j+1)%len(users)], Body: c}); err != nil {
+					return err
+				}
+			}
+			if len(p.comments) > 0 {
+				if err := q.AddCommentCount(ctx, db.AddCommentCountParams{Delta: int64(len(p.comments)), ID: id}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	fmt.Printf("seeded %d users and %d posts\n", len(users), len(posts))
+	fmt.Printf("seeded %d users and %d posts\n", len(names), len(posts))
 	return nil
 }

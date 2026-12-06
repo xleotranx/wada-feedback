@@ -113,7 +113,8 @@ func TestImportIdeasAndComments(t *testing.T) {
 	if err != nil || got.Response != "We're on it." || got.Comments != 1 {
 		t.Fatalf("dark mode detail = %+v err=%v", got, err)
 	}
-	cs, err := svc.ListComments(ctx, dark.ID)
+	commentPage, err := svc.ListComments(ctx, dark.ID, 0)
+	cs := commentPage.Comments
 	if err != nil || len(cs) != 1 {
 		t.Fatalf("dark mode comments = %+v err=%v", cs, err)
 	}
@@ -263,7 +264,8 @@ func TestImportRealExportHeaders(t *testing.T) {
 	if !p.CreatedAt.Equal(time.Date(2025, 1, 5, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("created = %v", p.CreatedAt)
 	}
-	cs, err := svc.ListComments(ctx, p.ID)
+	commentPage, err := svc.ListComments(ctx, p.ID, 0)
+	cs := commentPage.Comments
 	if err != nil || len(cs) != 1 || cs[0].Body != "Please ship." || cs[0].Author.Name != "Lan" {
 		t.Fatalf("comments = %+v err=%v", cs, err)
 	}
@@ -338,7 +340,8 @@ func TestImportJoinedCommentColumns(t *testing.T) {
 	if err != nil || len(page.Posts) != 1 {
 		t.Fatalf("posts = %+v err=%v", page, err)
 	}
-	cs, err := svc.ListComments(ctx, page.Posts[0].ID)
+	commentPage, err := svc.ListComments(ctx, page.Posts[0].ID, 0)
+	cs := commentPage.Comments
 	if err != nil || len(cs) != 1 {
 		t.Fatalf("comments = %+v err=%v", cs, err)
 	}

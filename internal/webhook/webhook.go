@@ -12,9 +12,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -52,8 +55,48 @@ type HTTP struct {
 	client *http.Client
 }
 
-func NewHTTP() *HTTP {
-	return &HTTP{client: &http.Client{Timeout: 10 * time.Second}}
+// NewHTTP builds the sender. Private, loopback, and link-local destinations are
+// blocked at dial time unless allowPrivate is true, so an admin-configured URL
+// cannot reach the host network or cloud metadata. Set WEBHOOK_ALLOW_PRIVATE for
+// self-hosted n8n/Mattermost on localhost.
+func NewHTTP(allowPrivate ...bool) *HTTP {
+	allow := len(allowPrivate) > 0 && allowPrivate[0]
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	if !allow {
+		dialer.Control = func(_, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			ip := net.ParseIP(host)
+			if ip == nil || blockedIP(ip) {
+				return errors.New("webhook destination is not allowed")
+			}
+			return nil
+		}
+	}
+	return &HTTP{client: &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           dialer.DialContext,
+			ForceAttemptHTTP2:     true,
+			MaxIdleConns:          10,
+			IdleConnTimeout:       90 * time.Second,
+			TLSHandshakeTimeout:   10 * time.Second,
+			ExpectContinueTimeout: time.Second,
+		},
+		// A redirect would turn the signed POST into a bodyless GET on many
+		// servers (and could be used to reach an internal host). Fail instead.
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}}
+}
+
+func blockedIP(ip net.IP) bool {
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
 }
 
 func ValidateURL(raw string) error {
@@ -65,6 +108,19 @@ func ValidateURL(raw string) error {
 		return errors.New("webhook URL must be an http:// or https:// URL")
 	}
 	return nil
+}
+
+// redactURLError removes userinfo from the URL embedded in transport errors so
+// credentials in a webhook URL never reach the logs.
+func redactURLError(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		if u, perr := url.Parse(ue.URL); perr == nil && u.User != nil {
+			u.User = nil
+			ue.URL = u.String()
+		}
+	}
+	return err
 }
 
 func (h *HTTP) Send(ctx context.Context, targetURL, secret string, ev Event) error {
@@ -80,19 +136,24 @@ func (h *HTTP) Send(ctx context.Context, targetURL, secret string, ev Event) err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return fmt.Errorf("webhook request failed: %w", redactURLError(err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "wada-feedback-webhook/1.0")
 	req.Header.Set("X-Webhook-Event", ev.Type)
 	if secret != "" {
+		// Bind the signature to a timestamp so captured payloads cannot be
+		// replayed indefinitely. Receivers should reject old timestamps.
+		ts := strconv.FormatInt(time.Now().Unix(), 10)
+		req.Header.Set("X-Webhook-Timestamp", ts)
 		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write([]byte(ts + "."))
 		mac.Write(body)
 		req.Header.Set("X-Webhook-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	}
 	res, err := h.client.Do(req)
 	if err != nil {
-		return err
+		return fmt.Errorf("webhook request failed: %w", redactURLError(err))
 	}
 	defer res.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
@@ -110,14 +171,16 @@ type job struct {
 
 // Async dispatches webhook deliveries on a background worker goroutine.
 type Async struct {
-	next Sender
-	log  *slog.Logger
-	ch   chan job
-	wg   sync.WaitGroup
+	next   Sender
+	log    *slog.Logger
+	ch     chan job
+	wg     sync.WaitGroup
+	mu     sync.Mutex
+	closed bool
 }
 
 func NewAsync(next Sender, log *slog.Logger) *Async {
-	a := &Async{next: next, log: log, ch: make(chan job, 128)}
+	a := &Async{next: next, log: log, ch: make(chan job, 512)}
 	a.wg.Add(1)
 	go a.run()
 	return a
@@ -126,17 +189,40 @@ func NewAsync(next Sender, log *slog.Logger) *Async {
 func (a *Async) run() {
 	defer a.wg.Done()
 	for j := range a.ch {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		if err := a.next.Send(ctx, j.targetURL, j.secret, j.ev); err != nil {
-			a.log.Warn("webhook delivery failed", "event", j.ev.Type, "err", err)
+		a.deliver(j)
+	}
+}
+
+// deliver keeps a panicking sender from taking down the whole process.
+func (a *Async) deliver(j job) {
+	defer func() {
+		if r := recover(); r != nil {
+			a.log.Error("webhook sender panic", "event", j.ev.Type, "panic", r)
 		}
+	}()
+	for attempt := 0; attempt < 3; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err := a.next.Send(ctx, j.targetURL, j.secret, j.ev)
 		cancel()
+		if err == nil {
+			return
+		}
+		if attempt == 2 {
+			a.log.Warn("webhook delivery failed", "event", j.ev.Type, "err", err)
+			return
+		}
+		time.Sleep(time.Duration(attempt+1) * 200 * time.Millisecond)
 	}
 }
 
 func (a *Async) Send(_ context.Context, targetURL, secret string, ev Event) error {
 	if targetURL == "" {
 		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed {
+		return errors.New("webhook queue closed")
 	}
 	select {
 	case a.ch <- job{targetURL: targetURL, secret: secret, ev: ev}:
@@ -148,6 +234,13 @@ func (a *Async) Send(_ context.Context, targetURL, secret string, ev Event) erro
 }
 
 func (a *Async) Close() {
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return
+	}
+	a.closed = true
 	close(a.ch)
+	a.mu.Unlock()
 	a.wg.Wait()
 }

@@ -102,6 +102,7 @@ export function Board() {
       ) {
         return
       }
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
       e.preventDefault()
       searchRef.current?.focus()
     }
@@ -301,7 +302,11 @@ export function Board() {
           </div>
           {hasNextPage && (
             <div className={s.more}>
-              {isFetchNextPageError && <p className="error-text small">{t('board.loadMoreError')}</p>}
+              {isFetchNextPageError && (
+                <p className="error-text small" role="alert">
+                  {t('board.loadMoreError')}
+                </p>
+              )}
               <Button variant="secondary" loading={isFetchingNextPage} onClick={() => fetchNextPage()}>
                 {isFetchNextPageError ? t('errorBoundary.retry') : t('board.loadMore')}
               </Button>

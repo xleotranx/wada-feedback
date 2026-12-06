@@ -14,9 +14,11 @@
 }
 
 .brand {
+  min-width: 0;
   font-size: var(--fs-md);
   font-weight: 650;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .extLink {
@@ -27,6 +29,8 @@
 
 .tabs {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   padding: var(--sp-1);
   background: var(--surface);
   border: 1px solid var(--border);

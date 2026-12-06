@@ -13,7 +13,7 @@ function rng(seed: number) {
   }
 }
 
-const chars = ['/', '\\', 'a', 'Z', '0', ':', '.', '?', '#', ' ', '\n', '-', '_']
+const chars = ['/', '\\', 'a', 'Z', '0', ':', '.', '?', '#', ' ', '\n', '\t', '\r', '-', '_']
 function randomString(next: () => number, max: number): string {
   const n = Math.floor(next() * max)
   let out = ''
@@ -31,7 +31,9 @@ describe('safeRedirect properties', () => {
         expect(out.startsWith('/')).toBe(true)
         expect(out.startsWith('//')).toBe(false)
         expect(out.startsWith('/\\')).toBe(false)
+        expect(out.includes('\\')).toBe(false)
         expect(out.startsWith('/api/')).toBe(false)
+        expect(out).not.toMatch(/[\u0000-\u001f\u007f]/)
         expect(safeRedirect(out)).toBe(out)
       }
     }

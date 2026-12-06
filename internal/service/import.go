@@ -23,6 +23,7 @@ const (
 	maxImportTitleLen    = 200
 	maxImportBodyLen     = 20000
 	maxImportResponseLen = 5000
+	maxImportVotes       = 1_000_000_000 // keeps merged totals far from int64 overflow
 )
 
 const (
@@ -150,25 +151,32 @@ type importRow struct {
 	cells  []string
 }
 
-func readImportCSV(text string, aliases map[string]string, maxRows int) (map[string]int, []importRow, error) {
+func readImportCSV(text string, aliases map[string]string, maxRows int) (map[string]int, []importRow, []string, error) {
 	r := csv.NewReader(strings.NewReader(text))
 	r.FieldsPerRecord = -1
 	r.LazyQuotes = true
 	r.TrimLeadingSpace = true
 	headerRow, err := r.Read()
 	if err == io.EOF {
-		return nil, nil, fmt.Errorf("file is empty")
+		return nil, nil, nil, fmt.Errorf("file is empty")
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	header := map[string]int{}
+	var duplicates []string
+	seenDuplicate := map[string]bool{}
 	for i, cell := range headerRow {
 		key := normalizeImportHeader(cell)
 		if canonical, ok := aliases[key]; ok {
-			if _, exists := header[canonical]; !exists {
-				header[canonical] = i
+			if _, exists := header[canonical]; exists {
+				if !seenDuplicate[canonical] {
+					duplicates = append(duplicates, canonical)
+					seenDuplicate[canonical] = true
+				}
+				continue
 			}
+			header[canonical] = i
 		}
 	}
 	rows := make([]importRow, 0, 64)
@@ -178,18 +186,18 @@ func readImportCSV(text string, aliases map[string]string, maxRows int) (map[str
 			break
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if len(record) == 0 || importRowEmpty(record) {
 			continue
 		}
 		if len(rows) >= maxRows {
-			return nil, nil, errImportTooManyRows
+			return nil, nil, nil, errImportTooManyRows
 		}
 		line, _ := r.FieldPos(0)
 		rows = append(rows, importRow{number: line, cells: record})
 	}
-	return header, rows, nil
+	return header, rows, duplicates, nil
 }
 
 func importCell(header map[string]int, cells []string, key string) string {
@@ -235,8 +243,16 @@ func parseImportTime(raw string) (time.Time, bool) {
 	}
 	if n, err := strconv.ParseInt(raw, 10, 64); err == nil {
 		if n >= 1_000_000_000 {
-			if n > 1_000_000_000_000 {
-				n /= 1000
+			// Epoch exports show up in seconds, milliseconds, microseconds, or
+			// nanoseconds; pick the unit by magnitude instead of clamping the
+			// later ones to "now".
+			switch {
+			case n >= 100_000_000_000_000_000:
+				n /= 1_000_000_000
+			case n >= 100_000_000_000_000:
+				n /= 1_000_000
+			case n >= 100_000_000_000:
+				n /= 1_000
 			}
 			return time.Unix(n, 0).UTC(), true
 		}
@@ -258,29 +274,37 @@ func parseImportTime(raw string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func parseImportVotes(raw string) int64 {
+// parseImportVotes returns the count and whether the cell was usable. A
+// clamped or invalid value is reported by the caller as a warning.
+func parseImportVotes(raw string) (int64, bool) {
 	raw = strings.ReplaceAll(strings.TrimSpace(raw), ",", "")
 	if raw == "" {
-		return 0
+		return 0, true
 	}
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || n < 0 {
-		return 0
+		return 0, false
 	}
-	return n
+	if n > maxImportVotes {
+		return maxImportVotes, false
+	}
+	return n, true
 }
 
-func parseImportAuthor(email, name string) (string, string) {
+// parseImportAuthor drops an address it cannot verify instead of failing the
+// row, but tells the caller so the preview can warn about the lost link.
+func parseImportAuthor(email, name string) (string, string, bool) {
 	email = strings.TrimSpace(email)
+	valid := true
 	if email != "" {
 		if normalized, err := normalizeEmail(email); err == nil {
 			email = normalized
 		} else {
-			email = ""
+			email, valid = "", false
 		}
 	}
 	name = truncateRunes(cleanLine(name), maxNameLen)
-	return email, name
+	return email, name, valid
 }
 
 func parseImport(input ImportInput, now time.Time) (*importPlan, error) {
@@ -288,12 +312,15 @@ func parseImport(input ImportInput, now time.Time) (*importPlan, error) {
 	if strings.TrimSpace(input.Ideas) == "" {
 		return nil, invalid("invalid_import", "Choose an ideas CSV file first.")
 	}
-	header, rows, err := readImportCSV(input.Ideas, importIdeaAliases, maxImportIdeas)
+	header, rows, duplicates, err := readImportCSV(input.Ideas, importIdeaAliases, maxImportIdeas)
 	if errors.Is(err, errImportTooManyRows) {
 		return nil, invalid("import_too_large", fmt.Sprintf("Import at most %d ideas at a time.", maxImportIdeas))
 	}
 	if err != nil {
 		return nil, invalid("invalid_import", "The ideas CSV could not be read: "+err.Error())
+	}
+	for _, name := range duplicates {
+		plan.warn("ideas", 1, fmt.Sprintf("duplicate %s column ignored", name))
 	}
 	if _, ok := header["title"]; !ok {
 		return nil, invalid("invalid_import", "The ideas CSV needs a title column.")
@@ -319,19 +346,31 @@ func parseImport(input ImportInput, now time.Time) (*importPlan, error) {
 			plan.skip("ideas", line, fmt.Sprintf("response is longer than %d characters", maxImportResponseLen))
 			continue
 		}
-		email, name := parseImportAuthor(importCell(header, cells, "author_email"), importCell(header, cells, "author_name"))
+		email, name, emailValid := parseImportAuthor(importCell(header, cells, "author_email"), importCell(header, cells, "author_name"))
+		if !emailValid {
+			plan.warn("ideas", line, "author email is not valid; the idea will be imported without linking that address")
+		}
+		rawVotes := importCell(header, cells, "votes")
+		votes, votesValid := parseImportVotes(rawVotes)
+		if !votesValid && strings.TrimSpace(rawVotes) != "" {
+			plan.warn("ideas", line, fmt.Sprintf("vote count is invalid or out of range; using %d", votes))
+		}
 		rawDate := importCell(header, cells, "created_at")
 		createdAt, ok := parseImportTime(rawDate)
 		if !ok && strings.TrimSpace(rawDate) != "" {
 			plan.warn("ideas", line, fmt.Sprintf("date %q not recognized; using the import time", strings.TrimSpace(rawDate)))
+		}
+		category := cleanLine(importCell(header, cells, "category"))
+		if runeLen(category) > maxCategoryNameLen {
+			plan.warn("ideas", line, fmt.Sprintf("category is longer than %d characters; it will be truncated", maxCategoryNameLen))
 		}
 		plan.ideas = append(plan.ideas, importIdea{
 			line:        line,
 			title:       title,
 			body:        body,
 			status:      truncateRunes(cleanLine(importCell(header, cells, "status")), 80),
-			category:    truncateRunes(cleanLine(importCell(header, cells, "category")), maxCategoryNameLen),
-			votes:       parseImportVotes(importCell(header, cells, "votes")),
+			category:    truncateRunes(category, maxCategoryNameLen),
+			votes:       votes,
 			authorEmail: email,
 			authorName:  name,
 			response:    response,
@@ -351,12 +390,15 @@ func parseImport(input ImportInput, now time.Time) (*importPlan, error) {
 	}
 
 	if strings.TrimSpace(input.Comments) != "" {
-		header, rows, err = readImportCSV(input.Comments, importCommentAliases, maxImportComments)
+		header, rows, duplicates, err = readImportCSV(input.Comments, importCommentAliases, maxImportComments)
 		if errors.Is(err, errImportTooManyRows) {
 			return nil, invalid("import_too_large", fmt.Sprintf("Import at most %d comments at a time.", maxImportComments))
 		}
 		if err != nil {
 			return nil, invalid("invalid_import", "The comments CSV could not be read: "+err.Error())
+		}
+		for _, name := range duplicates {
+			plan.warn("comments", 1, fmt.Sprintf("duplicate %s column ignored", name))
 		}
 		if _, ok := header["post_title"]; !ok {
 			return nil, invalid("invalid_import", "The comments CSV needs a post_title column.")
@@ -372,6 +414,10 @@ func parseImport(input ImportInput, now time.Time) (*importPlan, error) {
 				plan.skip("comments", line, "post_title is required")
 				continue
 			}
+			if runeLen(postTitle) > maxImportTitleLen {
+				plan.skip("comments", line, fmt.Sprintf("post_title is longer than %d characters", maxImportTitleLen))
+				continue
+			}
 			if body == "" {
 				plan.skip("comments", line, "comment body is required")
 				continue
@@ -380,7 +426,10 @@ func parseImport(input ImportInput, now time.Time) (*importPlan, error) {
 				plan.skip("comments", line, fmt.Sprintf("comment is longer than %d characters", maxCommentLen))
 				continue
 			}
-			email, name := parseImportAuthor(importCell(header, cells, "author_email"), importCell(header, cells, "author_name"))
+			email, name, emailValid := parseImportAuthor(importCell(header, cells, "author_email"), importCell(header, cells, "author_name"))
+			if !emailValid {
+				plan.warn("comments", line, "author email is not valid; the comment will be imported without linking that address")
+			}
 			rawDate := importCell(header, cells, "created_at")
 			at, ok := parseImportTime(rawDate)
 			if !ok && strings.TrimSpace(rawDate) != "" {
@@ -444,11 +493,12 @@ type importResolver struct {
 	kindFirst     map[string]db.Status
 	defaultStatus db.Status
 
-	categoryByName map[string]db.Category
-	categoryBySlug map[string]db.Category
-	categoryPos    int64
-	newCategories  []string
-	newCategorySet map[string]bool
+	categoryByName    map[string]db.Category
+	categoryBySlug    map[string]db.Category
+	categoryPos       int64
+	newCategories     []string
+	newCategorySet    map[string]bool
+	usedCategorySlugs map[string]bool
 
 	userCache         map[string]db.User
 	categoriesCreated int
@@ -465,6 +515,7 @@ func newImportResolver(ctx context.Context, q *db.Queries, create bool) (*import
 		statusBySlug: map[string]db.Status{}, statusByName: map[string]db.Status{}, kindFirst: map[string]db.Status{},
 		categoryByName: map[string]db.Category{}, categoryBySlug: map[string]db.Category{},
 		newCategorySet: map[string]bool{}, userCache: map[string]db.User{},
+		usedCategorySlugs: map[string]bool{},
 	}
 	for _, row := range rows {
 		s := db.Status{Slug: row.Slug, Name: row.Name, Kind: row.Kind, Position: row.Position}
@@ -491,6 +542,7 @@ func newImportResolver(ctx context.Context, q *db.Queries, create bool) (*import
 	for _, c := range cats {
 		r.categoryByName[strings.ToLower(c.Name)] = c
 		r.categoryBySlug[strings.ToLower(c.Slug)] = c
+		r.usedCategorySlugs[strings.ToLower(c.Slug)] = true
 	}
 	return r, nil
 }
@@ -543,14 +595,7 @@ func (r *importResolver) category(ctx context.Context, raw string) (sql.NullInt6
 		return sql.NullInt64{}, nil
 	}
 	slug := base
-	for suffix := 2; ; suffix++ {
-		_, err := r.q.GetCategoryBySlug(ctx, slug)
-		if isNoRows(err) {
-			break
-		}
-		if err != nil {
-			return sql.NullInt64{}, err
-		}
+	for suffix := 2; r.usedCategorySlugs[slug]; suffix++ {
 		slug = base + "-" + strconv.Itoa(suffix)
 	}
 	created, err := r.q.CreateCategory(ctx, db.CreateCategoryParams{
@@ -562,7 +607,11 @@ func (r *importResolver) category(ctx context.Context, raw string) (sql.NullInt6
 	r.categoryPos++
 	r.categoriesCreated++
 	r.categoryByName[key] = created
-	r.categoryBySlug[strings.ToLower(created.Slug)] = created
+	r.usedCategorySlugs[slug] = true
+	// Do not index created categories by slug: a second new name that slugs to
+	// the same base ("C" / "C++") must get its own suffixed slug, not silently
+	// merge into the first. Preview never creates, so indexing here also made
+	// preview and import disagree.
 	return nullInt(created.ID), nil
 }
 
@@ -683,6 +732,7 @@ func (s *Service) Import(ctx context.Context, admin *User, in ImportInput) (*Imp
 	if err != nil {
 		return nil, err
 	}
+	now := s.Now()
 	matches, commentErrors := plan.commentMatches()
 	report := &ImportReport{
 		Skipped:      plan.skipped,
@@ -758,6 +808,9 @@ func (s *Service) Import(ctx context.Context, admin *User, in ImportInput) (*Imp
 			at := c.createdAt
 			if at.IsZero() {
 				at = postTimes[key].Add(time.Duration(commentSeq+1) * time.Second)
+				if at.After(now) {
+					at = now
+				}
 			}
 			commentSeq++
 			authorID, err := r.author(ctx, c.authorEmail, c.authorName)

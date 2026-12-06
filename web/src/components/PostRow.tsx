@@ -15,7 +15,7 @@ export function PostRow({ post }: { post: Post }) {
   const qc = useQueryClient()
   const prefetch = () => {
     void qc.prefetchQuery(postQuery(post.id))
-    void qc.prefetchQuery(commentsQuery(post.id))
+    void qc.prefetchInfiniteQuery(commentsQuery(post.id))
   }
 
   return (

@@ -156,10 +156,17 @@ JOIN posts p ON p.id = n.post_id
 LEFT JOIN comments c ON c.id = n.comment_id
 LEFT JOIN users u ON u.id = c.author_id
 LEFT JOIN statuses s ON s.slug = n.status
-WHERE n.user_id = ?
+WHERE n.user_id = ?1
+  AND (CAST(?2 AS INTEGER) = 0 OR n.id < ?2)
 ORDER BY n.created_at DESC, n.id DESC
-LIMIT 50
+LIMIT ?3
 `
+
+type ListNotificationsParams struct {
+	UserID int64
+	Before int64
+	Lim    int64
+}
 
 type ListNotificationsRow struct {
 	ID            int64
@@ -176,8 +183,8 @@ type ListNotificationsRow struct {
 	StatusKind    string
 }
 
-func (q *Queries) ListNotifications(ctx context.Context, userID int64) ([]ListNotificationsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listNotifications, userID)
+func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNotifications, arg.UserID, arg.Before, arg.Lim)
 	if err != nil {
 		return nil, err
 	}

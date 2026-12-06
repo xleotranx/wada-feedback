@@ -102,6 +102,19 @@ func (q *Queries) DeleteAttachment(ctx context.Context, id int64) error {
 	return err
 }
 
+const deleteOrphanAttachment = `-- name: DeleteOrphanAttachment :execrows
+DELETE FROM attachments
+WHERE id = ? AND post_id IS NULL AND comment_id IS NULL
+`
+
+func (q *Queries) DeleteOrphanAttachment(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteOrphanAttachment, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deletePostAttachment = `-- name: DeletePostAttachment :execrows
 DELETE FROM attachments WHERE id = ? AND post_id = ?
 `
@@ -140,6 +153,33 @@ func (q *Queries) GetAttachment(ctx context.Context, id int64) (Attachment, erro
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listAttachmentFilenames = `-- name: ListAttachmentFilenames :many
+SELECT filename FROM attachments
+`
+
+func (q *Queries) ListAttachmentFilenames(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listAttachmentFilenames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var filename string
+		if err := rows.Scan(&filename); err != nil {
+			return nil, err
+		}
+		items = append(items, filename)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAttachmentFilenamesByComment = `-- name: ListAttachmentFilenamesByComment :many
@@ -202,16 +242,22 @@ func (q *Queries) ListAttachmentFilenamesByPost(ctx context.Context, arg ListAtt
 	return items, nil
 }
 
-const listCommentAttachmentsByPost = `-- name: ListCommentAttachmentsByPost :many
+const listCommentAttachmentsBetween = `-- name: ListCommentAttachmentsBetween :many
 SELECT a.id, a.post_id, a.comment_id, a.uploader_id, a.filename, a.orig_name, a.mime, a.size_bytes, a.width, a.height, a.created_at
 FROM attachments a
 JOIN comments c ON c.id = a.comment_id
-WHERE c.post_id = ?
+WHERE c.post_id = ?1 AND c.id >= ?2 AND c.id <= ?3
 ORDER BY a.id
 `
 
-func (q *Queries) ListCommentAttachmentsByPost(ctx context.Context, postID int64) ([]Attachment, error) {
-	rows, err := q.db.QueryContext(ctx, listCommentAttachmentsByPost, postID)
+type ListCommentAttachmentsBetweenParams struct {
+	PostID int64
+	MinID  int64
+	MaxID  int64
+}
+
+func (q *Queries) ListCommentAttachmentsBetween(ctx context.Context, arg ListCommentAttachmentsBetweenParams) ([]Attachment, error) {
+	rows, err := q.db.QueryContext(ctx, listCommentAttachmentsBetween, arg.PostID, arg.MinID, arg.MaxID)
 	if err != nil {
 		return nil, err
 	}

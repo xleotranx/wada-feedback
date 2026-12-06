@@ -15,6 +15,7 @@
 .heading {
   min-width: 0;
   flex: 1;
+  overflow-wrap: anywhere;
 }
 
 .meta {
@@ -174,6 +175,13 @@
 
 .noComments {
   padding-block: var(--sp-4);
+  border-top: 1px solid var(--border);
+}
+
+.loadEarlier {
+  display: flex;
+  justify-content: center;
+  padding-block: var(--sp-3);
   border-top: 1px solid var(--border);
 }
 

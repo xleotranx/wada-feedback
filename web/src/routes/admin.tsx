@@ -50,16 +50,19 @@ export function AdminPage() {
   }
   if (!me.user.isAdmin) {
     return (
-      <EmptyState
-        title={t('error.forbidden')}
-        body={t('adminConsole.forbiddenBody')}
-        action={
-          <Link href="/" className="back">
-            <ArrowLeftIcon size={14} />
-            <span>{t('common.allIdeas')}</span>
-          </Link>
-        }
-      />
+      <>
+        <h1 className="visually-hidden">{t('adminConsole.pageTitle')}</h1>
+        <EmptyState
+          title={t('error.forbidden')}
+          body={t('adminConsole.forbiddenBody')}
+          action={
+            <Link href="/" className="back">
+              <ArrowLeftIcon size={14} />
+              <span>{t('common.allIdeas')}</span>
+            </Link>
+          }
+        />
+      </>
     )
   }
 
@@ -115,7 +118,9 @@ function AdminContent({
 
   function jump(id: string) {
     if (mobileNav.current) mobileNav.current.open = false
-    document.getElementById(id)?.scrollIntoView({ block: 'start' })
+    const target = document.getElementById(id)
+    target?.scrollIntoView({ block: 'start' })
+    target?.focus({ preventScroll: true })
     window.history.replaceState(null, '', `#${id}`)
     setActive(id)
   }
@@ -185,6 +190,7 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
   const [heroLead, setHeroLead] = useState(initial.heroLead)
   const [webhookUrl, setWebhookUrl] = useState(initial.webhookUrl)
   const [webhookSecret, setWebhookSecret] = useState('')
+  const [clearSecret, setClearSecret] = useState(false)
   const [notifyAdmins, setNotifyAdmins] = useState(initial.notifyAdminsNewPost)
   const [privateBoard, setPrivateBoard] = useState(initial.privateBoard)
   const [allowedDomains, setAllowedDomains] = useState(initial.allowedDomains)
@@ -193,7 +199,8 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
   const save = useUpdateAdminSettings()
   const testWh = useTestWebhook()
 
-  const webhookDirty = webhookUrl !== baseline.webhookUrl || webhookSecret.trim() !== ''
+  const webhookDirty =
+    webhookUrl !== baseline.webhookUrl || webhookSecret.trim() !== '' || clearSecret
   const dirty =
     siteName !== baseline.siteName ||
     heroTitle !== baseline.heroTitle ||
@@ -212,13 +219,18 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
+    if (save.isPending) return
     save.mutate(
       {
         siteName,
         heroTitle,
         heroLead,
         webhookUrl,
-        ...(webhookSecret.trim() ? { webhookSecret: webhookSecret.trim() } : {}),
+        ...(webhookSecret.trim()
+          ? { webhookSecret: webhookSecret.trim() }
+          : clearSecret
+            ? { webhookSecret: '' }
+            : {}),
         notifyAdminsNewPost: notifyAdmins,
         privateBoard,
         allowedDomains,
@@ -236,6 +248,7 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
           setAllowedDomains(next.allowedDomains)
           setEmbedOrigins(next.embedOrigins)
           setWebhookSecret('')
+          setClearSecret(false)
           toast.info(t('adminConsole.saved'))
         },
         onError: (err) => toast.error(err.message),
@@ -246,7 +259,7 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
   return (
     <form className={s.group} onSubmit={onSubmit}>
       <div className={s.formGroup}>
-        <section id="workspace" className={s.card} aria-labelledby="workspace-title">
+        <section id="workspace" className={s.card} tabIndex={-1} aria-labelledby="workspace-title">
           <h2 id="workspace-title" className={s.sectionTitle}>{t('adminConsole.branding')}</h2>
           <Input
             label={t('adminConsole.siteName')}
@@ -276,7 +289,7 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
           </div>
         </section>
 
-        <section id="notifications" className={s.card} aria-labelledby="notifications-title">
+        <section id="notifications" className={s.card} tabIndex={-1} aria-labelledby="notifications-title">
           <h2 id="notifications-title" className={s.sectionTitle}>{t('adminConsole.notifications')}</h2>
           <label className={s.toggle}>
             <input
@@ -301,9 +314,28 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
             type="password"
             placeholder={baseline.webhookSecretSet ? '••••••••' : ''}
             value={webhookSecret}
-            onChange={(e) => setWebhookSecret(e.target.value)}
+            onChange={(e) => {
+              setWebhookSecret(e.target.value)
+              if (e.target.value) setClearSecret(false)
+            }}
             hint={t('adminConsole.webhookSecretHint')}
+            disabled={clearSecret}
           />
+          {baseline.webhookSecretSet && (
+            <label className={s.toggle}>
+              <input
+                type="checkbox"
+                checked={clearSecret}
+                onChange={(e) => {
+                  setClearSecret(e.target.checked)
+                  if (e.target.checked) setWebhookSecret('')
+                }}
+              />
+              <span className={s.toggleText}>
+                <span>{t('adminConsole.webhookClear')}</span>
+              </span>
+            </label>
+          )}
           <div className={s.actions}>
             {webhookDirty && <span className="muted small">{t('adminConsole.webhookSaveFirst')}</span>}
             <Button
@@ -324,7 +356,7 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
           </div>
         </section>
 
-        <section id="access" className={s.card} aria-labelledby="access-title">
+        <section id="access" className={s.card} tabIndex={-1} aria-labelledby="access-title">
           <h2 id="access-title" className={s.sectionTitle}>{t('adminConsole.access')}</h2>
           <label className={s.toggle}>
             <input
@@ -362,14 +394,14 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
 
         <p className={`small muted ${s.groupHint}`}>{t('adminConsole.groupHint')}</p>
         <div className={`${s.saveBar} ${dirty ? s.saveBarSticky : ''}`}>
-          <span className="small muted" role="status">
+          <span className="small muted" role={save.error ? 'alert' : 'status'}>
             {save.error ? (
               <span className="error-text">{save.error.message}</span>
             ) : dirty ? (
               t('adminConsole.unsavedChanges')
             ) : null}
           </span>
-          <Button type="submit" loading={save.isPending} disabled={!dirty}>
+          <Button type="submit" loading={save.isPending} disabled={!dirty || !siteName.trim()}>
             {t('common.saveChanges')}
           </Button>
         </div>
@@ -387,7 +419,7 @@ function CategoriesCard({ categories }: { categories: Category[] }) {
 
   function onAdd(e: FormEvent) {
     e.preventDefault()
-    if (!newName.trim()) return
+    if (!newName.trim() || create.isPending) return
     create.mutate(newName, {
       onSuccess: () => {
         setNewName('')
@@ -398,7 +430,7 @@ function CategoriesCard({ categories }: { categories: Category[] }) {
   }
 
   return (
-    <section id="topics" className={s.card} aria-labelledby="topics-title">
+    <section id="topics" className={s.card} tabIndex={-1} aria-labelledby="topics-title">
       <h2 id="topics-title" className={s.sectionTitle}>{t('adminConsole.categories')}</h2>
       <div className={s.catList}>
         {categories.map((cat) => (
@@ -511,7 +543,7 @@ function StatusesCard({ statuses }: { statuses: StatusDef[] }) {
 
   function onAdd(e: FormEvent) {
     e.preventDefault()
-    if (!newName.trim()) return
+    if (!newName.trim() || create.isPending) return
     create.mutate(
       { name: newName, kind: newKind },
       {
@@ -525,7 +557,7 @@ function StatusesCard({ statuses }: { statuses: StatusDef[] }) {
   }
 
   return (
-    <section id="statuses" className={s.card} aria-labelledby="statuses-title">
+    <section id="statuses" className={s.card} tabIndex={-1} aria-labelledby="statuses-title">
       <h2 id="statuses-title" className={s.sectionTitle}>{t('adminConsole.statuses')}</h2>
       <p className="muted small">{t('adminConsole.statusesHint')}</p>
       <div className={s.stageList}>
@@ -614,6 +646,7 @@ function StatusRow({
   const [confirmDelete, setConfirmDelete] = useState(false)
   const alternatives = statuses.filter((s) => s.kind === status.kind && s.slug !== status.slug)
   const [moveTo, setMoveTo] = useState(alternatives[0]?.slug ?? '')
+  const target = alternatives.some((alt) => alt.slug === moveTo) ? moveTo : alternatives[0]?.slug ?? ''
   const dirty = name.trim() !== '' && name.trim() !== shown
 
   return (
@@ -650,7 +683,7 @@ function StatusRow({
           <select
             className={fieldClass}
             aria-label={t('adminConsole.statusMoveTo')}
-            value={moveTo}
+            value={target}
             onChange={(e) => setMoveTo(e.target.value)}
           >
             {alternatives.map((alt) => (
@@ -663,10 +696,10 @@ function StatusRow({
             type="button"
             variant="danger"
             size="sm"
-            disabled={!moveTo}
+            disabled={!target}
             onClick={() => {
               setConfirmDelete(false)
-              onDelete(moveTo)
+              onDelete(target)
             }}
           >
             {t('comment.yesDelete')}
@@ -697,8 +730,10 @@ function downloadFile(name: string, content: string) {
   const link = document.createElement('a')
   link.href = url
   link.download = name
+  document.body.appendChild(link)
   link.click()
-  URL.revokeObjectURL(url)
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
 function ImportCard({ statuses }: { statuses: StatusDef[] }) {
@@ -709,20 +744,37 @@ function ImportCard({ statuses }: { statuses: StatusDef[] }) {
   const [comments, setComments] = useState('')
   const [report, setReport] = useState<ImportReport | null>(null)
   const [imported, setImported] = useState(false)
+  const [reading, setReading] = useState(0)
+  const readSeq = useRef({ ideas: 0, comments: 0 })
   const preview = usePreviewImport()
   const run = useRunImport()
 
-  async function readFile(file: File | undefined, setText: (value: string) => void, setName: (value: string) => void) {
+  async function readFile(
+    key: 'ideas' | 'comments',
+    file: File | undefined,
+    setText: (value: string) => void,
+    setName: (value: string) => void,
+  ) {
     if (!file) return
     if (file.size > 8_000_000) {
       toast.error(t('adminConsole.importFileTooLarge'))
       return
     }
-    const text = await file.text()
-    setText(text)
-    setName(file.name)
+    const seq = ++readSeq.current[key]
+    // A new file invalidates the old preview before its slow read finishes.
     setReport(null)
     setImported(false)
+    setReading((n) => n + 1)
+    try {
+      const text = await file.text()
+      if (seq !== readSeq.current[key]) return
+      setText(text)
+      setName(file.name)
+    } catch {
+      if (seq === readSeq.current[key]) toast.error(t('error.unknown'))
+    } finally {
+      setReading((n) => Math.max(0, n - 1))
+    }
   }
 
   function labelFor(slug: string) {
@@ -731,6 +783,7 @@ function ImportCard({ statuses }: { statuses: StatusDef[] }) {
   }
 
   function onPreview() {
+    if (preview.isPending || run.isPending || reading > 0) return
     if (!ideas.trim()) {
       toast.error(t('adminConsole.importChooseIdeas'))
       return
@@ -739,6 +792,7 @@ function ImportCard({ statuses }: { statuses: StatusDef[] }) {
   }
 
   function onImport() {
+    if (run.isPending || preview.isPending || reading > 0) return
     run.mutate(
       { ideas, comments },
       {
@@ -761,7 +815,7 @@ function ImportCard({ statuses }: { statuses: StatusDef[] }) {
   const unknown = report?.unknownStatuses ? Object.entries(report.unknownStatuses) : []
 
   return (
-    <section id="import" className={s.card} aria-labelledby="import-title">
+    <section id="import" className={s.card} tabIndex={-1} aria-labelledby="import-title">
       <h2 id="import-title" className={s.sectionTitle}>{t('adminConsole.import')}</h2>
       <p className="muted small">{t('adminConsole.importHint')}</p>
       <div className={s.importFiles}>
@@ -771,9 +825,10 @@ function ImportCard({ statuses }: { statuses: StatusDef[] }) {
             type="file"
             accept=".csv,text/csv"
             aria-label={t('adminConsole.importIdeasFile')}
+            disabled={preview.isPending || run.isPending}
             onChange={(e) => {
               const file = e.target.files?.[0]
-              void readFile(file, setIdeas, setIdeasName)
+              void readFile('ideas', file, setIdeas, setIdeasName)
               e.currentTarget.value = ''
             }}
           />
@@ -796,9 +851,10 @@ function ImportCard({ statuses }: { statuses: StatusDef[] }) {
             type="file"
             accept=".csv,text/csv"
             aria-label={t('adminConsole.importCommentsFile')}
+            disabled={preview.isPending || run.isPending}
             onChange={(e) => {
               const file = e.target.files?.[0]
-              void readFile(file, setComments, setCommentsName)
+              void readFile('comments', file, setComments, setCommentsName)
               e.currentTarget.value = ''
             }}
           />
@@ -839,7 +895,7 @@ function ImportCard({ statuses }: { statuses: StatusDef[] }) {
           type="button"
           variant="secondary"
           loading={preview.isPending}
-          disabled={!ideas.trim()}
+          disabled={!ideas.trim() || reading > 0 || run.isPending}
           onClick={onPreview}
         >
           {t('adminConsole.importPreview')}
@@ -847,7 +903,14 @@ function ImportCard({ statuses }: { statuses: StatusDef[] }) {
         <Button
           type="button"
           loading={run.isPending}
-          disabled={!report || report.ideas === 0 || imported}
+          disabled={
+            !report ||
+            report.ideas === 0 ||
+            imported ||
+            reading > 0 ||
+            preview.isPending ||
+            run.isPending
+          }
           onClick={onImport}
         >
           {t('adminConsole.importRun')}
@@ -855,9 +918,11 @@ function ImportCard({ statuses }: { statuses: StatusDef[] }) {
       </div>
       {report && (
         <div className={`${s.importSummary} ${imported ? s.importSummaryDone : ''}`} role="status">
-          <p className={s.importReady}>
-            {t('adminConsole.importReady', { ideas: report.ideas, comments: report.comments })}
-          </p>
+          {!imported && (
+            <p className={s.importReady}>
+              {t('adminConsole.importReady', { ideas: report.ideas, comments: report.comments })}
+            </p>
+          )}
           {report.skipped > 0 && (
             <p className="muted small">{t('adminConsole.importSkipped', { n: report.skipped })}</p>
           )}
@@ -919,16 +984,49 @@ function ImportCard({ statuses }: { statuses: StatusDef[] }) {
   )
 }
 
+/** Clipboard access can be missing (plain HTTP) or denied; fall back to a selection copy. */
+export async function copyText(value: string): Promise<void> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value)
+      return
+    }
+  } catch {
+    // fall through to the legacy path
+  }
+  const area = document.createElement('textarea')
+  area.value = value
+  area.setAttribute('readonly', '')
+  area.style.position = 'fixed'
+  area.style.top = '-9999px'
+  document.body.appendChild(area)
+  area.select()
+  let copied = false
+  try {
+    copied = document.execCommand('copy')
+  } finally {
+    area.remove()
+  }
+  if (!copied) throw new Error('copy_failed')
+}
+
 function CopySnippet({ value }: { value: string }) {
   const t = useT()
   const [copied, setCopied] = useState(false)
 
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 2000)
+    return () => clearTimeout(timer)
+  }, [copied])
+
   function onCopy() {
-    void navigator.clipboard?.writeText(value).then(() => {
-      setCopied(true)
-      toast.info(t('common.copied'))
-      setTimeout(() => setCopied(false), 2000)
-    })
+    void copyText(value)
+      .then(() => {
+        setCopied(true)
+        toast.info(t('common.copied'))
+      })
+      .catch(() => toast.error(t('error.unknown')))
   }
 
   return (
@@ -956,7 +1054,6 @@ function TeamCard({
   const [adding, setAdding] = useState(false)
   const [query, setQuery] = useState('')
   const adminLimit = settings.adminLimit ?? 0
-  // shortcut: search covers the 200 users returned by /api/admin/users; add server-side search past that.
   const admins = users.filter((u) => u.isAdmin)
   const members = users.filter((u) => !u.isAdmin)
   const match = query.trim().toLowerCase()
@@ -1034,7 +1131,7 @@ function TeamCard({
   }
 
   return (
-    <section id="team" className={s.card} aria-labelledby="team-title">
+    <section id="team" className={s.card} tabIndex={-1} aria-labelledby="team-title">
       <h2 id="team-title" className={s.sectionTitle}>{t('adminConsole.team')}</h2>
       <p className="muted small">{t('adminConsole.teamHint')}</p>
       {settings.plan === 'free' && adminLimit > 0 && (

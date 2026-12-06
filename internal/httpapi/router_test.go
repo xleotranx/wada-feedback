@@ -32,7 +32,48 @@ func (c *captureMail) Send(_ context.Context, m mail.Message) error {
 	return nil
 }
 
-var verifyRe = regexp.MustCompile(`/api/auth/verify\?\S+`)
+var verifyRe = regexp.MustCompile(`/signin/check#(\S+)`)
+
+// parseVerifyLink pulls the token and redirect out of the email fragment.
+func parseVerifyLink(t *testing.T, body string) (token, redirect string) {
+	t.Helper()
+	m := verifyRe.FindStringSubmatch(body)
+	if len(m) < 2 {
+		t.Fatalf("no verify link in %q", body)
+	}
+	q, err := url.ParseQuery(m[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q.Get("token"), q.Get("redirect")
+}
+
+// completeSignIn redeems the email token with the intent cookie the client
+// received when requesting the link.
+func completeSignIn(t *testing.T, client *http.Client, base, body string) string {
+	t.Helper()
+	token, redirect := parseVerifyLink(t, body)
+	payload, _ := json.Marshal(map[string]string{"token": token, "redirect": redirect})
+	req, err := http.NewRequest("POST", base+"/api/auth/verify", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("verify: %d %s", res.StatusCode, b)
+	}
+	var out struct {
+		Redirect string `json:"redirect"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&out)
+	return out.Redirect
+}
 
 func TestHTTPFlow(t *testing.T) {
 	st, err := store.Open(context.Background(), ":memory:")
@@ -115,13 +156,8 @@ func TestHTTPFlow(t *testing.T) {
 	if res, _ := do("POST", "/api/auth/magic-link", map[string]string{"email": "lan@example.com", "redirect": "/new"}); res.StatusCode != 200 {
 		t.Fatalf("magic-link: %d", res.StatusCode)
 	}
-	verifyPath := verifyRe.FindString(cm.last.Body)
-	if verifyPath == "" {
-		t.Fatalf("no verify path in %q", cm.last.Body)
-	}
-	res, _ := do("GET", verifyPath, nil)
-	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/welcome?redirect="+url.QueryEscape("/new") {
-		t.Fatalf("verify redirect: %d %s", res.StatusCode, res.Header.Get("Location"))
+	if redirect := completeSignIn(t, client, ts.URL, cm.last.Body); redirect != "/welcome?redirect="+url.QueryEscape("/new") {
+		t.Fatalf("verify redirect = %q", redirect)
 	}
 
 	// Set display name, create post, comment, and read back.
@@ -234,9 +270,7 @@ func TestHTTPFlow(t *testing.T) {
 	if res, _ := do("POST", "/api/auth/magic-link", map[string]string{"email": "admin@acme.com"}); res.StatusCode != 200 {
 		t.Fatalf("admin magic-link: %d", res.StatusCode)
 	}
-	if res, _ := do("GET", verifyRe.FindString(cm.last.Body), nil); res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("admin verify: %d", res.StatusCode)
-	}
+	completeSignIn(t, client, ts.URL, cm.last.Body)
 	if res, tr := do("GET", "/api/admin/triage", nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("admin triage: %d %+v", res.StatusCode, tr)
 	} else if bucket, ok := tr["needsReply"].(map[string]any); !ok {

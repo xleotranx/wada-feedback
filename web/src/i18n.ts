@@ -37,6 +37,7 @@ const en = {
 
   'errorBoundary.title': 'Something went wrong.',
   'errorBoundary.body': "We couldn't load this page. Check your connection and try again.",
+  'errorBoundary.sessionExpired': 'Your session has expired. Sign in again to continue.',
   'errorBoundary.retry': 'Try again',
   'errorBoundary.pageTitleNotFound': 'Idea not found',
   'errorBoundary.pageTitleError': 'Something went wrong',
@@ -87,6 +88,8 @@ const en = {
   'notifications.commented': 'commented on',
   'notifications.someone': 'Someone',
   'notifications.unread': '{n} unread',
+  'notifications.unreadLabel': 'Unread',
+  'notifications.loadMore': 'Load more',
   'notifications.markAllRead': 'Mark all read',
   'notifications.showingLatest': 'Showing the latest {n} notifications.',
 
@@ -107,6 +110,7 @@ const en = {
 
   'comments.one': '{n} comment',
   'comments.other': '{n} comments',
+  'comments.loadEarlier': 'Load earlier comments',
   'ideas.one': '{n} idea',
   'ideas.other': '{n} ideas',
   'comment.deleteAria': 'Delete comment',
@@ -242,6 +246,7 @@ const en = {
   'adminConsole.webhookUrl': 'Webhook URL (Slack, Discord, Teams, n8n, Zapier)',
   'adminConsole.webhookHint': 'Receives JSON events for post.created, comment.created, and post.status_changed.',
   'adminConsole.webhookSecret': 'Webhook signing secret (optional)',
+  'adminConsole.webhookClear': 'Remove the saved secret',
   'adminConsole.webhookSecretHint': 'Leave blank to keep the current secret. Sent as X-Webhook-Signature.',
   'adminConsole.webhookTest': 'Send test webhook',
   'adminConsole.webhookTestOk': 'Test webhook delivered!',
@@ -349,6 +354,9 @@ const en = {
   'settings.anonymous': 'Anonymous',
   'settings.admin': 'Admin',
   'settings.notifications': 'Notifications',
+  'settings.sessions': 'Sessions',
+  'settings.sessionsHint': 'Sign out of every browser and device where this account is signed in.',
+  'settings.signOutAll': 'Sign out everywhere',
   'settings.notifyLabel': 'Email me when an idea I follow changes status',
   'settings.notifyHint': 'Sent to {email}. Turn it off here or from the link in any of those emails.',
   'settings.saved': 'Settings saved.',
@@ -392,6 +400,8 @@ const en = {
   'check.leadSuffix': ". Click it and you're in.",
   'check.note': "The link expires in 15 minutes. If you don't see it, check your spam folder.",
   'check.otherEmail': 'Use a different email',
+  'check.verifying': 'Signing you in…',
+  'check.sameBrowser': 'For security, open the link in the same browser where you requested it. If you used another device, request a new link there.',
 
   'welcome.pageTitle': 'Your name',
   'welcome.title': 'What should we call you?',
@@ -402,6 +412,10 @@ const en = {
 
   'unsub.pageTitleOk': 'Unsubscribed',
   'unsub.pageTitleInvalid': 'Link expired',
+  'unsub.pageTitleConfirm': 'Unsubscribe',
+  'unsub.confirmTitle': 'Unsubscribe from update emails?',
+  'unsub.confirmBody': "You'll stop receiving status and response emails for ideas you voted on.",
+  'unsub.confirm': 'Unsubscribe',
   'unsub.okTitle': "You're unsubscribed.",
   'unsub.okBody':
     'No more update emails for ideas you voted on. You can turn them back on in settings.',
@@ -433,6 +447,7 @@ const en = {
   'error.invalid_json': 'The request body is not valid.',
   'error.internal': 'Something went wrong on our side. Please try again.',
   'error.rate_limited': 'Too many requests. Please wait a moment and try again.',
+  'error.invalid_bucket': 'Unknown triage queue.',
   'error.unhealthy': 'Database unavailable.',
   'error.unsupported_media_type': 'Requests must be sent as application/json.',
   'error.invalid_email': 'Please enter a valid email address.',
@@ -453,8 +468,10 @@ const en = {
   'error.category_not_found': "We couldn't find that topic.",
   'error.user_not_found': "We couldn't find that user.",
   'error.last_admin': 'At least one admin must remain.',
+  'error.bootstrap_admin': 'This admin is set by ADMIN_EMAIL. Remove the address from the environment and restart before demoting.',
   'error.admin_limit': "This plan's admin seats are full. Upgrade to add more.",
   'error.invalid_category': 'Topic name must be between 1 and 40 characters.',
+  'error.category_exists': 'A topic with that name already exists.',
   'error.status_not_found': "We couldn't find that status.",
   'error.status_exists': 'A status with that name already exists.',
   'error.status_last_kind': 'Each stage needs at least one status.',
@@ -514,6 +531,7 @@ const vi: Record<MessageKey, string> = {
 
   'errorBoundary.title': 'Đã có lỗi xảy ra.',
   'errorBoundary.body': 'Không thể tải trang này. Hãy kiểm tra kết nối và thử lại.',
+  'errorBoundary.sessionExpired': 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để tiếp tục.',
   'errorBoundary.retry': 'Thử lại',
   'errorBoundary.pageTitleNotFound': 'Không tìm thấy ý tưởng',
   'errorBoundary.pageTitleError': 'Đã có lỗi xảy ra',
@@ -564,6 +582,8 @@ const vi: Record<MessageKey, string> = {
   'notifications.commented': 'đã bình luận về',
   'notifications.someone': 'Ai đó',
   'notifications.unread': '{n} chưa đọc',
+  'notifications.unreadLabel': 'Chưa đọc',
+  'notifications.loadMore': 'Tải thêm',
   'notifications.markAllRead': 'Đánh dấu đã đọc tất cả',
   'notifications.showingLatest': 'Đang hiển thị {n} thông báo mới nhất.',
 
@@ -584,6 +604,7 @@ const vi: Record<MessageKey, string> = {
 
   'comments.one': '{n} bình luận',
   'comments.other': '{n} bình luận',
+  'comments.loadEarlier': 'Tải bình luận cũ hơn',
   'ideas.one': '{n} ý tưởng',
   'ideas.other': '{n} ý tưởng',
   'comment.deleteAria': 'Xoá bình luận',
@@ -719,6 +740,7 @@ const vi: Record<MessageKey, string> = {
   'adminConsole.webhookUrl': 'URL Webhook (Slack, Discord, Teams, n8n, Zapier)',
   'adminConsole.webhookHint': 'Nhận sự kiện JSON cho post.created, comment.created và post.status_changed.',
   'adminConsole.webhookSecret': 'Khoá bí mật ký webhook (không bắt buộc)',
+  'adminConsole.webhookClear': 'Xoá khoá đã lưu',
   'adminConsole.webhookSecretHint': 'Để trống để giữ khoá hiện tại. Gửi qua header X-Webhook-Signature.',
   'adminConsole.webhookTest': 'Gửi webhook thử nghiệm',
   'adminConsole.webhookTestOk': 'Đã gửi webhook thử nghiệm!',
@@ -826,6 +848,9 @@ const vi: Record<MessageKey, string> = {
   'settings.anonymous': 'Ẩn danh',
   'settings.admin': 'Quản trị',
   'settings.notifications': 'Thông báo',
+  'settings.sessions': 'Phiên đăng nhập',
+  'settings.sessionsHint': 'Đăng xuất khỏi mọi trình duyệt và thiết bị đang đăng nhập tài khoản này.',
+  'settings.signOutAll': 'Đăng xuất mọi nơi',
   'settings.notifyLabel': 'Gửi email cho tôi khi ý tưởng tôi theo dõi đổi trạng thái',
   'settings.notifyHint': 'Gửi tới {email}. Bạn có thể tắt tại đây hoặc qua liên kết trong mỗi email.',
   'settings.saved': 'Đã lưu cài đặt.',
@@ -869,6 +894,8 @@ const vi: Record<MessageKey, string> = {
   'check.leadSuffix': '. Nhấn vào liên kết là bạn đã đăng nhập.',
   'check.note': 'Liên kết hết hạn sau 15 phút. Nếu không thấy, hãy kiểm tra thư mục thư rác.',
   'check.otherEmail': 'Dùng email khác',
+  'check.verifying': 'Đang đăng nhập…',
+  'check.sameBrowser': 'Vì lý do bảo mật, hãy mở liên kết trong cùng trình duyệt bạn đã yêu cầu. Nếu dùng thiết bị khác, hãy yêu cầu liên kết mới ở đó.',
 
   'welcome.pageTitle': 'Tên của bạn',
   'welcome.title': 'Chúng tôi nên gọi bạn là gì?',
@@ -879,6 +906,10 @@ const vi: Record<MessageKey, string> = {
 
   'unsub.pageTitleOk': 'Đã huỷ đăng ký',
   'unsub.pageTitleInvalid': 'Liên kết hết hạn',
+  'unsub.pageTitleConfirm': 'Huỷ đăng ký',
+  'unsub.confirmTitle': 'Huỷ nhận email cập nhật?',
+  'unsub.confirmBody': 'Bạn sẽ không nhận email trạng thái và phản hồi cho những ý tưởng đã bình chọn.',
+  'unsub.confirm': 'Huỷ đăng ký',
   'unsub.okTitle': 'Bạn đã huỷ đăng ký.',
   'unsub.okBody':
     'Không còn email cập nhật cho những ý tưởng bạn đã bình chọn. Bạn có thể bật lại trong phần cài đặt.',
@@ -910,6 +941,7 @@ const vi: Record<MessageKey, string> = {
   'error.invalid_json': 'Nội dung yêu cầu không hợp lệ.',
   'error.internal': 'Đã có lỗi từ phía chúng tôi. Vui lòng thử lại.',
   'error.rate_limited': 'Quá nhiều yêu cầu. Vui lòng đợi một lát rồi thử lại.',
+  'error.invalid_bucket': 'Hàng đợi phân loại không hợp lệ.',
   'error.unhealthy': 'Cơ sở dữ liệu không khả dụng.',
   'error.unsupported_media_type': 'Yêu cầu phải được gửi dưới dạng application/json.',
   'error.invalid_email': 'Vui lòng nhập địa chỉ email hợp lệ.',
@@ -930,8 +962,10 @@ const vi: Record<MessageKey, string> = {
   'error.category_not_found': 'Chúng tôi không tìm thấy chủ đề đó.',
   'error.user_not_found': 'Chúng tôi không tìm thấy người dùng đó.',
   'error.last_admin': 'Cần giữ lại ít nhất một quản trị viên.',
+  'error.bootstrap_admin': 'Quản trị viên này được đặt bởi ADMIN_EMAIL. Hãy xoá địa chỉ khỏi biến môi trường và khởi động lại trước khi hạ quyền.',
   'error.admin_limit': 'Gói hiện tại đã dùng hết chỗ quản trị. Nâng cấp để thêm người.',
   'error.invalid_category': 'Tên chủ đề phải từ 1 đến 40 ký tự.',
+  'error.category_exists': 'Đã có chủ đề cùng tên.',
   'error.status_not_found': 'Không tìm thấy trạng thái đó.',
   'error.status_exists': 'Đã có trạng thái cùng tên.',
   'error.status_last_kind': 'Mỗi giai đoạn cần ít nhất một trạng thái.',
@@ -974,7 +1008,14 @@ let lang: Lang = detectLang()
 
 function translate(l: Lang, key: MessageKey, vars?: Vars): string {
   let s = dicts[l][key] ?? en[key]
-  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v))
+  // One pass only: a user value like "{n}" or "$&" must stay literal, not be
+  // re-expanded by a later variable.
+  if (vars) {
+    s = s.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) => {
+      const value = vars[name]
+      return value === undefined ? match : String(value)
+    })
+  }
   return s
 }
 

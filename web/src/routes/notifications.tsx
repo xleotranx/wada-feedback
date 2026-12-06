@@ -1,4 +1,4 @@
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { Link, Redirect } from 'wouter'
 import { meQuery, notificationsQuery, useMarkNotificationsRead } from '../api/queries'
 import { Button, buttonClass } from '../components/Button'
@@ -11,9 +11,6 @@ import { useT } from '../i18n'
 import { useDocumentTitle } from '../router'
 import s from './notifications.module.css'
 
-// Keep in sync with LIMIT 50 in internal/store/queries/notifications.sql.
-const NOTIFICATION_LIMIT = 50
-
 export function NotificationsPage() {
   const { data: me } = useSuspenseQuery(meQuery)
   if (!me.user) {
@@ -24,8 +21,11 @@ export function NotificationsPage() {
 
 function NotificationList() {
   const t = useT()
-  const { data } = useSuspenseQuery(notificationsQuery)
+  const { data, hasNextPage, fetchNextPage, isFetchingNextPage } =
+    useSuspenseInfiniteQuery(notificationsQuery)
   const markRead = useMarkNotificationsRead()
+  const notes = data.pages.flatMap((page) => page.notifications)
+  const unread = data.pages[0]?.unread ?? 0
   useDocumentTitle(t('notifications.pageTitle'))
 
   return (
@@ -35,7 +35,7 @@ function NotificationList() {
           <h1>{t('notifications.pageTitle')}</h1>
           <p className="lead">{t('notifications.lead')}</p>
         </div>
-        {data.unread > 0 && (
+        {unread > 0 && (
           <Button
             variant="secondary"
             size="sm"
@@ -47,7 +47,7 @@ function NotificationList() {
         )}
       </header>
 
-      {data.notifications.length === 0 ? (
+      {notes.length === 0 ? (
         <EmptyState
           icon={<BellIcon size={18} />}
           title={t('notifications.emptyTitle')}
@@ -60,7 +60,7 @@ function NotificationList() {
         />
       ) : (
         <div className={s.list}>
-          {data.notifications.map((n) => (
+          {notes.map((n) => (
             <article key={n.id} className={n.read ? s.item : `${s.item} ${s.unread}`}>
               <span className={s.icon}>
                 <BellIcon size={15} />
@@ -96,10 +96,18 @@ function NotificationList() {
                 </time>
               </div>
               {!n.read && <span className={s.dot} aria-hidden="true" />}
+              {!n.read && <span className="visually-hidden">{t('notifications.unreadLabel')}</span>}
             </article>
           ))}
-          {data.notifications.length === NOTIFICATION_LIMIT && (
-            <p className="muted small">{t('notifications.showingLatest', { n: NOTIFICATION_LIMIT })}</p>
+          {hasNextPage && (
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={isFetchingNextPage}
+              onClick={() => fetchNextPage()}
+            >
+              {t('notifications.loadMore')}
+            </Button>
           )}
         </div>
       )}

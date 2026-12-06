@@ -4,11 +4,17 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"wada-feedback/internal/store/db"
 )
 
 const maxCategoryNameLen = 40
+
+// ErrCategoryExists keeps topic names unique the way status names already are:
+// CSV imports match a topic by name, so duplicate names would assign ideas to
+// one of them arbitrarily.
+var ErrCategoryExists = newErr(KindConflict, "category_exists", "A topic with that name already exists.")
 
 type Category struct {
 	ID       int64  `json:"id"`
@@ -19,6 +25,15 @@ type Category struct {
 
 func toCategory(c db.Category) Category {
 	return Category{ID: c.ID, Slug: c.Slug, Name: c.Name, Position: c.Position}
+}
+
+func categoryNameTaken(rows []db.Category, name string, skipID int64) bool {
+	for _, c := range rows {
+		if c.ID != skipID && strings.EqualFold(name, c.Name) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) ListCategories(ctx context.Context) ([]Category, error) {
@@ -47,6 +62,19 @@ func (s *Service) CreateCategory(ctx context.Context, admin *User, name string) 
 	}
 	var created db.Category
 	err := s.store.Tx(ctx, func(q *db.Queries) error {
+		existing, err := q.ListCategories(ctx)
+		if err != nil {
+			return err
+		}
+		if categoryNameTaken(existing, name, 0) {
+			return ErrCategoryExists
+		}
+		var position int64
+		for _, c := range existing {
+			if c.Position >= position {
+				position = c.Position + 1
+			}
+		}
 		slug := base
 		for suffix := 2; ; suffix++ {
 			_, err := q.GetCategoryBySlug(ctx, slug)
@@ -58,14 +86,10 @@ func (s *Service) CreateCategory(ctx context.Context, admin *User, name string) 
 			}
 			slug = base + "-" + strconv.Itoa(suffix)
 		}
-		existing, err := q.ListCategories(ctx)
-		if err != nil {
-			return err
-		}
 		created, err = q.CreateCategory(ctx, db.CreateCategoryParams{
 			Slug:     slug,
 			Name:     name,
-			Position: int64(len(existing)),
+			Position: position,
 		})
 		return err
 	})
@@ -84,22 +108,33 @@ func (s *Service) UpdateCategory(ctx context.Context, admin *User, id int64, nam
 	if n := runeLen(name); n < 1 || n > maxCategoryNameLen {
 		return nil, invalid("invalid_category", fmt.Sprintf("Category name must be between 1 and %d characters.", maxCategoryNameLen))
 	}
-	cur, err := s.store.GetCategory(ctx, id)
-	if isNoRows(err) {
-		return nil, ErrCategoryNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	pos := cur.Position
-	if position != nil {
-		pos = *position
-	}
-	updated, err := s.store.UpdateCategory(ctx, db.UpdateCategoryParams{
-		Slug:     cur.Slug,
-		Name:     name,
-		Position: pos,
-		ID:       id,
+	var updated db.Category
+	err := s.store.Tx(ctx, func(q *db.Queries) error {
+		cur, err := q.GetCategory(ctx, id)
+		if isNoRows(err) {
+			return ErrCategoryNotFound
+		}
+		if err != nil {
+			return err
+		}
+		rows, err := q.ListCategories(ctx)
+		if err != nil {
+			return err
+		}
+		if categoryNameTaken(rows, name, id) {
+			return ErrCategoryExists
+		}
+		pos := cur.Position
+		if position != nil {
+			pos = *position
+		}
+		updated, err = q.UpdateCategory(ctx, db.UpdateCategoryParams{
+			Slug:     cur.Slug,
+			Name:     name,
+			Position: pos,
+			ID:       id,
+		})
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -112,10 +147,12 @@ func (s *Service) DeleteCategory(ctx context.Context, admin *User, id int64) err
 	if !admin.Admin() {
 		return ErrForbidden
 	}
-	if _, err := s.store.GetCategory(ctx, id); isNoRows(err) {
-		return ErrCategoryNotFound
-	} else if err != nil {
-		return err
-	}
-	return s.store.DeleteCategory(ctx, id)
+	return s.store.Tx(ctx, func(q *db.Queries) error {
+		if _, err := q.GetCategory(ctx, id); isNoRows(err) {
+			return ErrCategoryNotFound
+		} else if err != nil {
+			return err
+		}
+		return q.DeleteCategory(ctx, id)
+	})
 }

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	_ "modernc.org/sqlite" // pure-Go driver, registers "sqlite"
 
@@ -33,8 +34,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if path == ":memory:" {
 		dsn = "file::memory:?" + pragmas
 	} else {
-		dsn = "file:" + path + "?" + pragmas +
-			"&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+		dsn = "file:" + path + "?" + pragmas + "&_pragma=synchronous(NORMAL)"
 	}
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -44,9 +44,19 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	sqlDB.SetMaxOpenConns(1)
 	if err := sqlDB.PingContext(ctx); err != nil {
 		sqlDB.Close()
-		return nil, err
+		return nil, fmt.Errorf("ping sqlite: %w", err)
+	}
+	if path != ":memory:" {
+		if err := ensureWAL(ctx, sqlDB); err != nil {
+			sqlDB.Close()
+			return nil, err
+		}
 	}
 	if err := migrate(ctx, sqlDB); err != nil {
+		sqlDB.Close()
+		return nil, err
+	}
+	if err := ensureFTS(ctx, sqlDB); err != nil {
 		sqlDB.Close()
 		return nil, err
 	}
@@ -55,6 +65,53 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	return &Store{DB: sqlDB, Queries: db.New(sqlDB)}, nil
+}
+
+// ensureWAL switches the file to WAL once. Doing it on every connection via the
+// DSN makes Ping fail with SQLITE_BUSY while another process writes; the mode
+// is persistent, so only a database that is not WAL yet needs the write.
+func ensureWAL(ctx context.Context, sqlDB *sql.DB) error {
+	const attempts = 100
+	for attempt := 0; ; attempt++ {
+		var mode string
+		err := sqlDB.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&mode)
+		if err == nil && strings.EqualFold(mode, "wal") {
+			return nil
+		}
+		if err == nil {
+			err = sqlDB.QueryRowContext(ctx, `PRAGMA journal_mode=WAL`).Scan(&mode)
+			if err == nil {
+				if strings.EqualFold(mode, "wal") {
+					return nil
+				}
+				return fmt.Errorf("journal_mode is %q, want wal", mode)
+			}
+		}
+		// journal_mode changes take locks that busy_timeout does not cover.
+		if !strings.Contains(err.Error(), "SQLITE_BUSY") && !strings.Contains(err.Error(), "database is locked") {
+			return fmt.Errorf("journal_mode: %w", err)
+		}
+		if attempt == attempts {
+			return fmt.Errorf("journal_mode: %w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// ensureFTS repairs an external-content index that drifted (manual edits,
+// restores, crashes). The check is cheap and read-only on a healthy database.
+func ensureFTS(ctx context.Context, sqlDB *sql.DB) error {
+	if _, err := sqlDB.ExecContext(ctx, `INSERT INTO posts_fts(posts_fts) VALUES('integrity-check')`); err == nil {
+		return nil
+	}
+	if _, err := sqlDB.ExecContext(ctx, `INSERT INTO posts_fts(posts_fts) VALUES('rebuild')`); err != nil {
+		return fmt.Errorf("rebuild posts_fts: %w", err)
+	}
+	return nil
 }
 
 func migrate(ctx context.Context, sqlDB *sql.DB) error {
@@ -91,6 +148,16 @@ func migrate(ctx context.Context, sqlDB *sql.DB) error {
 		if err != nil {
 			return err
 		}
+		// Another process may have applied this migration while we waited for
+		// the write lock; re-check inside the transaction before running it.
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, name).Scan(&exists); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if exists > 0 {
+			_ = tx.Rollback()
+			continue
+		}
 		if _, err := tx.ExecContext(ctx, string(raw)); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("migrate %s: %w", name, err)
@@ -113,6 +180,14 @@ func (s *Store) Close() error { return s.DB.Close() }
 // one level deep. New merges flatten their sources in the same transaction;
 // this is only for files that already contain A -> B -> C links.
 func flattenMergeChains(ctx context.Context, sqlDB *sql.DB) error {
+	// Most opens have nothing to repair; skip the write lock when so.
+	var anyMerged bool
+	if err := sqlDB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM posts WHERE merged_into_id IS NOT NULL)`).Scan(&anyMerged); err != nil {
+		return fmt.Errorf("flatten merge chains: %w", err)
+	}
+	if !anyMerged {
+		return nil
+	}
 	for range 128 {
 		res, err := sqlDB.ExecContext(ctx, `
 			UPDATE posts AS p
@@ -162,6 +237,7 @@ type PostSummary struct {
 	VoteCount    int64
 	CommentCount int64
 	CreatedAt    int64
+	UpdatedAt    int64
 	AuthorName   string
 	Voted        bool
 	CategoryID   sql.NullInt64
@@ -170,16 +246,17 @@ type PostSummary struct {
 }
 
 type ListParams struct {
-	Sort         string   // "top" (default), "new", or "updated" (last status/response change first)
-	StatusKeys   []string // named statuses; empty = any
-	StatusKinds  []string // behavior stages (planned, done…); empty = any
-	CategorySlug string   // empty = any
-	Query        string   // full-text search; empty = none
-	AfterVotes   int64    // legacy cursor for sort=top: keyset below this vote count...
-	AfterID      int64    // ...and this id; cursor for sort=new: only posts with id < AfterID
-	ExcludeIDs   []int64  // sort=top cursor: posts already shown, never return them again
-	Limit        int
-	ViewerID     int64 // 0 = anonymous
+	Sort           string   // "top" (default), "new", or "updated" (last status/response change first)
+	StatusKeys     []string // named statuses; empty = any
+	StatusKinds    []string // behavior stages (planned, done…); empty = any
+	CategorySlug   string   // empty = any
+	Query          string   // full-text search; empty = none
+	AfterVotes     int64    // keyset cursor for sort=top: below this vote count...
+	AfterCreatedAt int64    // ...and for sort=new: below this creation time...
+	AfterID        int64    // ...and this id
+	ExcludeIDs     []int64  // sort=top cursor: posts already shown, never return them again
+	Limit          int
+	ViewerID       int64 // 0 = anonymous
 }
 
 func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, error) {
@@ -191,7 +268,7 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 		p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
 		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?),
-		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, '')
+		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, ''), p.updated_at
 		FROM posts p`)
 	args = append(args, p.ViewerID)
 
@@ -210,7 +287,7 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 		case "updated":
 			b.WriteString(` INDEXED BY posts_updated`)
 		case "new":
-			// The planner already walks posts_merged_into backwards in id order.
+			b.WriteString(` INDEXED BY posts_created`)
 		default:
 			b.WriteString(` INDEXED BY posts_votes`)
 		}
@@ -242,10 +319,10 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 		args = append(args, p.Limit)
 	} else if p.Sort == "new" {
 		if p.AfterID > 0 {
-			b.WriteString(` AND p.id < ?`)
-			args = append(args, p.AfterID)
+			b.WriteString(` AND (p.created_at < ? OR (p.created_at = ? AND p.id < ?))`)
+			args = append(args, p.AfterCreatedAt, p.AfterCreatedAt, p.AfterID)
 		}
-		b.WriteString(` ORDER BY p.id DESC LIMIT ?`)
+		b.WriteString(` ORDER BY p.created_at DESC, p.id DESC LIMIT ?`)
 		args = append(args, p.Limit)
 	} else {
 		if len(p.ExcludeIDs) > 0 {
@@ -264,6 +341,14 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 	return s.queryPosts(ctx, b.String(), args...)
 }
 
+// CountPostsByStatusKind counts visible posts in a behavior stage.
+func (s *Store) CountPostsByStatusKind(ctx context.Context, kind string) (int64, error) {
+	var n int64
+	err := s.DB.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM posts WHERE merged_into_id IS NULL AND status = ?`, kind).Scan(&n)
+	return n, err
+}
+
 // SimilarPosts returns up to limit posts whose title/body best match text (any word).
 func (s *Store) SimilarPosts(ctx context.Context, text string, limit int, viewerID int64) ([]PostSummary, error) {
 	match := FTSQuery(text, true)
@@ -274,7 +359,7 @@ func (s *Store) SimilarPosts(ctx context.Context, text string, limit int, viewer
 		p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
 		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?),
-		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, '')
+		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, ''), p.updated_at
 		FROM posts_fts f
 		JOIN posts p ON p.id = f.rowid
 		JOIN users a ON a.id = p.author_id
@@ -291,7 +376,7 @@ func (s *Store) ListSubmittedPosts(ctx context.Context, userID int64, limit int)
 		p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
 		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?),
-		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, '')
+		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, ''), p.updated_at
 		FROM posts p
 		JOIN users a ON a.id = p.author_id
 		LEFT JOIN categories c ON c.id = p.category_id
@@ -302,33 +387,22 @@ func (s *Store) ListSubmittedPosts(ctx context.Context, userID int64, limit int)
 }
 
 // ListVotedPosts returns up to limit posts voted on by userID, most recently voted first.
-// Votes on merged duplicates are followed to the final canonical post, so activity
-// never shows an idea that the board hides.
+// Merges copy votes to the surviving post, so reading the vote rows directly keeps
+// activity in step with the visible board: stale rows on hidden duplicates (left
+// behind when a voter later removes their vote from the target) are ignored.
 func (s *Store) ListVotedPosts(ctx context.Context, userID int64, limit int) ([]PostSummary, error) {
-	return s.queryPosts(ctx, `WITH RECURSIVE walk(id, created_at) AS (
-			SELECT v.post_id, v.created_at FROM votes v WHERE v.user_id = ?
-			UNION ALL
-			SELECT p.merged_into_id, w.created_at
-			FROM walk w JOIN posts p ON p.id = w.id
-			WHERE p.merged_into_id IS NOT NULL
-		),
-		effective(post_id, voted_at) AS (
-			SELECT w.id, MAX(w.created_at)
-			FROM walk w JOIN posts p ON p.id = w.id
-			WHERE p.merged_into_id IS NULL
-			GROUP BY w.id
-		)
-		SELECT p.id, p.title, COALESCE(p.status_key, p.status), COALESCE(st.name, ''), p.status,
+	return s.queryPosts(ctx, `SELECT p.id, p.title, COALESCE(p.status_key, p.status), COALESCE(st.name, ''), p.status,
 		p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
 		1,
-		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, '')
-		FROM effective e
-		JOIN posts p ON p.id = e.post_id
+		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, ''), p.updated_at
+		FROM votes v
+		JOIN posts p ON p.id = v.post_id
 		JOIN users a ON a.id = p.author_id
 		LEFT JOIN categories c ON c.id = p.category_id
 		LEFT JOIN statuses st ON st.slug = p.status_key
-		ORDER BY e.voted_at DESC, p.id DESC
+		WHERE v.user_id = ? AND p.merged_into_id IS NULL
+		ORDER BY v.created_at DESC, p.id DESC
 		LIMIT ?`, userID, limit)
 }
 
@@ -343,7 +417,7 @@ func (s *Store) queryPosts(ctx context.Context, query string, args ...any) ([]Po
 		var p PostSummary
 		if err := rows.Scan(&p.ID, &p.Title, &p.StatusKey, &p.StatusName, &p.StatusKind,
 			&p.VoteCount, &p.CommentCount, &p.CreatedAt, &p.AuthorName, &p.Voted,
-			&p.CategoryID, &p.CategorySlug, &p.CategoryName); err != nil {
+			&p.CategoryID, &p.CategorySlug, &p.CategoryName, &p.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

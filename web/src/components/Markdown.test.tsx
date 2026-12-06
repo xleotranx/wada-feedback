@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Markdown } from './Markdown'
+import { Linkify } from './text'
 
 afterEach(cleanup)
 
@@ -40,9 +41,28 @@ describe('Markdown', () => {
     expect(screen.getByText(/javascript:alert/)).toBeTruthy()
   })
 
+  it('accepts an uppercase HTTP scheme', () => {
+    render(<Markdown text="[site](HTTPS://example.com)" />)
+    expect(screen.getByRole('link', { name: 'site' }).getAttribute('href')).toBe('HTTPS://example.com')
+  })
+
+  it('keeps parentheses inside a markdown link', () => {
+    render(<Markdown text="[Wikipedia](https://en.wikipedia.org/wiki/Foo_(bar))" />)
+    expect(screen.getByRole('link', { name: 'Wikipedia' }).getAttribute('href')).toBe(
+      'https://en.wikipedia.org/wiki/Foo_(bar)',
+    )
+  })
+
   it('auto-links bare URLs and keeps raw HTML inert', () => {
     render(<Markdown text="See https://example.com and <b>not bold</b>." />)
     expect(screen.getByRole('link', { name: 'https://example.com' })).toBeTruthy()
     expect(screen.getByText(/<b>not bold<\/b>/)).toBeTruthy()
+  })
+})
+
+describe('Linkify', () => {
+  it('keeps balanced URL parentheses and drops prose punctuation', () => {
+    render(<Linkify text="See (https://en.wikipedia.org/wiki/Foo_(bar))." />)
+    expect(screen.getByRole('link', { name: 'https://en.wikipedia.org/wiki/Foo_(bar)' })).toBeTruthy()
   })
 })

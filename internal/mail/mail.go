@@ -4,8 +4,11 @@ package mail
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"log/slog"
+	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
@@ -48,7 +51,8 @@ type SMTP struct {
 func NewSMTP(rawURL string) (*SMTP, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return nil, fmt.Errorf("parse SMTP_URL: %w", err)
+		// url.Parse echoes the raw URL, including any password, so do not wrap it.
+		return nil, errors.New("parse SMTP_URL: invalid URL")
 	}
 	host := u.Hostname()
 	port := u.Port()
@@ -71,14 +75,15 @@ func NewSMTP(rawURL string) (*SMTP, error) {
 }
 
 func (s *SMTP) Send(ctx context.Context, m Message) error {
-	fromAddr, _ := mail.ParseAddress(s.from)
-	var b strings.Builder
-	fmt.Fprintf(&b, "From: %s\r\n", s.from)
-	fmt.Fprintf(&b, "To: %s\r\n", m.To)
-	fmt.Fprintf(&b, "Subject: %s\r\n", sanitizeHeader(m.Subject))
-	fmt.Fprintf(&b, "Date: %s\r\n", time.Now().Format(time.RFC1123Z))
-	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n")
-	b.WriteString(strings.ReplaceAll(m.Body, "\n", "\r\n"))
+	from, err := mail.ParseAddress(s.from)
+	if err != nil {
+		return fmt.Errorf("parse sender: %w", err)
+	}
+	to, err := mail.ParseAddress(m.To)
+	if err != nil {
+		return fmt.Errorf("parse recipient: %w", err)
+	}
+	data := formatMessage(from, to, m)
 
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "tcp", s.addr)
@@ -105,23 +110,58 @@ func (s *SMTP) Send(ctx context.Context, m Message) error {
 			return err
 		}
 	}
-	if err := c.Mail(fromAddr.Address); err != nil {
+	if err := c.Mail(from.Address); err != nil {
 		return err
 	}
-	if err := c.Rcpt(m.To); err != nil {
+	if err := c.Rcpt(to.Address); err != nil {
 		return err
 	}
 	w, err := c.Data()
 	if err != nil {
 		return err
 	}
-	if _, err := w.Write([]byte(b.String())); err != nil {
+	if _, err := w.Write([]byte(data)); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {
 		return err
 	}
 	return c.Quit()
+}
+
+// formatMessage builds the RFC 5322 message. Address.String and
+// mime.QEncoding handle non-ASCII display names and subjects; every header
+// value is still stripped of CR/LF so a caller can never inject headers.
+func formatMessage(from, to *mail.Address, m Message) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "From: %s\r\n", addressHeader(from))
+	fmt.Fprintf(&b, "To: %s\r\n", addressHeader(to))
+	fmt.Fprintf(&b, "Subject: %s\r\n", mime.QEncoding.Encode("UTF-8", sanitizeHeader(m.Subject)))
+	fmt.Fprintf(&b, "Date: %s\r\n", time.Now().Format(time.RFC1123Z))
+	b.WriteString("MIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=UTF-8\r\n" +
+		"Content-Transfer-Encoding: quoted-printable\r\n\r\n")
+	b.WriteString(quotedPrintableBody(m.Body))
+	return b.String()
+}
+
+func addressHeader(a *mail.Address) string {
+	if a.Name == "" {
+		return sanitizeHeader(a.Address)
+	}
+	return sanitizeHeader(a.String())
+}
+
+// quotedPrintableBody keeps the message 7-bit safe and under SMTP's line
+// length limit, and strips bare CR so it cannot be used for SMTP smuggling.
+func quotedPrintableBody(body string) string {
+	body = strings.ReplaceAll(body, "\r\n", "\n")
+	body = strings.ReplaceAll(body, "\r", "")
+	var b strings.Builder
+	w := quotedprintable.NewWriter(&b)
+	_, _ = w.Write([]byte(body))
+	_ = w.Close()
+	return b.String()
 }
 
 func sanitizeHeader(s string) string {
@@ -131,14 +171,16 @@ func sanitizeHeader(s string) string {
 // Async wraps a Mailer with a small buffered channel and one worker goroutine.
 // No queue infra: failures are logged and dropped. Fine at this scale.
 type Async struct {
-	next Mailer
-	log  *slog.Logger
-	ch   chan Message
-	wg   sync.WaitGroup
+	next   Mailer
+	log    *slog.Logger
+	ch     chan Message
+	wg     sync.WaitGroup
+	mu     sync.Mutex
+	closed bool
 }
 
 func NewAsync(next Mailer, log *slog.Logger) *Async {
-	a := &Async{next: next, log: log, ch: make(chan Message, 256)}
+	a := &Async{next: next, log: log, ch: make(chan Message, 1024)}
 	a.wg.Add(1)
 	go a.run()
 	return a
@@ -147,11 +189,21 @@ func NewAsync(next Mailer, log *slog.Logger) *Async {
 func (a *Async) run() {
 	defer a.wg.Done()
 	for m := range a.ch {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		if err := a.next.Send(ctx, m); err != nil {
-			a.log.Error("send email", "to", m.To, "subject", m.Subject, "err", err)
+		a.deliver(m)
+	}
+}
+
+// deliver keeps a panicking mailer from taking down the whole process.
+func (a *Async) deliver(m Message) {
+	defer func() {
+		if r := recover(); r != nil {
+			a.log.Error("mailer panic", "to", m.To, "subject", m.Subject, "panic", r)
 		}
-		cancel()
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := a.next.Send(ctx, m); err != nil {
+		a.log.Error("send email", "to", m.To, "subject", m.Subject, "err", err)
 	}
 }
 
@@ -161,6 +213,11 @@ func (a *Async) Direct() Mailer { return a.next }
 
 // Send enqueues the message. It never blocks: if the buffer is full the email is dropped.
 func (a *Async) Send(_ context.Context, m Message) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed {
+		return errors.New("mail queue closed")
+	}
 	select {
 	case a.ch <- m:
 		return nil
@@ -172,6 +229,22 @@ func (a *Async) Send(_ context.Context, m Message) error {
 
 // Close drains pending emails. Call once on shutdown.
 func (a *Async) Close() {
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return
+	}
+	a.closed = true
 	close(a.ch)
-	a.wg.Wait()
+	a.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		a.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		a.log.Warn("mail queue close timed out; pending messages may be lost")
+	}
 }

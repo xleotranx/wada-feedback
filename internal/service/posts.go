@@ -143,29 +143,35 @@ func (s *Service) ListPosts(ctx context.Context, viewer *User, in ListInput) (*P
 		p.StatusKinds = []string{string(kind)}
 	}
 	var seen []int64
+	legacyTop := false
 	if in.Cursor != "" {
 		ids, isSeenCursor, err := decodeSeenCursor(in.Cursor)
 		if isSeenCursor {
-			if err != nil {
+			// Seen-id cursors only make sense for the top sort; letting one
+			// through for new would ignore ExcludeIDs and repeat page one.
+			if err != nil || p.Sort == "new" {
 				return nil, invalid("invalid_cursor", "Invalid page cursor.")
 			}
 			seen = ids
 			p.ExcludeIDs = ids
 		} else if p.Sort == "new" {
-			n, err := strconv.ParseInt(in.Cursor, 10, 64)
-			if err != nil || n < 0 {
+			created, id, ok := strings.Cut(in.Cursor, ":")
+			c, cerr := strconv.ParseInt(created, 10, 64)
+			n, ierr := strconv.ParseInt(id, 10, 64)
+			if !ok || cerr != nil || ierr != nil || c < 0 || n <= 0 {
 				return nil, invalid("invalid_cursor", "Invalid page cursor.")
 			}
-			p.AfterID = n
+			p.AfterCreatedAt, p.AfterID = c, n
 		} else {
 			// Cursor from before the seen-id format.
 			votes, id, ok := strings.Cut(in.Cursor, ":")
 			v, verr := strconv.ParseInt(votes, 10, 64)
 			top, ierr := strconv.ParseInt(id, 10, 64)
-			if !ok || verr != nil || ierr != nil || v < 0 || top < 0 {
+			if !ok || verr != nil || ierr != nil || v < 0 || top <= 0 {
 				return nil, invalid("invalid_cursor", "Invalid page cursor.")
 			}
 			p.AfterVotes, p.AfterID = v, top
+			legacyTop = true
 		}
 	}
 	rows, err := s.store.ListPosts(ctx, p)
@@ -176,7 +182,14 @@ func (s *Service) ListPosts(ctx context.Context, viewer *User, in ListInput) (*P
 	if len(rows) > pageSize {
 		rows = rows[:pageSize]
 		if p.Sort == "new" {
-			page.NextCursor = strconv.FormatInt(rows[len(rows)-1].ID, 10)
+			last := rows[len(rows)-1]
+			page.NextCursor = fmt.Sprintf("%d:%d", last.CreatedAt, last.ID)
+		} else if legacyTop {
+			// Stay on the old keyset cursor for this client. Switching to the
+			// seen-id format here would forget the pages before the cursor and
+			// let page one reappear on the following request.
+			last := rows[len(rows)-1]
+			page.NextCursor = fmt.Sprintf("%d:%d", last.VoteCount, last.ID)
 		} else {
 			// The next page is the current top among posts not yet shown, so
 			// vote changes cannot repeat a row or hide one behind the cursor.
@@ -258,11 +271,20 @@ func (s *Service) GetPost(ctx context.Context, viewer *User, id int64) (*Post, e
 
 const changelogLimit = 50
 
+type ChangelogPage struct {
+	Posts   []Post `json:"posts"`
+	HasMore bool   `json:"hasMore"`
+}
+
 // Changelog lists shipped ideas an admin chose to publish, newest first.
-func (s *Service) Changelog(ctx context.Context) ([]Post, error) {
-	rows, err := s.store.ListChangelog(ctx, changelogLimit)
+func (s *Service) Changelog(ctx context.Context) (*ChangelogPage, error) {
+	rows, err := s.store.ListChangelog(ctx, changelogLimit+1)
 	if err != nil {
 		return nil, err
+	}
+	hasMore := len(rows) > changelogLimit
+	if hasMore {
+		rows = rows[:changelogLimit]
 	}
 	out := make([]Post, 0, len(rows))
 	for _, r := range rows {
@@ -292,7 +314,7 @@ func (s *Service) Changelog(ctx context.Context) ([]Post, error) {
 		p.Attachments = toAttachments(atts)
 		out = append(out, p)
 	}
-	return out, nil
+	return &ChangelogPage{Posts: out, HasMore: hasMore}, nil
 }
 
 // SetChangelogPublished publishes or hides a shipped idea on the public changelog.
@@ -300,29 +322,30 @@ func (s *Service) SetChangelogPublished(ctx context.Context, admin *User, id int
 	if !admin.Admin() {
 		return nil, ErrForbidden
 	}
-	meta, err := s.store.GetPostMeta(ctx, id)
-	if isNoRows(err) {
-		return nil, ErrPostNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	if published && meta.MergedIntoID.Valid {
-		return nil, ErrPostMerged
-	}
-	if published && StatusKind(meta.Status) != KindDone {
-		return nil, ErrPostNotDone
-	}
-	if published && cleanText(meta.Response) == "" {
-		return nil, invalid("empty_response", "Add an official response before publishing to the changelog.")
-	}
-	if published {
-		err = s.store.PublishPostChangelog(ctx, db.PublishPostChangelogParams{
-			ChangelogPublishedAt: nullInt(s.Now().Unix()), ID: id,
-		})
-	} else {
-		err = s.store.UnpublishPostChangelog(ctx, id)
-	}
+	err := s.store.Tx(ctx, func(q *db.Queries) error {
+		meta, err := q.GetPostMeta(ctx, id)
+		if isNoRows(err) {
+			return ErrPostNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if published && meta.MergedIntoID.Valid {
+			return ErrPostMerged
+		}
+		if published && StatusKind(meta.Status) != KindDone {
+			return ErrPostNotDone
+		}
+		if published && cleanText(meta.Response) == "" {
+			return invalid("empty_response", "Add an official response before publishing to the changelog.")
+		}
+		if published {
+			return q.PublishPostChangelog(ctx, db.PublishPostChangelogParams{
+				ChangelogPublishedAt: nullInt(s.Now().Unix()), ID: id,
+			})
+		}
+		return q.UnpublishPostChangelog(ctx, id)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -354,6 +377,9 @@ func (s *Service) resolveCategoryID(ctx context.Context, q *db.Queries, id *int6
 }
 
 func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (*Post, error) {
+	if u == nil {
+		return nil, ErrUnauthorized
+	}
 	title, body, err := validatePost(in.Title, in.Body)
 	if err != nil {
 		return nil, err
@@ -371,19 +397,21 @@ func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (
 			return nil, invalid("invalid_name", fmt.Sprintf("Please keep your name under %d characters.", maxNameLen))
 		}
 	}
-	if !u.Admin() {
-		n, err := s.store.CountPostsByAuthorSince(ctx, db.CountPostsByAuthorSinceParams{
-			AuthorID: u.ID, Since: s.Now().Add(-time.Hour).Unix(),
-		})
-		if err != nil {
-			return nil, err
-		}
-		if n >= maxPostsPerHour {
-			return nil, ErrTooManyPosts
-		}
-	}
 	var id int64
 	err = s.store.Tx(ctx, func(q *db.Queries) error {
+		// Count inside the write transaction so two concurrent requests cannot
+		// both pass the check and exceed the hourly limit.
+		if !u.Admin() {
+			n, err := q.CountPostsByAuthorSince(ctx, db.CountPostsByAuthorSinceParams{
+				AuthorID: u.ID, Since: s.Now().Add(-time.Hour).Unix(),
+			})
+			if err != nil {
+				return err
+			}
+			if n >= maxPostsPerHour {
+				return ErrTooManyPosts
+			}
+		}
 		catID, err := s.resolveCategoryID(ctx, q, in.CategoryID)
 		if err != nil {
 			return err
@@ -449,9 +477,11 @@ func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (
 	return post, nil
 }
 
-// editablePost loads a post and checks the author-while-open rule.
-func (s *Service) editablePost(ctx context.Context, u *User, id int64, allowAdmin bool) (db.GetPostMetaRow, error) {
-	meta, err := s.store.GetPostMeta(ctx, id)
+// editablePost loads a post through q and checks the author-while-open rule.
+// Callers pass the transaction's queries so the check and the write cannot be
+// split by a concurrent close or merge.
+func (s *Service) editablePost(ctx context.Context, q *db.Queries, u *User, id int64, allowAdmin bool) (db.GetPostMetaRow, error) {
+	meta, err := q.GetPostMeta(ctx, id)
 	if isNoRows(err) {
 		return meta, ErrPostNotFound
 	}
@@ -471,16 +501,19 @@ func (s *Service) editablePost(ctx context.Context, u *User, id int64, allowAdmi
 }
 
 func (s *Service) UpdatePost(ctx context.Context, u *User, id int64, in UpdatePostInput) (*Post, error) {
-	title, body, err := validatePost(in.Title, in.Body)
-	if err != nil {
-		return nil, err
+	if u == nil {
+		return nil, ErrUnauthorized
 	}
-	meta, err := s.editablePost(ctx, u, id, false)
+	title, body, err := validatePost(in.Title, in.Body)
 	if err != nil {
 		return nil, err
 	}
 	var removedFiles []string
 	err = s.store.Tx(ctx, func(q *db.Queries) error {
+		meta, err := s.editablePost(ctx, q, u, id, false)
+		if err != nil {
+			return err
+		}
 		catID := meta.CategoryID
 		if in.CategorySet {
 			if catID, err = s.resolveCategoryID(ctx, q, in.CategoryID); err != nil {
@@ -531,11 +564,14 @@ func (s *Service) UpdatePost(ctx context.Context, u *User, id int64, in UpdatePo
 }
 
 func (s *Service) DeletePost(ctx context.Context, u *User, id int64) error {
-	if _, err := s.editablePost(ctx, u, id, true); err != nil {
-		return err
+	if u == nil {
+		return ErrUnauthorized
 	}
 	var files []string
 	err := s.store.Tx(ctx, func(q *db.Queries) error {
+		if _, err := s.editablePost(ctx, q, u, id, true); err != nil {
+			return err
+		}
 		sources, err := q.ListMergedSourceIDs(ctx, nullInt(id))
 		if err != nil {
 			return err
@@ -717,23 +753,27 @@ func (s *Service) SetPostCategory(ctx context.Context, admin *User, id int64, ca
 	if !admin.Admin() {
 		return nil, ErrForbidden
 	}
-	meta, err := s.store.GetPostMeta(ctx, id)
-	if isNoRows(err) {
-		return nil, ErrPostNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	catID, err := s.resolveCategoryID(ctx, s.store.Queries, categoryID)
-	if err != nil {
-		return nil, err
-	}
-	if catID != meta.CategoryID {
-		if err := s.store.SetPostCategory(ctx, db.SetPostCategoryParams{
-			CategoryID: catID, ID: id,
-		}); err != nil {
-			return nil, err
+	err := s.store.Tx(ctx, func(q *db.Queries) error {
+		meta, err := q.GetPostMeta(ctx, id)
+		if isNoRows(err) {
+			return ErrPostNotFound
 		}
+		if err != nil {
+			return err
+		}
+		catID, err := s.resolveCategoryID(ctx, q, categoryID)
+		if err != nil {
+			return err
+		}
+		if catID != meta.CategoryID {
+			return q.SetPostCategory(ctx, db.SetPostCategoryParams{
+				CategoryID: catID, ID: id,
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return s.GetPost(ctx, admin, id)
 }
@@ -786,7 +826,7 @@ func (s *Service) MergePost(ctx context.Context, admin *User, sourceID, targetID
 			return err
 		}
 		if delta := src.VoteCount - overlap; delta != 0 {
-			if _, err := q.AddVoteCount(ctx, db.AddVoteCountParams{Delta: delta, ID: targetID}); err != nil {
+			if _, err := addVoteCount(ctx, q, targetID, dst.VoteCount, delta); err != nil {
 				return err
 			}
 		}
@@ -843,8 +883,7 @@ func (s *Service) notifyNewPost(ctx context.Context, author *User, p *Post) {
 				if a.ID == author.ID || a.NotifyStatus == 0 {
 					continue
 				}
-				unsub := fmt.Sprintf("%s/api/unsubscribe?u=%d&token=%s",
-					s.opts.BaseURL, a.ID, s.UnsubscribeToken(a.ID))
+				unsub := s.UnsubscribeURL(a.ID)
 				subject, body := newPostAdminEmail(parseLang(a.Lang), site, p.Author.Name, p.Title, p.Body, postURL, unsub)
 				_ = s.mail.Send(ctx, mailer.Message{To: a.Email, Subject: subject, Body: body})
 			}
@@ -907,8 +946,7 @@ func (s *Service) notifySubscribers(ctx context.Context, admin *User, id int64, 
 		if sub.Email == admin.Email {
 			continue
 		}
-		unsubscribe := fmt.Sprintf("%s/api/unsubscribe?u=%d&token=%s",
-			s.opts.BaseURL, sub.ID, s.UnsubscribeToken(sub.ID))
+		unsubscribe := s.UnsubscribeURL(sub.ID)
 		subject, body := build(parseLang(sub.Lang), site, link, unsubscribe)
 		msgs = append(msgs, mailer.Message{To: sub.Email, Subject: subject, Body: body})
 	}
@@ -957,10 +995,17 @@ func (s *Service) directMailer() mailer.Mailer {
 	return s.mail
 }
 
+type RoadmapCounts struct {
+	Planned    int64 `json:"planned"`
+	InProgress int64 `json:"inProgress"`
+	Done       int64 `json:"done"`
+}
+
 type Roadmap struct {
-	Planned    []Post `json:"planned"`
-	InProgress []Post `json:"inProgress"`
-	Done       []Post `json:"done"`
+	Planned    []Post        `json:"planned"`
+	InProgress []Post        `json:"inProgress"`
+	Done       []Post        `json:"done"`
+	Counts     RoadmapCounts `json:"counts"`
 }
 
 func (s *Service) Roadmap(ctx context.Context, viewer *User) (*Roadmap, error) {
@@ -985,6 +1030,15 @@ func (s *Service) Roadmap(ctx context.Context, viewer *User) (*Roadmap, error) {
 	if r.Done, err = list(KindDone, "updated", roadmapDoneLimit); err != nil {
 		return nil, err
 	}
+	if r.Counts.Planned, err = s.store.CountPostsByStatusKind(ctx, string(KindPlanned)); err != nil {
+		return nil, err
+	}
+	if r.Counts.InProgress, err = s.store.CountPostsByStatusKind(ctx, string(KindInProgress)); err != nil {
+		return nil, err
+	}
+	if r.Counts.Done, err = s.store.CountPostsByStatusKind(ctx, string(KindDone)); err != nil {
+		return nil, err
+	}
 	return &r, nil
 }
 
@@ -994,6 +1048,9 @@ type Activity struct {
 }
 
 func (s *Service) UserActivity(ctx context.Context, u *User) (*Activity, error) {
+	if u == nil {
+		return nil, ErrUnauthorized
+	}
 	submitted, err := s.store.ListSubmittedPosts(ctx, u.ID, activityLimit)
 	if err != nil {
 		return nil, err

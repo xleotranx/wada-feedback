@@ -20,11 +20,19 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
+  min-width: 0;
+  max-width: 100%;
   color: var(--text);
   font-size: var(--fs-md);
   font-weight: 650;
   letter-spacing: -0.02em;
   white-space: nowrap;
+}
+
+.brand span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .brand:hover {

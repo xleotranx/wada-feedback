@@ -97,6 +97,11 @@ export interface Post {
   changelogPublishedAt?: string
 }
 
+export interface ChangelogPage {
+  posts: Post[]
+  hasMore: boolean
+}
+
 export interface PostPage {
   posts: Post[]
   nextCursor?: string
@@ -139,10 +144,16 @@ export interface Comment {
   createdAt: string
 }
 
+export interface CommentPage {
+  comments: Comment[]
+  next?: string
+}
+
 export interface Roadmap {
   planned: Post[]
   inProgress: Post[]
   done: Post[]
+  counts?: { planned: number; inProgress: number; done: number }
 }
 
 export interface Activity {
@@ -224,4 +235,5 @@ export interface Notification {
 export interface NotificationPage {
   notifications: Notification[]
   unread: number
+  next?: string
 }

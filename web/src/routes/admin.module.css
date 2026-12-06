@@ -211,6 +211,7 @@
   line-height: var(--lh-tight);
   letter-spacing: -0.02em;
   text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .previewLead {
@@ -575,6 +576,11 @@
   border-color: var(--accent-border);
 }
 
+.fileTile:has(input:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .fileTile:focus-within {
   border-color: var(--accent);
   box-shadow: var(--ring);
@@ -645,6 +651,7 @@
 
 .importSummary p {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .importReady {
@@ -656,6 +663,7 @@
   margin: 0;
   padding-left: var(--sp-5);
   font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
 }
 
 .importWarnings {

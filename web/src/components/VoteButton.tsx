@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useLocation, useSearch } from 'wouter'
+import { useLocation } from 'wouter'
 import { meQuery, useVote } from '../api/queries'
 import { isClosed, type Post } from '../api/types'
 import { useT } from '../i18n'
@@ -18,18 +18,17 @@ export function VoteButton({
   /** Row lists show the arrow and count only; the label would repeat on every line. */
   showLabel?: boolean
 }) {
-  const { data: me } = useQuery(meQuery)
+  const { data: me, isPending: mePending, isError: meError } = useQuery(meQuery)
   const t = useT()
   const vote = useVote()
-  const [location, navigate] = useLocation()
-  const search = useSearch()
+  const [, navigate] = useLocation()
   const closed = isClosed(post.status, post.statusKind) || Boolean(post.mergedInto)
   const labeled = size === 'md' && showLabel
 
   function onClick() {
     if (closed) return
     if (!me?.user) {
-      const current = search ? `${location}?${search}` : location
+      const current = window.location.pathname + window.location.search
       navigate(buildUrl('/signin', { redirect: current, intent: 'vote' }))
       return
     }
@@ -48,7 +47,8 @@ export function VoteButton({
         .filter(Boolean)
         .join(' ')}
       onClick={onClick}
-      disabled={closed}
+      disabled={closed || vote.isPending || mePending || meError}
+      aria-busy={vote.isPending || undefined}
       aria-pressed={post.voted}
       aria-label={
         closed

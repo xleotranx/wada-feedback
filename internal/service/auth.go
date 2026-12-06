@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -21,8 +22,9 @@ import (
 const (
 	LoginTokenTTL     = 15 * time.Minute
 	SessionTTL        = 30 * 24 * time.Hour
-	sessionRefreshAge = 24 * time.Hour // extend the sliding session at most once a day
-	maxLinksPerEmail  = 3              // per LoginTokenTTL window
+	SessionMaxAge     = 90 * 24 * time.Hour // absolute cap, even for active sessions
+	sessionRefreshAge = 24 * time.Hour      // extend the sliding session at most once a day
+	maxLinksPerEmail  = 3                   // per LoginTokenTTL window
 	maxNameLen        = 50
 )
 
@@ -53,19 +55,20 @@ func normalizeEmail(raw string) (string, error) {
 
 // SafeRedirect only allows same-site relative paths like "/p/42".
 func SafeRedirect(p string) string {
-	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.HasPrefix(p, "/\\") || strings.HasPrefix(p, "/api/") {
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.HasPrefix(p, "/\\") || strings.HasPrefix(p, "/api/") ||
+		strings.Contains(p, "\\") || strings.IndexFunc(p, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
 		return "/"
 	}
 	return p
 }
 
-// RequestLink emails a one-time sign-in link in the language it was requested in.
-// It deliberately returns nil for throttled requests so the response never reveals
-// anything about the address.
-func (s *Service) RequestLink(ctx context.Context, rawEmail, redirect, locale string) error {
+// RequestLink emails a one-time sign-in link bound to the current browser.
+// It returns the intent token for the caller to set as a cookie; an empty intent
+// with a nil error means nothing was sent (unknown/ineligible address).
+func (s *Service) RequestLink(ctx context.Context, rawEmail, redirect, locale string) (string, error) {
 	email, err := normalizeEmail(rawEmail)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if domains := s.allowedDomains(ctx); len(domains) > 0 && !s.isBootstrapAdmin(email) {
 		isExistingAdmin := false
@@ -82,7 +85,9 @@ func (s *Service) RequestLink(ctx context.Context, rawEmail, redirect, locale st
 				}
 			}
 			if !allowed {
-				return newErr(KindForbidden, "domain_not_allowed", "Sign-in is restricted to approved email domains.")
+				// Same answer as an unknown address: do not reveal whether an
+				// account exists or is an admin.
+				return "", nil
 			}
 		}
 	}
@@ -92,25 +97,34 @@ func (s *Service) RequestLink(ctx context.Context, rawEmail, redirect, locale st
 		Email: email, Since: now.Add(-LoginTokenTTL).Unix(),
 	})
 	if err != nil {
-		return err
+		return "", err
 	}
 	if n >= maxLinksPerEmail {
-		s.log.Warn("magic link throttled", "email", email)
-		return nil
+		// Replace the old links instead of locking the address out: otherwise
+		// one attacker can deny a victim sign-in for the whole window.
+		if err := s.store.DeleteLoginTokensForEmail(ctx, email); err != nil {
+			return "", err
+		}
 	}
-	token := newToken()
+	intent, token := newToken(), newToken()
 	if err := s.store.CreateLoginToken(ctx, db.CreateLoginTokenParams{
-		TokenHash: s.hashToken(token), Email: email, ExpiresAt: now.Add(LoginTokenTTL).Unix(), Lang: string(l),
+		TokenHash: s.hashToken(token), Email: email, ExpiresAt: now.Add(LoginTokenTTL).Unix(),
+		Lang: string(l), IntentHash: sql.NullString{String: s.hashToken(intent), Valid: true},
 	}); err != nil {
-		return err
+		return "", err
 	}
 	q := url.Values{"token": {token}}
 	if r := SafeRedirect(redirect); r != "/" {
 		q.Set("redirect", r)
 	}
-	link := s.opts.BaseURL + "/api/auth/verify?" + q.Encode()
+	// The token lives in the fragment, so it never reaches server/proxy logs,
+	// and mail scanners that do not run JS cannot burn the link.
+	link := s.opts.BaseURL + "/signin/check#" + q.Encode()
 	subject, body := signInEmail(l, s.SiteNameCtx(ctx), link)
-	return s.mail.Send(ctx, mailer.Message{To: email, Subject: subject, Body: body})
+	if err := s.mail.Send(ctx, mailer.Message{To: email, Subject: subject, Body: body}); err != nil {
+		return "", err
+	}
+	return intent, nil
 }
 
 func (s *Service) isBootstrapAdmin(email string) bool {
@@ -127,14 +141,15 @@ func (s *Service) isBootstrapAdmin(email string) bool {
 
 // VerifyLink consumes a magic-link token and starts a session.
 // It returns the raw session token (for the cookie) and whether the user is new.
-func (s *Service) VerifyLink(ctx context.Context, token string) (sessionToken string, user *User, isNew bool, err error) {
-	if token == "" {
+func (s *Service) VerifyLink(ctx context.Context, token, intent string) (sessionToken string, user *User, isNew bool, err error) {
+	if token == "" || intent == "" {
 		return "", nil, false, ErrInvalidLink
 	}
 	now := s.Now()
 	err = s.store.Tx(ctx, func(q *db.Queries) error {
 		tok, err := q.UseLoginToken(ctx, db.UseLoginTokenParams{
 			TokenHash: s.hashToken(token), Now: nullInt(now.Unix()),
+			IntentHash: sql.NullString{String: s.hashToken(intent), Valid: true},
 		})
 		if isNoRows(err) {
 			return ErrInvalidLink
@@ -183,7 +198,8 @@ func (s *Service) VerifyLink(ctx context.Context, token string) (sessionToken st
 		sessionToken = newToken()
 		user = toUser(u)
 		return q.CreateSession(ctx, db.CreateSessionParams{
-			TokenHash: s.hashToken(sessionToken), UserID: u.ID, ExpiresAt: now.Add(SessionTTL).Unix(),
+			TokenHash: s.hashToken(sessionToken), UserID: u.ID,
+			ExpiresAt: now.Add(SessionTTL).Unix(), CreatedAt: now.Unix(),
 		})
 	})
 	if err != nil {
@@ -200,7 +216,9 @@ func (s *Service) SessionUser(ctx context.Context, token string) (user *User, re
 	}
 	now := s.Now()
 	hash := s.hashToken(token)
-	row, err := s.store.GetSessionUser(ctx, db.GetSessionUserParams{TokenHash: hash, Now: now.Unix()})
+	row, err := s.store.GetSessionUser(ctx, db.GetSessionUserParams{
+		TokenHash: hash, Now: now.Unix(), MinCreated: now.Add(-SessionMaxAge).Unix(),
+	})
 	if isNoRows(err) {
 		return nil, false, nil
 	}
@@ -224,6 +242,14 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 		return nil
 	}
 	return s.store.DeleteSession(ctx, s.hashToken(token))
+}
+
+// LogoutAll revokes every session for the user, including the current one.
+func (s *Service) LogoutAll(ctx context.Context, u *User) error {
+	if u == nil {
+		return ErrUnauthorized
+	}
+	return s.store.DeleteUserSessions(ctx, u.ID)
 }
 
 func (s *Service) SetNotify(ctx context.Context, u *User, notify bool) (*User, error) {
@@ -253,6 +279,16 @@ func (s *Service) SetLang(ctx context.Context, u *User, locale string) (*User, e
 // UnsubscribeToken is stable for a user's lifetime, so links in old emails keep working.
 func (s *Service) UnsubscribeToken(id int64) string {
 	return s.hashToken("unsubscribe:" + strconv.FormatInt(id, 10))
+}
+
+// UnsubscribeURL points at the SPA confirmation page. The token is in the
+// fragment so link scanners do not send it to the server.
+func (s *Service) UnsubscribeURL(id int64) string {
+	q := url.Values{
+		"u":     {strconv.FormatInt(id, 10)},
+		"token": {s.UnsubscribeToken(id)},
+	}
+	return s.opts.BaseURL + "/unsubscribed#" + q.Encode()
 }
 
 // Unsubscribe turns off status emails from a link in one of those emails.
@@ -288,7 +324,10 @@ func (s *Service) Cleanup(ctx context.Context) error {
 	if err := s.store.DeleteOldLoginTokens(ctx, now-int64(24*time.Hour/time.Second)); err != nil {
 		return err
 	}
-	return s.cleanupOrphanAttachments(ctx)
+	if err := s.cleanupOrphanAttachments(ctx); err != nil {
+		return err
+	}
+	return s.cleanupOrphanFiles(ctx)
 }
 
 func toUser(u db.User) *User {
@@ -362,6 +401,9 @@ func (s *Service) SetUserRole(ctx context.Context, admin *User, targetID int64, 
 		if isAdmin {
 			role = "admin"
 		} else if u.Role == "admin" {
+			if s.isBootstrapAdmin(u.Email) {
+				return ErrBootstrapAdmin
+			}
 			n, err := q.CountAdmins(ctx)
 			if err != nil {
 				return err

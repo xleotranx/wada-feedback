@@ -2,23 +2,34 @@ import type { ReactNode } from 'react'
 import { getLang, t } from '../i18n'
 
 // Auto-links http(s):// URLs in plain text. No Markdown, no HTML parsing, no XSS surface.
-const URL_RE = /(https?:\/\/[^\s<>()]+[^\s<>().,!?;:'"])/g
+const URL_RE = /https?:\/\/[^\s<>'"]+/gi
+
+/** Trailing prose punctuation, including a closing paren the URL did not open. */
+function trimUrl(raw: string): string {
+  let url = raw.replace(/[.,!?;:'"\]}]+$/, '')
+  while (url.endsWith(')') && (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0)) {
+    url = url.slice(0, -1)
+  }
+  return url
+}
 
 export function Linkify({ text }: { text: string }) {
-  const parts = text.split(URL_RE)
   const out: ReactNode[] = []
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i]!
-    if (i % 2 === 1) {
-      out.push(
-        <a key={i} href={part} target="_blank" rel="noopener noreferrer nofollow ugc">
-          {part}
-        </a>,
-      )
-    } else if (part) {
-      out.push(part)
-    }
+  let last = 0
+  let key = 0
+  for (const match of text.matchAll(URL_RE)) {
+    const url = trimUrl(match[0])
+    if (!url) continue
+    const at = match.index ?? 0
+    if (at > last) out.push(text.slice(last, at))
+    out.push(
+      <a key={key++} href={url} target="_blank" rel="noopener noreferrer nofollow ugc">
+        {url}
+      </a>,
+    )
+    last = at + url.length
   }
+  if (last < text.length) out.push(text.slice(last))
   return <>{out}</>
 }
 

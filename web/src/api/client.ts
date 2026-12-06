@@ -13,6 +13,24 @@ export class ApiError extends Error {
 
 type Params = Record<string, string | number | undefined>
 
+/** Reads a JSON body without throwing: a proxy's HTML error page is not JSON. */
+async function readJson(res: Response): Promise<{ data: unknown; parsed: boolean }> {
+  const text = await res.text().catch(() => '')
+  if (!text) return { data: null, parsed: false }
+  try {
+    return { data: JSON.parse(text), parsed: true }
+  } catch {
+    return { data: null, parsed: false }
+  }
+}
+
+function toApiError(res: Response, data: unknown): ApiError {
+  const e = (data as { error?: { code?: string; message?: string } } | null)?.error
+  const code = e?.code ?? 'unknown'
+  // Codes are stable; translate them so errors follow the chosen language.
+  return new ApiError(res.status, code, errorText(code, e?.message))
+}
+
 async function request<T>(method: string, path: string, body?: unknown, params?: Params): Promise<T> {
   let url = '/api' + path
   if (params) {
@@ -34,13 +52,10 @@ async function request<T>(method: string, path: string, body?: unknown, params?:
     throw new ApiError(0, 'network', t('error.network'))
   }
   if (res.status === 204) return undefined as T
-  const data = await res.json().catch(() => null)
-  if (!res.ok) {
-    const e = data?.error
-    const code = e?.code ?? 'unknown'
-    // Codes are stable; translate them so errors follow the chosen language.
-    throw new ApiError(res.status, code, errorText(code, e?.message))
-  }
+  const { data, parsed } = await readJson(res)
+  if (!res.ok) throw toApiError(res, data)
+  // A 200 with an empty or non-JSON body means a broken proxy, not an empty result.
+  if (!parsed) throw new ApiError(res.status, 'invalid_response', t('error.unknown'))
   return data as T
 }
 
@@ -58,12 +73,10 @@ async function uploadFile<T>(path: string, file: File): Promise<T> {
   } catch {
     throw new ApiError(0, 'network', t('error.network'))
   }
-  const data = await res.json().catch(() => null)
-  if (!res.ok) {
-    const e = data?.error
-    const code = e?.code ?? 'unknown'
-    throw new ApiError(res.status, code, errorText(code, e?.message))
-  }
+  if (res.status === 204) return undefined as T
+  const { data, parsed } = await readJson(res)
+  if (!res.ok) throw toApiError(res, data)
+  if (!parsed) throw new ApiError(res.status, 'invalid_response', t('error.unknown'))
   return data as T
 }
 

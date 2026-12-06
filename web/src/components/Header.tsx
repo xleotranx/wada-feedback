@@ -1,8 +1,9 @@
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
-import { Link, useLocation } from 'wouter'
+import { Link, useLocation, useSearch } from 'wouter'
 import { meQuery, notificationsQuery, useLogout } from '../api/queries'
 import { useT } from '../i18n'
+import { buildUrl } from '../router'
 import { useTheme } from '../theme'
 import { Avatar } from './Avatar'
 import { Button } from './Button'
@@ -16,14 +17,20 @@ export function Header() {
   const { data: me } = useQuery(meQuery)
   const logout = useLogout()
   const [location] = useLocation()
+  const search = useSearch()
   const { resolved: theme, toggle: toggleTheme } = useTheme()
   const accountRef = useRef<HTMLDetailsElement>(null)
   const user = me?.user
-  const { data: notes } = useQuery({
+  const returnTo = search ? `${location}?${search}` : location
+  const signInHref = buildUrl('/signin', {
+    redirect: location === '/signin' || location === '/signin/check' ? undefined : returnTo,
+  })
+  const { data: notes } = useInfiniteQuery({
     ...notificationsQuery,
     enabled: Boolean(user),
     refetchInterval: 60_000,
   })
+  const unread = notes?.pages[0]?.unread ?? 0
 
   const active = (path: string) => (location === path ? 'active' : undefined)
 
@@ -93,7 +100,7 @@ export function Header() {
 
           {!user && (
             <Link
-              href="/signin"
+              href={signInHref}
               className={s.signInLink}
               data-status={active('/signin')}
               aria-current={location === '/signin' ? 'page' : undefined}
@@ -118,17 +125,17 @@ export function Header() {
               href="/notifications"
               className={s.bell}
               aria-label={
-                notes?.unread
-                  ? t('header.notificationsUnread', { n: notes.unread })
+                unread
+                  ? t('header.notificationsUnread', { n: unread })
                   : t('header.notifications')
               }
               title={t('header.notifications')}
               aria-current={location === '/notifications' ? 'page' : undefined}
             >
               <BellIcon size={16} />
-              {Boolean(notes?.unread) && (
+              {unread > 0 && (
                 <span className={s.bellBadge} aria-hidden="true">
-                  {notes!.unread > 9 ? '9+' : notes!.unread}
+                  {unread > 9 ? '9+' : unread}
                 </span>
               )}
             </Link>

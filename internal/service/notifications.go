@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"wada-feedback/internal/store/db"
@@ -30,6 +31,7 @@ type Notification struct {
 type NotificationPage struct {
 	Notifications []Notification `json:"notifications"`
 	Unread        int64          `json:"unread"`
+	Next          string         `json:"next,omitempty"`
 }
 
 // ToggleFollow follows an idea without voting, or unfollows it. The two
@@ -63,10 +65,19 @@ func (s *Service) ToggleFollow(ctx context.Context, u *User, postID int64) (*Fol
 	return &FollowResult{Following: following}, nil
 }
 
-func (s *Service) Notifications(ctx context.Context, u *User) (*NotificationPage, error) {
-	rows, err := s.store.ListNotifications(ctx, u.ID)
+const notificationsPageSize = 50
+
+func (s *Service) Notifications(ctx context.Context, u *User, before int64) (*NotificationPage, error) {
+	rows, err := s.store.ListNotifications(ctx, db.ListNotificationsParams{
+		UserID: u.ID, Before: before, Lim: notificationsPageSize + 1,
+	})
 	if err != nil {
 		return nil, err
+	}
+	page := &NotificationPage{}
+	if len(rows) > notificationsPageSize {
+		rows = rows[:notificationsPageSize]
+		page.Next = strconv.FormatInt(rows[len(rows)-1].ID, 10)
 	}
 	unread, err := s.store.CountUnreadNotifications(ctx, u.ID)
 	if err != nil {
@@ -86,7 +97,8 @@ func (s *Service) Notifications(ctx context.Context, u *User) (*NotificationPage
 		}
 		out = append(out, n)
 	}
-	return &NotificationPage{Notifications: out, Unread: unread}, nil
+	page.Notifications, page.Unread = out, unread
+	return page, nil
 }
 
 func (s *Service) MarkNotificationsRead(ctx context.Context, u *User) error {
@@ -120,7 +132,7 @@ func (s *Service) createPostNotifications(ctx context.Context, actor *User, post
 			UserID: id, PostID: postID, Kind: kind, Status: status,
 		}); err != nil {
 			s.log.Error("create status notification", "post", postID, "user", id, "err", err)
-			return
+			continue
 		}
 	}
 }
@@ -140,7 +152,7 @@ func (s *Service) createCommentNotifications(ctx context.Context, actor *User, p
 			UserID: id, PostID: postID, CommentID: nullInt(commentID), Kind: "comment",
 		}); err != nil {
 			s.log.Error("create comment notification", "post", postID, "user", id, "err", err)
-			return
+			continue
 		}
 	}
 }

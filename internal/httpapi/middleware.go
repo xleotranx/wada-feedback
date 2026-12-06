@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"mime"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -13,7 +15,18 @@ import (
 	"wada-feedback/internal/service"
 )
 
-const sessionCookie = "session"
+const (
+	sessionCookie       = "session"        // dev over plain HTTP
+	secureSessionCookie = "__Host-session" // prod: no Domain, Path=/, Secure
+	loginIntentCookie   = "login_intent"
+)
+
+func (h *Handler) sessionCookieName() string {
+	if h.secureCookie {
+		return secureSessionCookie
+	}
+	return sessionCookie
+}
 
 type ctxKey struct{}
 
@@ -26,7 +39,7 @@ func currentUser(r *http.Request) *service.User {
 // LoadSession puts the user in the request context if the session cookie is valid.
 func (h *Handler) LoadSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie(sessionCookie)
+		c, err := r.Cookie(h.sessionCookieName())
 		if err != nil || c.Value == "" {
 			next.ServeHTTP(w, r)
 			return
@@ -46,6 +59,33 @@ func (h *Handler) LoadSession(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// trustedRealIP replaces the TCP peer address with the client IP reported by a
+// reverse proxy. Only the rightmost X-Forwarded-For entry is trusted: that is the
+// hop appended by the proxy, so a client-supplied prefix cannot pick its own
+// rate-limit bucket. X-Real-IP is the fallback for proxies that only set it.
+func trustedRealIP(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ip := forwardedClientIP(r); ip != "" {
+			r.RemoteAddr = ip
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func forwardedClientIP(r *http.Request) string {
+	if xff := strings.Join(r.Header.Values("X-Forwarded-For"), ","); xff != "" {
+		ip := strings.TrimSpace(xff[strings.LastIndexByte(xff, ',')+1:])
+		if net.ParseIP(ip) != nil {
+			return ip
+		}
+		return "" // fail closed rather than falling back to a less trusted header
+	}
+	if ip := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(ip) != nil {
+		return ip
+	}
+	return ""
 }
 
 func (h *Handler) RequireReadAccess(next http.Handler) http.Handler {
@@ -85,7 +125,7 @@ func (h *Handler) RequireAdmin(next http.Handler) http.Handler {
 
 func (h *Handler) setSessionCookie(w http.ResponseWriter, token string) {
 	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: token, Path: "/",
+		Name: h.sessionCookieName(), Value: token, Path: "/",
 		MaxAge:   int(service.SessionTTL / time.Second),
 		HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode,
 	})
@@ -93,7 +133,22 @@ func (h *Handler) setSessionCookie(w http.ResponseWriter, token string) {
 
 func (h *Handler) clearSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: "", Path: "/", MaxAge: -1,
+		Name: h.sessionCookieName(), Value: "", Path: "/", MaxAge: -1,
+		HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (h *Handler) setLoginIntentCookie(w http.ResponseWriter, intent string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: loginIntentCookie, Value: intent, Path: "/",
+		MaxAge:   int(service.LoginTokenTTL / time.Second),
+		HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (h *Handler) clearLoginIntentCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name: loginIntentCookie, Value: "", Path: "/", MaxAge: -1,
 		HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode,
 	})
 }
@@ -156,9 +211,26 @@ func (h *Handler) securityHeaders(next http.Handler) http.Handler {
 			"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors "+frameAncestors)
 		hd.Set("X-Content-Type-Options", "nosniff")
 		hd.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		if h.secureCookie {
+			hd.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
 		if !allowEmbed {
 			hd.Set("X-Frame-Options", "DENY")
 		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// recoverer keeps a panic from killing the process and still answers API
+// clients with the shared JSON envelope.
+func (h *Handler) recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				h.log.Error("panic", "method", r.Method, "path", r.URL.Path, "panic", rec)
+				h.serverError(w, r, fmt.Errorf("panic: %v", rec))
+			}
+		}()
 		next.ServeHTTP(w, r)
 	})
 }

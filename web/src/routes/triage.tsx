@@ -1,4 +1,4 @@
-import { useQuery, useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link, Redirect } from 'wouter'
 import { commentsQuery, meQuery, postQuery, triageBucketQuery } from '../api/queries'
@@ -11,6 +11,7 @@ import { EmptyState } from '../components/EmptyState'
 import { ArrowLeftIcon, ChevronDownIcon, CommentIcon, SparkleIcon, TriangleUpIcon, XIcon } from '../components/Icons'
 import { ImageGallery } from '../components/ImageGallery'
 import { Markdown } from '../components/Markdown'
+import { lockPageScroll } from '../components/scrollLock'
 import { StatusBadge } from '../components/StatusBadge'
 import { postParam, timeAgo } from '../components/text'
 import { useT } from '../i18n'
@@ -41,16 +42,19 @@ export function TriagePage() {
   }
   if (!me.user.isAdmin) {
     return (
-      <EmptyState
-        title={t('error.forbidden')}
-        body={t('triage.forbiddenBody')}
-        action={
-          <Link href="/" className="back">
-            <ArrowLeftIcon size={14} />
-            <span>{t('common.allIdeas')}</span>
-          </Link>
-        }
-      />
+      <>
+        <h1 className="visually-hidden">{t('triage.pageTitle')}</h1>
+        <EmptyState
+          title={t('error.forbidden')}
+          body={t('triage.forbiddenBody')}
+          action={
+            <Link href="/" className="back">
+              <ArrowLeftIcon size={14} />
+              <span>{t('common.allIdeas')}</span>
+            </Link>
+          }
+        />
+      </>
     )
   }
 
@@ -85,6 +89,7 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
     return Number.isInteger(id) && id > 0 ? id : null
   })
   const [detailOpen, setDetailOpen] = useState(selectedId !== null)
+  const adminDirty = useRef(false)
   const closeRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLElement>(null)
   const currentQuery = queries[bucket]
@@ -100,14 +105,30 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
     }))
   }
 
+  function canDiscard() {
+    return (
+      !adminDirty.current ||
+      typeof window.confirm !== 'function' ||
+      window.confirm(t('common.unsavedLeave'))
+    )
+  }
+
+  function onAdminDirty(dirty: boolean) {
+    adminDirty.current = dirty
+  }
+
   function chooseBucket(next: BucketKey) {
+    if (!canDiscard()) return
     setBucket(next)
     setSelectedId(null)
     setDetailOpen(false)
+    adminDirty.current = false
     syncUrl(next)
   }
 
   function selectPost(id: number) {
+    if (id !== selectedId && !canDiscard()) return
+    if (id !== selectedId) adminDirty.current = false
     setSelectedId(id)
     setDetailOpen(true)
     syncUrl(bucket, id)
@@ -123,10 +144,12 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
     }).catch(() => {})
   }
 
-  function closePanel(focus: 'row' | 'tab' = 'row') {
+  function closePanel(focus: 'row' | 'tab' = 'row', force = false) {
+    if (!force && !canDiscard()) return
     const id = selectedId
     setDetailOpen(false)
     setSelectedId(null)
+    adminDirty.current = false
     syncUrl(bucket)
     requestAnimationFrame(() => {
       const target = focus === 'row' && id
@@ -142,9 +165,10 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
     const idx = currentPosts.findIndex((p) => p.id === id)
     const next = currentPosts[idx + 1]?.id ?? currentPosts[idx - 1]?.id ?? null
     if (!next) {
-      closePanel('tab')
+      closePanel('tab', true)
       return
     }
+    adminDirty.current = false
     setSelectedId(next)
     syncUrl(bucket, next)
   }
@@ -153,8 +177,7 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
     if (!detailOpen) return
     const panel = panelRef.current
     closeRef.current?.focus()
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const unlock = lockPageScroll()
 
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented) return
@@ -185,7 +208,7 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
 
     document.addEventListener('keydown', onKeyDown)
     return () => {
-      document.body.style.overflow = previousOverflow
+      unlock()
       document.removeEventListener('keydown', onKeyDown)
     }
   }, [detailOpen, selectedId, bucket])
@@ -276,7 +299,9 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
                 {currentQuery.hasNextPage && currentCount > currentPosts.length && (
                   <div className={s.loadMoreRow}>
                     {currentQuery.isFetchNextPageError && (
-                      <span className="error-text small">{t('triage.loadMoreError')}</span>
+                      <span className="error-text small" role="alert">
+                        {t('triage.loadMoreError')}
+                      </span>
                     )}
                     <Button
                       type="button"
@@ -322,6 +347,7 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
                     statuses={statuses}
                     onSaved={advance}
                     onMerged={advance}
+                    onDirtyChange={onAdminDirty}
                   />
                 </div>
               </aside>
@@ -339,21 +365,34 @@ function TriageDetail({
   statuses,
   onSaved,
   onMerged,
+  onDirtyChange,
 }: {
   id: number
   categories: Category[]
   statuses: StatusDef[]
   onSaved: (id: number) => void
   onMerged: (id: number) => void
+  onDirtyChange: (dirty: boolean) => void
 }) {
   const t = useT()
   const { data: post, isLoading, isError } = useQuery({ ...postQuery(id), enabled: id > 0 })
-  const { data: comments = [] } = useQuery({ ...commentsQuery(id), enabled: id > 0 })
+  const { data: commentPages } = useInfiniteQuery({ ...commentsQuery(id), enabled: id > 0 })
+  const comments = commentPages ? [...commentPages.pages].reverse().flatMap((page) => page.comments) : []
 
   if (isError || (!isLoading && !post)) {
-    return <p className={`${s.empty} muted small`}>{t('triage.loadError')}</p>
+    return (
+      <p className={`${s.empty} muted small`} role="alert">
+        {t('triage.loadError')}
+      </p>
+    )
   }
-  if (isLoading || !post) return <p className={`${s.empty} muted small`}>{t('common.loading')}</p>
+  if (isLoading || !post) {
+    return (
+      <p className={`${s.empty} muted small`} role="status">
+        {t('common.loading')}
+      </p>
+    )
+  }
 
   return (
     <article className={s.card}>
@@ -388,6 +427,7 @@ function TriageDetail({
           defaultPublish
           onSaved={(res) => onSaved(res.id)}
           onMerged={() => onMerged(post.id)}
+          onDirtyChange={onDirtyChange}
         />
         <p className={`small muted ${s.notifyHint}`}>{t('triage.notifyHint')}</p>
       </div>

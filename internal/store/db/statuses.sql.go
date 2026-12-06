@@ -11,7 +11,7 @@ import (
 )
 
 const countStatusPosts = `-- name: CountStatusPosts :one
-SELECT COUNT(*) FROM posts WHERE status_key = ?
+SELECT COUNT(*) FROM posts WHERE status_key = ? AND merged_into_id IS NULL
 `
 
 func (q *Queries) CountStatusPosts(ctx context.Context, statusKey sql.NullString) (int64, error) {
@@ -105,7 +105,7 @@ func (q *Queries) GetStatus(ctx context.Context, slug string) (Status, error) {
 const listStatuses = `-- name: ListStatuses :many
 SELECT s.slug, s.name, s.kind, s.position, COUNT(p.id) AS post_count
 FROM statuses s
-LEFT JOIN posts p ON p.status_key = s.slug
+LEFT JOIN posts p ON p.status_key = s.slug AND p.merged_into_id IS NULL
 GROUP BY s.slug
 ORDER BY CASE s.kind
     WHEN 'open' THEN 0

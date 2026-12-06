@@ -16,7 +16,8 @@ export function useUnsavedChanges(dirty: boolean, message: string) {
       if (!(target instanceof Element)) return
       const link = target.closest('a')
       if (!link) return
-      if (link.target || link.hasAttribute('download')) return
+      if (link.target && link.target !== '_self') return
+      if (link.hasAttribute('download')) return
       const href = link.getAttribute('href') ?? ''
       if (href.startsWith('#') || href.startsWith('mailto:')) return
       if (link.origin !== window.location.origin) return

@@ -1,7 +1,7 @@
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { Link, Redirect } from 'wouter'
-import { activityQuery, meQuery, useUpdateMe } from '../api/queries'
+import { Link, Redirect, useLocation } from 'wouter'
+import { activityQuery, meQuery, useLogoutAll, useUpdateMe } from '../api/queries'
 import { Avatar } from '../components/Avatar'
 import { Button, buttonClass } from '../components/Button'
 import { Input } from '../components/Field'
@@ -26,11 +26,17 @@ const THEME_OPTIONS: Array<{ value: ThemePreference; label: MessageKey; icon: Re
   { value: 'dark', label: 'settings.themeDark', icon: <MoonIcon size={15} /> },
 ]
 
+// The server runs names through cleanLine (trim + collapse whitespace), so compare
+// against that same shape or a saved "Lan  Pham" still looks dirty as "Lan Pham".
+const normalizeName = (value: string) => value.trim().replace(/\s+/g, ' ')
+
 // Language names stay in their own language, never translated.
 export function Settings() {
   const t = useT()
   const { data: me } = useSuspenseQuery(meQuery)
   const update = useUpdateMe()
+  const logoutAll = useLogoutAll()
+  const [, navigate] = useLocation()
   const { preference, setPreference } = useTheme()
   const user = me.user
   const [name, setName] = useState(user?.name ?? '')
@@ -38,7 +44,7 @@ export function Settings() {
   const [tab, setTab] = useState<ActivityTab>('submitted')
   const activity = useQuery({ ...activityQuery, enabled: Boolean(user) })
   useDocumentTitle(t('settings.pageTitle'))
-  const dirty = user !== null && (name.trim() !== user.name || notify !== user.notify)
+  const dirty = user !== null && (normalizeName(name) !== user.name || notify !== user.notify)
   useUnsavedChanges(dirty, t('common.unsavedLeave'))
 
   if (!user) {
@@ -168,6 +174,26 @@ export function Settings() {
           </div>
         </section>
 
+        <section className={s.card} aria-labelledby="settings-sessions">
+          <h2 id="settings-sessions" className={s.sectionTitle}>
+            {t('settings.sessions')}
+          </h2>
+          <p className="muted small">{t('settings.sessionsHint')}</p>
+          <Button
+            type="button"
+            variant="secondary"
+            loading={logoutAll.isPending}
+            onClick={() =>
+              logoutAll.mutate(undefined, {
+                onSuccess: () => navigate('/'),
+                onError: (err) => toast.error(err.message),
+              })
+            }
+          >
+            {t('settings.signOutAll')}
+          </Button>
+        </section>
+
         <section className={s.activitySection} aria-labelledby="settings-activity">
           <div className={s.activityHead}>
             <div>
@@ -201,13 +227,15 @@ export function Settings() {
           </div>
 
           {activity.isPending ? (
-            <div className={s.skeleton} aria-busy="true" aria-label={t('settings.loadingActivity')}>
+            <div className={s.skeleton} role="status" aria-busy="true" aria-label={t('settings.loadingActivity')}>
               <div className="skel-bar" style={{ width: '100%', height: 64 }} />
               <div className="skel-bar" style={{ width: '100%', height: 64 }} />
             </div>
           ) : activity.isError ? (
             <div className={s.emptyCard}>
-              <p className="error-text">{activity.error.message}</p>
+              <p className="error-text" role="alert">
+                {activity.error.message}
+              </p>
             </div>
           ) : activePosts.length === 0 ? (
             <div className={s.emptyCard}>

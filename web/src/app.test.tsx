@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { Suspense, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { toggleVoted } from './api/queries'
+import { App } from './App'
 import { AdminActions } from './components/AdminActions'
 import { ImageGallery } from './components/ImageGallery'
 import { ToastHost } from './components/Toast'
@@ -17,8 +18,10 @@ import { NewIdea } from './routes/new'
 import { NotificationsPage } from './routes/notifications'
 import { PostDetail, parsePostId } from './routes/p.$postId'
 import { Settings } from './routes/settings'
+import { CheckInbox } from './routes/signin_.check'
 import { signInTitle } from './routes/signin'
 import { TriagePage } from './routes/triage'
+import { Unsubscribed } from './routes/unsubscribed'
 import { getThemePreference, setThemePreference } from './theme'
 
 describe('toggleVoted (optimistic vote math)', () => {
@@ -102,6 +105,12 @@ describe('i18n', () => {
   it('switches language, interpolates, and translates API error codes', () => {
     expect(getLang()).toBe('en')
     expect(t('comments.other', { n: 3 })).toBe('3 comments')
+    // "$&" in a user value must not be treated as a replacement pattern.
+    expect(t('post.team', { site: 'R&D $&' })).toBe('R&D $& team')
+    // A value that looks like another placeholder stays literal.
+    expect(t('adminConsole.statusDeleteConfirm', { name: 'Next {n}', n: 2 })).toBe(
+      'Delete status "Next {n}"? 2 ideas using it will move to:',
+    )
     setLang('vi')
     expect(getLang()).toBe('vi')
     expect(t('comments.other', { n: 3 })).toBe('3 bình luận')
@@ -134,8 +143,106 @@ describe('safeRedirect', () => {
     expect(safeRedirect('/p/42-dark-mode')).toBe('/p/42-dark-mode')
     expect(safeRedirect('//evil.com')).toBeUndefined()
     expect(safeRedirect('/\\evil.com')).toBeUndefined()
+    expect(safeRedirect('/foo\\bar')).toBeUndefined()
+    // Browsers drop tabs/newlines, turning "/\t/evil.com" into "//evil.com".
+    expect(safeRedirect('/\t/evil.com')).toBeUndefined()
+    expect(safeRedirect('/\n/evil.com')).toBeUndefined()
+    expect(safeRedirect('/\r/evil.com')).toBeUndefined()
+    expect(safeRedirect('/\u0000evil')).toBeUndefined()
     expect(safeRedirect('/api/auth/logout')).toBeUndefined()
     expect(safeRedirect('https://evil.com')).toBeUndefined()
+    expect(safeRedirect('javascript:alert(1)')).toBeUndefined()
+  })
+})
+
+describe('unsubscribed', () => {
+  afterEach(() => {
+    cleanup()
+    window.history.pushState({}, '', '/')
+  })
+
+  it('asks first, then only confirms after the POST succeeds', async () => {
+    window.history.pushState({}, '', '/unsubscribed')
+    const first = render(<Unsubscribed />)
+    expect(screen.getByText('That unsubscribe link is not valid.')).toBeTruthy()
+    first.unmount()
+
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    window.history.pushState({}, '', '/unsubscribed#u=7&token=abc')
+    render(<Unsubscribed />)
+    expect(screen.getByText('Unsubscribe from update emails?')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Unsubscribe' }))
+    expect(await screen.findByText("You're unsubscribed.")).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/unsubscribe',
+      expect.objectContaining({ method: 'POST' }),
+    )
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('check inbox', () => {
+  afterEach(() => {
+    cleanup()
+    window.history.pushState({}, '', '/')
+  })
+
+  it('keeps the destination and intent when the visitor changes email', () => {
+    window.history.pushState(
+      {},
+      '',
+      '/signin/check?email=lan%40example.com&redirect=%2Fp%2F42-dark-mode&intent=comment',
+    )
+    render(<CheckInbox />)
+    const link = screen.getByRole('link', { name: 'Use a different email' })
+    const params = new URLSearchParams(link.getAttribute('href')?.split('?')[1] ?? '')
+    expect(params.get('email')).toBe('lan@example.com')
+    expect(params.get('redirect')).toBe('/p/42-dark-mode')
+    expect(params.get('intent')).toBe('comment')
+  })
+})
+
+describe('session expiry', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    window.history.pushState({}, '', '/')
+  })
+
+  it('offers a way back to sign in when the session is gone', async () => {
+    window.history.pushState({}, '', '/settings')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/me') {
+          return new Response(
+            JSON.stringify({ error: { code: 'unauthorized', message: 'Please sign in.' } }),
+            { status: 401 },
+          )
+        }
+        throw new Error(`unexpected ${url}`)
+      }),
+    )
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <App />
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('Please sign in first.')).toBeTruthy()
+    expect(screen.getByText('Your session has expired. Sign in again to continue.')).toBeTruthy()
+    const main = screen.getByRole('main')
+    expect(within(main).getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe(
+      '/signin?redirect=%2Fsettings',
+    )
   })
 })
 
@@ -268,6 +375,7 @@ describe('notifications', () => {
     expect(screen.getByText('Dark mode')).toBeTruthy()
     expect(screen.getByText('New official response')).toBeTruthy()
     expect(screen.getByText('Minh')).toBeTruthy()
+    expect(screen.getAllByText('Unread')).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -295,7 +403,7 @@ describe('notifications', () => {
         if (url === '/api/me')
           return new Response(JSON.stringify({ user: { id: 1, email: 'lan@example.com' } }), { status: 200 })
         if (url === '/api/notifications')
-          return new Response(JSON.stringify({ unread: 0, notifications }), { status: 200 })
+          return new Response(JSON.stringify({ unread: 0, notifications, next: '49' }), { status: 200 })
         throw new Error(`unexpected ${url}`)
       }),
     )
@@ -308,7 +416,7 @@ describe('notifications', () => {
       </QueryClientProvider>,
     )
 
-    expect(await screen.findByText('Showing the latest 50 notifications.')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Load more' })).toBeTruthy()
   })
 })
 
@@ -480,6 +588,7 @@ describe('Settings page', () => {
   }
 
   afterEach(() => {
+    cleanup()
     vi.unstubAllGlobals()
     setThemePreference('system')
     setLang('en')
@@ -546,6 +655,32 @@ describe('Settings page', () => {
     )
 
     expect(await screen.findByText('Showing the latest 50 only.')).toBeTruthy()
+  })
+
+  it('ignores whitespace-only edits that the server normalizes away', async () => {
+    const user = { id: 9, email: 'lan@example.com', name: 'Lan Pham', isAdmin: false, notify: true }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') return json({ user, siteName: 'Acme' })
+        if (url === '/api/me/activity') return json({ submitted: [], voted: [] })
+        throw new Error(`unexpected ${url}`)
+      }),
+    )
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <Settings />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    fireEvent.change(await screen.findByLabelText('Display name'), { target: { value: 'Lan   Pham ' } })
+    const save = screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    expect(screen.queryByText('You have unsaved changes.')).toBeNull()
   })
 })
 

@@ -54,7 +54,8 @@ export function App() {
     requestAnimationFrame(() => window.scrollTo(0, scrollY.get(location) ?? 0))
   }, [location])
 
-  const isEmbed = location === '/embed'
+  // Inside the widget iframe the site header/menu would duplicate the host page.
+  const isEmbed = location === '/embed' || window.self !== window.top
 
   return (
     <>
@@ -96,9 +97,9 @@ export function App() {
 
 function PrivateGate({ children }: { children: ReactNode }) {
   const { data: me } = useSuspenseQuery(meQuery)
-  const [location] = useLocation()
   if (me.site?.privateBoard && !me.user) {
-    return <Redirect to={buildUrl('/signin', { redirect: location })} replace />
+    const here = `${window.location.pathname}${window.location.search}`
+    return <Redirect to={buildUrl('/signin', { redirect: here })} replace />
   }
   return <>{children}</>
 }
@@ -106,7 +107,7 @@ function PrivateGate({ children }: { children: ReactNode }) {
 function PageSkeleton() {
   const t = useT()
   return (
-    <div className="page-skeleton" aria-busy="true" aria-label={t('common.loading')}>
+    <div className="page-skeleton" role="status" aria-busy="true" aria-label={t('common.loading')}>
       <div className="skel-bar" style={{ width: '42%', height: 28 }} />
       <div className="skel-bar" style={{ width: '64%', height: 18 }} />
       <div className="skel-bar" style={{ width: '100%', height: 76, marginTop: 16 }} />
@@ -168,30 +169,51 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     if (!error) return this.props.children
 
     const notFound = error instanceof ApiError && error.status === 404
+    const unauthorized = error instanceof ApiError && error.status === 401
     // Server messages are user-facing; anything else (usually "Failed to fetch") is not.
     const msg = error instanceof ApiError ? error.message : t('errorBoundary.body')
+    const title = unauthorized
+      ? t('error.unauthorized')
+      : notFound
+        ? t('error.post_not_found')
+        : t('errorBoundary.title')
+    const body = unauthorized
+      ? t('errorBoundary.sessionExpired')
+      : notFound
+        ? t('notFound.body')
+        : msg
+    // Read the URL here: App does not re-render on query-only changes.
+    const signInHref = buildUrl('/signin', {
+      redirect: `${window.location.pathname}${window.location.search}`,
+    })
     return (
-      <EmptyState
-        title={notFound ? t('error.post_not_found') : t('errorBoundary.title')}
-        body={notFound ? t('notFound.body') : msg}
-        action={
-          notFound ? (
-            <Link href="/" className={buttonClass('secondary')}>
-              {t('notFound.back')}
-            </Link>
-          ) : (
-            <Button
-              variant="secondary"
-              onClick={() => {
-                this.props.onReset()
-                this.setState({ error: null })
-              }}
-            >
-              {t('errorBoundary.retry')}
-            </Button>
-          )
-        }
-      />
+      <div role="alert">
+        <EmptyState
+          title={title}
+          body={body}
+          action={
+            unauthorized ? (
+              <Link href={signInHref} className={buttonClass('secondary')}>
+                {t('common.signIn')}
+              </Link>
+            ) : notFound ? (
+              <Link href="/" className={buttonClass('secondary')}>
+                {t('notFound.back')}
+              </Link>
+            ) : (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  this.props.onReset()
+                  this.setState({ error: null })
+                }}
+              >
+                {t('errorBoundary.retry')}
+              </Button>
+            )
+          }
+        />
+      </div>
     )
   }
 }

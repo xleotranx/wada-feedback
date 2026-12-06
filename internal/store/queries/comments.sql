@@ -9,8 +9,10 @@ SELECT * FROM comments WHERE id = ?;
 SELECT c.*, COALESCE(u.name, '') AS author_name, u.role AS author_role
 FROM comments c
 JOIN users u ON u.id = c.author_id
-WHERE c.post_id = ?
-ORDER BY c.created_at, c.id;
+WHERE c.post_id = @post_id
+  AND (CAST(@before AS INTEGER) = 0 OR c.id < @before)
+ORDER BY c.id DESC
+LIMIT @lim;
 
 -- name: DeleteComment :exec
 DELETE FROM comments WHERE id = ?;

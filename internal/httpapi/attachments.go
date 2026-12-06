@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"io"
 	"net/http"
 
@@ -10,7 +11,12 @@ import (
 func (h *Handler) UploadAttachment(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, service.MaxUploadBytes+(64<<10))
 	if err := r.ParseMultipartForm(service.MaxUploadBytes); err != nil {
-		writeError(w, http.StatusBadRequest, "file_too_large", "Images must be under 5 MB.")
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusBadRequest, "file_too_large", "Images must be under 5 MB.")
+		} else {
+			writeError(w, http.StatusBadRequest, "invalid_image", "Please choose an image file to upload.")
+		}
 		return
 	}
 	if r.MultipartForm != nil {
@@ -50,7 +56,11 @@ func (h *Handler) GetAttachment(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", att.Mime)
 	w.Header().Set("Content-Disposition", "inline")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Cache-Control", "private, max-age=86400")
+	if h.svc.IsPrivateBoard(r.Context()) {
+		w.Header().Set("Cache-Control", "private, no-store")
+	} else {
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+	}
 	http.ServeFile(w, r, path)
 }
 

@@ -124,9 +124,17 @@ const listComments = `-- name: ListComments :many
 SELECT c.id, c.post_id, c.author_id, c.body, c.created_at, COALESCE(u.name, '') AS author_name, u.role AS author_role
 FROM comments c
 JOIN users u ON u.id = c.author_id
-WHERE c.post_id = ?
-ORDER BY c.created_at, c.id
+WHERE c.post_id = ?1
+  AND (CAST(?2 AS INTEGER) = 0 OR c.id < ?2)
+ORDER BY c.id DESC
+LIMIT ?3
 `
+
+type ListCommentsParams struct {
+	PostID int64
+	Before int64
+	Lim    int64
+}
 
 type ListCommentsRow struct {
 	ID         int64
@@ -138,8 +146,8 @@ type ListCommentsRow struct {
 	AuthorRole string
 }
 
-func (q *Queries) ListComments(ctx context.Context, postID int64) ([]ListCommentsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listComments, postID)
+func (q *Queries) ListComments(ctx context.Context, arg ListCommentsParams) ([]ListCommentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listComments, arg.PostID, arg.Before, arg.Lim)
 	if err != nil {
 		return nil, err
 	}

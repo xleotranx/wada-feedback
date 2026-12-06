@@ -19,7 +19,7 @@ export function EmptyState({
           {icon}
         </div>
       )}
-      <p className={s.title}>{title}</p>
+      <h2 className={s.title}>{title}</h2>
       {body && <p className={`${s.body} small`}>{body}</p>}
       {action && <div className={s.action}>{action}</div>}
     </div>

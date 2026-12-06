@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { similarQuery, useMergePost, useSetStatus } from '../api/queries'
 import { DEFAULT_STATUSES, isStatusKind, type Category, type Post, type Status, type StatusDef, type StatusResult } from '../api/types'
 import { useT } from '../i18n'
+import { useUnsavedChanges } from '../useUnsavedChanges'
 import { Button } from './Button'
 import { fieldClass, Input, Textarea } from './Field'
 import { toast } from './Toast'
@@ -17,10 +18,21 @@ interface Props {
   defaultPublish?: boolean
   onSaved?: (result: StatusResult) => void
   onMerged?: () => void
+  /** Lets a surrounding drawer warn before closing over unsaved edits. */
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 /** The admin status/response/merge form, shared by the post page and triage. */
-export function AdminActions({ post, categories, statuses, submitLabel, defaultPublish = false, onSaved, onMerged }: Props) {
+export function AdminActions({
+  post,
+  categories,
+  statuses,
+  submitLabel,
+  defaultPublish = false,
+  onSaved,
+  onMerged,
+  onDirtyChange,
+}: Props) {
   const t = useT()
   const [status, setStatus] = useState<Status>(post.status)
   const [categoryId, setCategoryId] = useState(post.category ? String(post.category.id) : '')
@@ -55,6 +67,21 @@ export function AdminActions({ post, categories, statuses, submitLabel, defaultP
   const isDone = (selected?.kind ?? post.statusKind ?? (isStatusKind(status) ? status : undefined)) === 'done'
   const canPublish = response.trim() !== ''
   const wantsPublish = isDone && !published && publish && canPublish
+  const dirty =
+    status !== post.status ||
+    response.trim() !== (post.response ?? '') ||
+    categoryId !== (post.category ? String(post.category.id) : '')
+  useUnsavedChanges(dirty, t('common.unsavedLeave'))
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+  useEffect(() => {
+    if (categoryId && !categories.some((c) => String(c.id) === categoryId)) setCategoryId('')
+  }, [categories, categoryId])
+  useEffect(() => {
+    if (!statuses?.length || status === post.status) return
+    if (!statuses.some((s) => s.slug === status)) setStatus(post.status)
+  }, [statuses, status, post.status])
 
   // While the admin has not touched the box, derive it from the response: Done
   // with a note defaults on. A manual toggle wins until publish/unpublish.
@@ -86,6 +113,7 @@ export function AdminActions({ post, categories, statuses, submitLabel, defaultP
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
+    if (save.isPending) return
     const statusChanged = status !== post.status
     const responseChanged = response !== (post.response ?? '')
     save.mutate(
@@ -103,7 +131,6 @@ export function AdminActions({ post, categories, statuses, submitLabel, defaultP
           else toast.info(t('admin.updated'))
           onSaved?.(res)
         },
-        onError: (err) => toast.error(err.message),
       },
     )
   }
@@ -180,6 +207,11 @@ export function AdminActions({ post, categories, statuses, submitLabel, defaultP
             {!canPublish && ` ${t('admin.publishNeedsResponse')}`}
           </p>
         )}
+        {save.error && (
+          <p className="error-text" role="alert">
+            {save.error.message}
+          </p>
+        )}
         <div className={s.actions}>
           <Button type="submit" loading={save.isPending}>
             {submitLabel ?? t('admin.saveStatus')}
@@ -194,6 +226,7 @@ export function AdminActions({ post, categories, statuses, submitLabel, defaultP
             placeholder={t('admin.mergePlaceholder')}
             value={mergeQuery}
             onChange={(e) => setMergeQuery(e.target.value)}
+            maxLength={120}
           />
           {mergeCandidates.length > 0 && (
             <div className={s.mergeList}>
@@ -213,6 +246,11 @@ export function AdminActions({ post, categories, statuses, submitLabel, defaultP
               ))}
             </div>
           )}
+          {merge.error && (
+            <p className="error-text" role="alert">
+              {merge.error.message}
+            </p>
+          )}
           {confirmMerge && (
             <div className={s.confirm} role="group" aria-label={t('admin.mergeBtn')}>
               <span className={s.confirmText}>{t('admin.mergeConfirm', { title: confirmMerge.title })}</span>
@@ -229,7 +267,6 @@ export function AdminActions({ post, categories, statuses, submitLabel, defaultP
                       toast.info(t('admin.merged'))
                       onMerged?.()
                     },
-                    onError: (err) => toast.error(err.message),
                   })
                 }
               >

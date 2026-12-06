@@ -12,9 +12,6 @@ import { useT } from '../i18n'
 import { buildUrl, useDocumentTitle } from '../router'
 import s from './changelog.module.css'
 
-// Keep in sync with changelogLimit in internal/service/posts.go.
-const CHANGELOG_LIMIT = 50
-
 export function ChangelogPage() {
   const t = useT()
   useDocumentTitle(t('changelog.pageTitle'))
@@ -35,7 +32,8 @@ export function ChangelogPage() {
 
 function ChangelogFeed() {
   const t = useT()
-  const { data: posts } = useSuspenseQuery(changelogQuery)
+  const { data } = useSuspenseQuery(changelogQuery)
+  const posts = data.posts
 
   if (posts.length === 0) {
     return (
@@ -86,9 +84,9 @@ function ChangelogFeed() {
           <ImageGallery attachments={p.attachments} />
         </article>
       ))}
-      {posts.length === CHANGELOG_LIMIT && (
+      {data.hasMore && (
         <p className="muted small">
-          {t('changelog.showingLatest', { n: CHANGELOG_LIMIT })}{' '}
+          {t('changelog.showingLatest', { n: posts.length })}{' '}
           <Link href={buildUrl('/', { statusKind: 'done', sort: 'new' })}>
             {t('roadmap.allShipped')} →
           </Link>

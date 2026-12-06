@@ -24,11 +24,13 @@ const widgetScript = `(function(){
     'box-shadow:0 4px 14px rgba(15,23,42,0.22);';
 
   var overlay = null;
+  var onMessage = null;
   function close() {
     if (!overlay) return;
     overlay.remove();
     overlay = null;
     document.removeEventListener('keydown', onKey);
+    if (onMessage) { window.removeEventListener('message', onMessage); onMessage = null; }
     btn.focus();
   }
   function onKey(e) {
@@ -65,6 +67,18 @@ const widgetScript = `(function(){
     box.appendChild(frame);
     overlay.appendChild(box);
     overlay.addEventListener('click', function(e){ if (e.target === overlay) close(); });
+    // Grow the modal to the content height, capped to the viewport. The height
+    // is the only thing the frame sends, and both origin and source are checked.
+    onMessage = function(e) {
+      if (e.origin !== origin || e.source !== frame.contentWindow) return;
+      var d = e.data;
+      if (!d || d.type !== 'wada-feedback:height' || typeof d.height !== 'number') return;
+      var max = window.innerHeight - 32;
+      var h = Math.max(320, Math.min(Math.round(d.height), max));
+      box.style.height = h + 'px';
+      frame.style.height = h + 'px';
+    };
+    window.addEventListener('message', onMessage);
     document.addEventListener('keydown', onKey);
     document.body.appendChild(overlay);
   }

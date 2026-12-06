@@ -23,16 +23,17 @@ import (
 const FreeAdminSeats = 3
 
 type Options struct {
-	BaseURL       string
-	SiteName      string
-	AdminEmail    string
-	SessionSecret string
-	UploadsDir    string
-	Webhook       webhook.Sender
-	WebhookURL    string
-	WebhookSecret string
-	Plan          string
-	UpgradeURL    string
+	BaseURL             string
+	SiteName            string
+	AdminEmail          string
+	SessionSecret       string
+	UploadsDir          string
+	Webhook             webhook.Sender
+	WebhookURL          string
+	WebhookSecret       string
+	WebhookAllowPrivate bool
+	Plan                string
+	UpgradeURL          string
 }
 
 type Service struct {
@@ -48,11 +49,15 @@ type Service struct {
 	// name, webhook config). Keep one immutable snapshot, refreshed by writes.
 	settingsMu sync.Mutex
 	settings   map[string]string
+
+	// Bounds aggregate image-decoder memory across concurrent uploads.
+	decodeSem chan struct{}
 }
 
 func New(st *store.Store, m mail.Mailer, opts Options, log *slog.Logger) *Service {
 	if opts.SessionSecret == "" {
-		opts.SessionSecret = "dev-only-insecure-secret"
+		// Per-process secret: a public fallback would make unsubscribe tokens forgeable.
+		opts.SessionSecret = newToken()
 	}
 	if opts.UploadsDir == "" {
 		opts.UploadsDir = filepath.Join(os.TempDir(), "wada-feedback-uploads")
@@ -64,7 +69,7 @@ func New(st *store.Store, m mail.Mailer, opts Options, log *slog.Logger) *Servic
 	if plan == "free" {
 		adminLimit = FreeAdminSeats
 	}
-	return &Service{store: st, mail: m, opts: opts, log: log, plan: plan, adminLimit: adminLimit, Now: time.Now}
+	return &Service{store: st, mail: m, opts: opts, log: log, plan: plan, adminLimit: adminLimit, Now: time.Now, decodeSem: make(chan struct{}, 4)}
 }
 
 func (s *Service) emitWebhook(ctx context.Context, eventType, postURL, text string, post *webhook.PostPayload, comment *webhook.CommentPayload) {
@@ -98,6 +103,7 @@ const (
 	KindNotFound
 	KindConflict
 	KindRateLimited
+	KindTooLarge
 )
 
 // Error is a typed, user-safe error. Handlers map Kind to an HTTP status.
@@ -123,6 +129,7 @@ var (
 	ErrStatusExists       = newErr(KindConflict, "status_exists", "A status with that name already exists.")
 	ErrLastStatusKind     = newErr(KindConflict, "status_last_kind", "Each stage needs at least one status.")
 	ErrLastAdmin          = newErr(KindConflict, "last_admin", "At least one admin must remain.")
+	ErrBootstrapAdmin     = newErr(KindConflict, "bootstrap_admin", "This admin is set by ADMIN_EMAIL. Remove the address from the environment and restart before demoting.")
 	ErrAdminLimit         = newErr(KindConflict, "admin_limit", "This plan's admin seats are full. Upgrade to add more.")
 	ErrPostMerged         = newErr(KindConflict, "post_merged", "This idea was merged into another one.")
 	ErrPostNotDone        = newErr(KindConflict, "post_not_done", "Only shipped ideas can be added to the changelog.")

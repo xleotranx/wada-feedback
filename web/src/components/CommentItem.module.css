@@ -21,6 +21,8 @@
 }
 
 .author {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text);

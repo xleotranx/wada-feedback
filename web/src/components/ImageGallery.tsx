@@ -2,12 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Attachment } from '../api/types'
 import { useT } from '../i18n'
 import { XIcon } from './Icons'
+import { lockPageScroll } from './scrollLock'
 import s from './ImageGallery.module.css'
 
 export function ImageGallery({ attachments }: { attachments?: Attachment[] }) {
   const t = useT()
   const [open, setOpen] = useState<Attachment | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const dialogRef = useRef<HTMLDivElement | null>(null)
+  // A refetched post can drop or replace the image that is currently previewed.
+  const shown = open ? (attachments?.find((a) => a.id === open.id) ?? null) : null
+  const shownId = shown?.id
 
   const close = useCallback(() => {
     setOpen(null)
@@ -15,17 +20,48 @@ export function ImageGallery({ attachments }: { attachments?: Attachment[] }) {
   }, [])
 
   useEffect(() => {
-    if (!open) return
+    if (open && shownId === undefined) setOpen(null)
+  }, [open, shownId])
+
+  useEffect(() => {
+    if (shownId === undefined) return
+    const unlock = lockPageScroll()
+
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key !== 'Escape') return
-      // The preview sits above other dialogs; close only the preview.
-      e.preventDefault()
-      e.stopPropagation()
-      close()
+      if (e.key === 'Escape') {
+        // The preview sits above other dialogs; close only the preview.
+        e.preventDefault()
+        e.stopPropagation()
+        close()
+        return
+      }
+      if (e.key !== 'Tab' || !dialogRef.current) return
+      const selector =
+        'button:not([disabled]), a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>(selector)].filter(
+        (el) => el.offsetParent !== null,
+      )
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (!first || !last) return
+      if (!dialogRef.current.contains(document.activeElement)) {
+        e.preventDefault()
+        first.focus()
+      } else if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first.focus()
+      }
     }
+
     window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [open, close])
+    return () => {
+      unlock()
+      window.removeEventListener('keydown', onKeyDown, true)
+    }
+  }, [shownId, close])
 
   if (!attachments || attachments.length === 0) return null
 
@@ -48,7 +84,7 @@ export function ImageGallery({ attachments }: { attachments?: Attachment[] }) {
         ))}
       </div>
 
-      {open && (
+      {shown && (
         <div
           className={s.backdrop}
           role="dialog"
@@ -56,7 +92,7 @@ export function ImageGallery({ attachments }: { attachments?: Attachment[] }) {
           aria-label={t('images.previewAria')}
           onClick={close}
         >
-          <div className={s.dialog} onClick={(e) => e.stopPropagation()}>
+          <div ref={dialogRef} className={s.dialog} onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               className={s.closeBtn}
@@ -66,7 +102,7 @@ export function ImageGallery({ attachments }: { attachments?: Attachment[] }) {
             >
               <XIcon size={16} />
             </button>
-            <img src={open.url} alt="" className={s.fullImg} />
+            <img src={shown.url} alt="" className={s.fullImg} />
           </div>
         </div>
       )}

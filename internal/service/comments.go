@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strconv"
 	"time"
 
 	mailer "wada-feedback/internal/mail"
@@ -11,7 +12,10 @@ import (
 	"wada-feedback/internal/webhook"
 )
 
-const maxCommentLen = 2000
+const (
+	maxCommentLen    = 2000
+	commentsPageSize = 50
+)
 
 type Comment struct {
 	ID          int64        `json:"id"`
@@ -22,39 +26,61 @@ type Comment struct {
 	CreatedAt   time.Time    `json:"createdAt"`
 }
 
-func (s *Service) ListComments(ctx context.Context, postID int64) ([]Comment, error) {
+type CommentPage struct {
+	Comments []Comment `json:"comments"`
+	Next     string    `json:"next,omitempty"`
+}
+
+// ListComments returns the newest page of comments, ascending for display.
+// Pass the previous page's Next as before to load earlier comments.
+func (s *Service) ListComments(ctx context.Context, postID, before int64) (*CommentPage, error) {
 	if _, err := s.store.GetPostMeta(ctx, postID); err != nil {
 		if isNoRows(err) {
 			return nil, ErrPostNotFound
 		}
 		return nil, err
 	}
-	rows, err := s.store.ListComments(ctx, postID)
+	rows, err := s.store.ListComments(ctx, db.ListCommentsParams{
+		PostID: postID, Before: before, Lim: commentsPageSize + 1,
+	})
 	if err != nil {
 		return nil, err
 	}
-	attRows, err := s.store.ListCommentAttachmentsByPost(ctx, postID)
-	if err != nil {
-		return nil, err
+	page := &CommentPage{Comments: []Comment{}}
+	if len(rows) > commentsPageSize {
+		rows = rows[:commentsPageSize]
+		page.Next = strconv.FormatInt(rows[len(rows)-1].ID, 10)
 	}
 	byComment := make(map[int64][]Attachment)
-	for _, a := range attRows {
-		if a.CommentID.Valid {
-			byComment[a.CommentID.Int64] = append(byComment[a.CommentID.Int64], toAttachment(a))
+	if len(rows) > 0 {
+		attRows, err := s.store.ListCommentAttachmentsBetween(ctx, db.ListCommentAttachmentsBetweenParams{
+			PostID: postID, MinID: rows[len(rows)-1].ID, MaxID: rows[0].ID,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range attRows {
+			if a.CommentID.Valid {
+				byComment[a.CommentID.Int64] = append(byComment[a.CommentID.Int64], toAttachment(a))
+			}
 		}
 	}
-	out := make([]Comment, len(rows))
+	// The query pages newest first; the UI reads chronologically.
+	page.Comments = make([]Comment, len(rows))
 	for i, r := range rows {
-		out[i] = Comment{
+		page.Comments[len(rows)-1-i] = Comment{
 			ID: r.ID, PostID: r.PostID, Body: r.Body, CreatedAt: unix(r.CreatedAt),
 			Author:      Author{ID: r.AuthorID, Name: displayName(r.AuthorName), IsAdmin: r.AuthorRole == "admin"},
 			Attachments: byComment[r.ID],
 		}
 	}
-	return out, nil
+	return page, nil
 }
 
 func (s *Service) CreateComment(ctx context.Context, u *User, postID int64, body string, attachmentIDs []int64) (*Comment, error) {
+	if u == nil {
+		return nil, ErrUnauthorized
+	}
 	body = cleanText(body)
 	if n := runeLen(body); n < 1 || n > maxCommentLen {
 		return nil, invalid("invalid_comment", fmt.Sprintf("Comments need between 1 and %d characters.", maxCommentLen))
@@ -128,8 +154,7 @@ func (s *Service) notifyNewComment(ctx context.Context, commenter *User, meta db
 			return
 		}
 		sent[userID] = true
-		unsub := fmt.Sprintf("%s/api/unsubscribe?u=%d&token=%s",
-			s.opts.BaseURL, userID, s.UnsubscribeToken(userID))
+		unsub := s.UnsubscribeURL(userID)
 		subject, body := newCommentEmail(parseLang(userLang), site, c.Author.Name, commenter.Admin(), meta.Title, c.Body, postURL, unsub)
 		_ = s.mail.Send(ctx, mailer.Message{To: email, Subject: subject, Body: body})
 	}
@@ -174,6 +199,9 @@ func (s *Service) notifyNewComment(ctx context.Context, commenter *User, meta db
 
 // DeleteComment lets authors remove their own comments and admins remove any.
 func (s *Service) DeleteComment(ctx context.Context, u *User, id int64) error {
+	if u == nil {
+		return ErrUnauthorized
+	}
 	var files []string
 	err := s.store.Tx(ctx, func(q *db.Queries) error {
 		c, err := q.GetComment(ctx, id)

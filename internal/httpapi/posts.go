@@ -145,12 +145,12 @@ func (h *Handler) Roadmap(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Changelog(w http.ResponseWriter, r *http.Request) {
-	posts, err := h.svc.Changelog(r.Context())
+	page, err := h.svc.Changelog(r.Context())
 	if err != nil {
 		h.error(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"posts": posts})
+	writeJSON(w, http.StatusOK, page)
 }
 
 // SetChangelog is admin-only (guarded in the router).

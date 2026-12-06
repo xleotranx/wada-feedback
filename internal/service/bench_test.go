@@ -31,7 +31,8 @@ func benchmarkService(b *testing.B, posts int) (*service.Service, http.Handler) 
 	}, log)
 
 	ctx := context.Background()
-	if err := svc.RequestLink(ctx, "lan@example.com", "/", "en"); err != nil {
+	intent, err := svc.RequestLink(ctx, "lan@example.com", "/", "en")
+	if err != nil {
 		b.Fatal(err)
 	}
 	fm.mu.Lock()
@@ -45,7 +46,7 @@ func benchmarkService(b *testing.B, posts int) (*service.Service, http.Handler) 
 	if err != nil {
 		b.Fatal(err)
 	}
-	_, lan, _, err := svc.VerifyLink(ctx, token.Get("token"))
+	_, lan, _, err := svc.VerifyLink(ctx, token.Get("token"), intent)
 	if err != nil {
 		b.Fatal(err)
 	}

@@ -1,7 +1,7 @@
 -- name: ListStatuses :many
 SELECT s.slug, s.name, s.kind, s.position, COUNT(p.id) AS post_count
 FROM statuses s
-LEFT JOIN posts p ON p.status_key = s.slug
+LEFT JOIN posts p ON p.status_key = s.slug AND p.merged_into_id IS NULL
 GROUP BY s.slug
 ORDER BY CASE s.kind
     WHEN 'open' THEN 0
@@ -31,7 +31,7 @@ RETURNING *;
 UPDATE statuses SET name = ? WHERE slug = ? RETURNING *;
 
 -- name: CountStatusPosts :one
-SELECT COUNT(*) FROM posts WHERE status_key = ?;
+SELECT COUNT(*) FROM posts WHERE status_key = ? AND merged_into_id IS NULL;
 
 -- name: MoveStatusPosts :exec
 UPDATE posts SET status = ?, status_key = ? WHERE status_key = ?;

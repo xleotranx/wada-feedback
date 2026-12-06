@@ -1,4 +1,4 @@
-import { useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react'
 import { useDeleteAttachment, useUploadAttachment } from '../api/queries'
 import type { Attachment } from '../api/types'
 import { useT } from '../i18n'
@@ -27,30 +27,46 @@ export function useImageUpload(
   const t = useT()
   const [uploading, setUploading] = useState(0)
   const upload = useUploadAttachment()
-  const remaining = Math.max(0, max - items.length)
+  // Uploads finish after later edits and deletions; always merge into the latest
+  // list instead of the items captured when the picker started.
+  const itemsRef = useRef(items)
+  const pendingRef = useRef(0)
+  useEffect(() => {
+    itemsRef.current = items
+  }, [items])
+  const remaining = Math.max(0, max - items.length - uploading)
+
+  function replaceItems(next: Attachment[]) {
+    itemsRef.current = next
+    onChange(next)
+  }
+
+  function removeItem(att: Attachment) {
+    replaceItems(itemsRef.current.filter((x) => x.id !== att.id))
+  }
 
   async function addFiles(list: FileList | File[]) {
     const files = Array.from(list).filter((f) => f.type.startsWith('image/'))
     if (files.length === 0) return
-    const slice = files.slice(0, remaining)
-    if (slice.length === 0) {
+    const room = Math.max(0, max - itemsRef.current.length - pendingRef.current)
+    if (room === 0) {
       toast.error(t('images.maxReached', { n: max }))
       return
     }
-    let current = items
+    if (files.length > room) toast.error(t('images.maxReached', { n: max }))
+    const slice = files.slice(0, room)
+    pendingRef.current += slice.length
     setUploading((n) => n + slice.length)
-    try {
-      for (const file of slice) {
-        try {
-          const att = await upload.mutateAsync(file)
-          current = [...current, att]
-          onChange(current)
-        } catch (err) {
-          toast.error(err instanceof Error ? err.message : t('error.unknown'))
-        }
+    for (const file of slice) {
+      try {
+        const att = await upload.mutateAsync(file)
+        replaceItems([...itemsRef.current, att])
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : t('error.unknown'))
+      } finally {
+        pendingRef.current -= 1
+        setUploading((n) => Math.max(0, n - 1))
       }
-    } finally {
-      setUploading((n) => Math.max(0, n - slice.length))
     }
   }
 
@@ -62,18 +78,20 @@ export function useImageUpload(
     }
   }
 
-  return { addFiles, onPaste, uploading, remaining, full: remaining === 0 }
+  return { addFiles, onPaste, removeItem, uploading, remaining, full: items.length >= max }
 }
 
+export type ImageUpload = ReturnType<typeof useImageUpload>
+
 export function ImagePicker({
+  upload,
   items,
-  onChange,
   max,
   compact = false,
   deferDelete = false,
 }: {
+  upload: ImageUpload
   items: Attachment[]
-  onChange: (next: Attachment[]) => void
   max: number
   compact?: boolean
   deferDelete?: boolean
@@ -82,7 +100,7 @@ export function ImagePicker({
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const del = useDeleteAttachment()
-  const { addFiles, uploading, remaining, full } = useImageUpload(items, onChange, max)
+  const { addFiles, removeItem, uploading, remaining, full } = upload
 
   function onDrop(e: DragEvent) {
     e.preventDefault()
@@ -93,7 +111,7 @@ export function ImagePicker({
   }
 
   function remove(att: Attachment) {
-    onChange(items.filter((x) => x.id !== att.id))
+    removeItem(att)
     if (!deferDelete) {
       del.mutate(att.id, { onError: () => {} })
     }

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strconv"
 
 	"wada-feedback/internal/service"
 )
@@ -65,15 +64,22 @@ func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": u, "siteName": site.SiteName, "site": site})
 }
 
-// Unsubscribe is opened from an email, so it answers with a redirect, not JSON.
+// Unsubscribe is the POST behind the SPA confirmation page, so mail scanners
+// that fetch links cannot opt anyone out.
 func (h *Handler) Unsubscribe(w http.ResponseWriter, r *http.Request) {
-	id, _ := strconv.ParseInt(r.URL.Query().Get("u"), 10, 64)
-	if err := h.svc.Unsubscribe(r.Context(), id, r.URL.Query().Get("token")); err != nil {
-		h.log.Info("unsubscribe", "err", err)
-		http.Redirect(w, r, "/unsubscribed?ok=0", http.StatusSeeOther)
+	var in struct {
+		User  int64  `json:"u"`
+		Token string `json:"token"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.error(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/unsubscribed?ok=1", http.StatusSeeOther)
+	if err := h.svc.Unsubscribe(r.Context(), in.User, in.Token); err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (h *Handler) RequestLink(w http.ResponseWriter, r *http.Request) {
@@ -86,41 +92,70 @@ func (h *Handler) RequestLink(w http.ResponseWriter, r *http.Request) {
 		h.error(w, r, err)
 		return
 	}
-	if err := h.svc.RequestLink(r.Context(), in.Email, in.Redirect, in.Lang); err != nil {
+	intent, err := h.svc.RequestLink(r.Context(), in.Email, in.Redirect, in.Lang)
+	if err != nil {
 		h.error(w, r, err)
 		return
+	}
+	if intent != "" {
+		h.setLoginIntentCookie(w, intent)
 	}
 	// Always the same answer: never reveal whether an account exists.
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// VerifyLink is opened from the email, so it answers with redirects, not JSON.
+// VerifyLink is called by the SPA with the token from the email fragment. The
+// browser must also present the intent cookie set when the link was requested.
 func (h *Handler) VerifyLink(w http.ResponseWriter, r *http.Request) {
-	redirect := service.SafeRedirect(r.URL.Query().Get("redirect"))
-	token, user, isNew, err := h.svc.VerifyLink(r.Context(), r.URL.Query().Get("token"))
+	var in struct {
+		Token    string `json:"token"`
+		Redirect string `json:"redirect"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.error(w, r, err)
+		return
+	}
+	c, err := r.Cookie(loginIntentCookie)
+	if err != nil {
+		h.error(w, r, service.ErrInvalidLink)
+		return
+	}
+	token, user, isNew, err := h.svc.VerifyLink(r.Context(), in.Token, c.Value)
 	if err != nil {
 		var se *service.Error
 		if !errors.As(err, &se) {
 			h.log.Error("verify link", "err", err)
 		}
-		http.Redirect(w, r, "/signin?error=invalid_link", http.StatusSeeOther)
+		h.error(w, r, err)
 		return
 	}
 	h.setSessionCookie(w, token)
+	h.clearLoginIntentCookie(w)
+	redirect := service.SafeRedirect(in.Redirect)
 	if isNew || user.Name == "" {
 		// Ask for an optional display name once.
-		http.Redirect(w, r, "/welcome?redirect="+url.QueryEscape(redirect), http.StatusSeeOther)
-		return
+		redirect = "/welcome?redirect=" + url.QueryEscape(redirect)
 	}
-	http.Redirect(w, r, redirect, http.StatusSeeOther)
+	writeJSON(w, http.StatusOK, map[string]string{"redirect": redirect})
 }
 
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(sessionCookie); err == nil {
+	if c, err := r.Cookie(h.sessionCookieName()); err == nil {
 		if err := h.svc.Logout(r.Context(), c.Value); err != nil {
 			h.serverError(w, r, err)
 			return
 		}
+	}
+	h.clearSessionCookie(w)
+	h.clearLoginIntentCookie(w)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// LogoutAll revokes every session for the signed-in user.
+func (h *Handler) LogoutAll(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.LogoutAll(r.Context(), currentUser(r)); err != nil {
+		h.error(w, r, err)
+		return
 	}
 	h.clearSessionCookie(w)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

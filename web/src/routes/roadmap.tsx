@@ -19,9 +19,8 @@ const COLUMNS: StatusKind[] = ['planned', 'in_progress', 'done']
 
 /** Statuses a roadmap card can move to — the column it is already in is not offered. */
 export function moveTargets(kind: StatusKind, statuses: StatusDef[] = DEFAULT_STATUSES): StatusDef[] {
-  return COLUMNS.filter((k) => k !== kind)
-    .map((k) => statuses.find((s) => s.kind === k))
-    .filter((s): s is StatusDef => Boolean(s))
+  // Offer every status in the other roadmap stages, not just the first one.
+  return statuses.filter((s) => s.kind !== kind && COLUMNS.includes(s.kind))
 }
 
 /**
@@ -55,12 +54,17 @@ function RoadmapBoard() {
   const canMove = Boolean(me?.user?.isAdmin)
   const statuses = me?.site?.statuses?.length ? me.site.statuses : DEFAULT_STATUSES
   useDocumentTitle(t('common.roadmap'))
-  const columns: Array<{ kind: StatusKind; posts: Post[] }> = [
+  const columns: Array<{ kind: 'planned' | 'in_progress' | 'done'; posts: Post[] }> = [
     { kind: 'planned', posts: data.planned },
     { kind: 'in_progress', posts: data.inProgress },
     { kind: 'done', posts: data.done },
   ]
-  const empty = columns.every((col) => col.posts.length === 0)
+  const count = (kind: 'planned' | 'in_progress' | 'done') => {
+    const counts = data.counts
+    if (!counts) return columns.find((col) => col.kind === kind)?.posts.length ?? 0
+    return kind === 'in_progress' ? counts.inProgress : counts[kind]
+  }
+  const empty = columns.every((col) => count(col.kind) === 0)
 
   return (
     <div className="wide">
@@ -84,7 +88,11 @@ function RoadmapBoard() {
       ) : (
         <div className={s.grid}>
           {columns.map((col) => (
-            <section key={col.kind} className={s.col} aria-label={t(`status.${col.kind}`)}>
+            <section
+              key={col.kind}
+              className={s.col}
+              aria-label={statuses.find((s) => s.kind === col.kind)?.name.trim() || t(`status.${col.kind}`)}
+            >
               <div className={s.colHead}>
                 <StatusBadge
                   status={statuses.find((s) => s.kind === col.kind)?.slug ?? col.kind}
@@ -93,9 +101,9 @@ function RoadmapBoard() {
                 />
                 <span
                   className={s.count}
-                  aria-label={t(col.posts.length === 1 ? 'ideas.one' : 'ideas.other', { n: col.posts.length })}
+                  aria-label={t(count(col.kind) === 1 ? 'ideas.one' : 'ideas.other', { n: count(col.kind) })}
                 >
-                  {col.posts.length}
+                  {count(col.kind)}
                 </span>
               </div>
               <div className={s.colBody}>
@@ -152,6 +160,7 @@ function MoveControl({ post, statuses }: { post: Post; statuses: StatusDef[] }) 
   const qc = useQueryClient()
   const setStatus = useSetStatus(post.id)
   const details = useRef<HTMLDetailsElement>(null)
+  const moving = useRef(false)
   // null = untouched, so the stored response shows through until the admin edits it.
   const [draft, setDraft] = useState<string | null>(null)
   const [stored, setStored] = useState('')
@@ -183,27 +192,35 @@ function MoveControl({ post, statuses }: { post: Post; statuses: StatusDef[] }) 
   }, [])
 
   // Roadmap cards carry no response text; load it on open, or a move would wipe the official response.
+  // A response the admin already typed survives closing and reopening the panel.
   function onToggle(e: SyntheticEvent<HTMLDetailsElement>) {
     const el = e.currentTarget
     if (!el.open) return
-    setDraft(null)
-    setStored('')
     setPending(null)
-    void qc
-      .ensureQueryData(postQuery(post.id))
-      .then((p) => setStored(p.response ?? ''))
-      .catch((err: Error) => toast.error(err.message))
+    if (draft === null) {
+      setStored('')
+      void qc
+        .ensureQueryData(postQuery(post.id))
+        .then((p) => setStored(p.response ?? ''))
+        .catch((err: Error) => toast.error(err.message))
+    }
     el.querySelector('textarea')?.focus()
   }
 
   async function move(to: StatusDef) {
+    if (moving.current) return
+    moving.current = true
     try {
       const saved = draft ?? (await qc.ensureQueryData(postQuery(post.id))).response ?? ''
       setStatus.mutate(
         { status: to.slug, response: saved },
         {
           onSuccess: (res) => {
-            if (details.current) details.current.open = false
+            moving.current = false
+            if (details.current) {
+              details.current.open = false
+              details.current.querySelector('summary')?.focus()
+            }
             setDraft(null)
             setPending(null)
             const label = to.name.trim() || t(`status.${to.kind}`)
@@ -216,10 +233,14 @@ function MoveControl({ post, statuses }: { post: Post; statuses: StatusDef[] }) 
               toast.info(t('roadmap.moved', { status: label }))
             }
           },
-          onError: (e) => toast.error(e.message),
+          onError: (e) => {
+            moving.current = false
+            toast.error(e.message)
+          },
         },
       )
     } catch (e) {
+      moving.current = false
       toast.error(e instanceof Error ? e.message : t('roadmap.loadError'))
     }
   }
@@ -229,6 +250,7 @@ function MoveControl({ post, statuses }: { post: Post; statuses: StatusDef[] }) 
       <summary className={`${buttonClass('secondary', false, 'sm')} ${s.summary}`}>
         <ChevronDownIcon size={13} className={s.summaryChevron} />
         <span>{t('roadmap.move')}</span>
+        <span className="visually-hidden">{post.title}</span>
       </summary>
       <div className={s.panel}>
         <Textarea

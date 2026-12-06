@@ -42,7 +42,7 @@ const triagePosts = `SELECT p.id, p.title, COALESCE(p.status_key, p.status), COA
 	p.vote_count, p.comment_count, p.created_at,
 	COALESCE(a.name, ''),
 	EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?),
-	p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, '')
+	p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, ''), p.updated_at
 	FROM posts p
 	JOIN users a ON a.id = p.author_id
 	LEFT JOIN categories c ON c.id = p.category_id
@@ -76,52 +76,60 @@ func (s *Store) triageCount(ctx context.Context, where string, args ...any) (int
 	return n, err
 }
 
-func triageNextID(posts []PostSummary, limit int) *TriageCursor {
-	if len(posts) < limit || len(posts) == 0 {
+// trimTriage drops the look-ahead row and reports whether another page exists.
+func trimTriage(posts []PostSummary, limit int) ([]PostSummary, bool) {
+	if len(posts) > limit {
+		return posts[:limit], true
+	}
+	return posts, false
+}
+
+func triageNextID(posts []PostSummary, more bool) *TriageCursor {
+	if !more || len(posts) == 0 {
 		return nil
 	}
 	return &TriageCursor{ID: posts[len(posts)-1].ID}
 }
 
-func (s *Store) triageNextUpdated(ctx context.Context, posts []PostSummary, limit int) (*TriageCursor, error) {
-	if len(posts) < limit || len(posts) == 0 {
-		return nil, nil
+func triageNextUpdated(posts []PostSummary, more bool) *TriageCursor {
+	if !more || len(posts) == 0 {
+		return nil
 	}
-	id := posts[len(posts)-1].ID
-	var updatedAt int64
-	if err := s.DB.QueryRowContext(ctx, `SELECT updated_at FROM posts WHERE id = ?`, id).Scan(&updatedAt); err != nil {
-		return nil, err
-	}
-	return &TriageCursor{ID: id, UpdatedAt: updatedAt}, nil
+	last := posts[len(posts)-1]
+	return &TriageCursor{ID: last.ID, UpdatedAt: last.UpdatedAt}
 }
 
 // Triage lists new ideas, unanswered discussions, stale planned work, and
 // shipped ideas that still need a changelog entry. staleBefore is a Unix time.
 func (s *Store) Triage(ctx context.Context, p TriageParams) (*Triage, error) {
 	t := &Triage{}
+	// Fetch one look-ahead row so a full page of exactly limit rows does not
+	// advertise another page that turns out empty.
+	fetch := p.Limit + 1
 	var err error
 
-	if t.New, err = s.triagePosts(ctx, p.ViewerID, `p.status = 'open' AND p.response = '' AND p.comment_count = 0`, `ORDER BY p.id DESC`, nil, p.Limit, p.NewAfter, "id"); err != nil {
+	if t.New, err = s.triagePosts(ctx, p.ViewerID, `p.status = 'open' AND p.response = '' AND p.comment_count = 0`, `ORDER BY p.id DESC`, nil, fetch, p.NewAfter, "id"); err != nil {
 		return nil, err
 	}
-	if t.NeedsReply, err = s.triagePosts(ctx, p.ViewerID, `p.status = 'open' AND p.response = '' AND p.comment_count > 0`, `ORDER BY p.id DESC`, nil, p.Limit, p.NeedsReplyAfter, "id"); err != nil {
+	if t.NeedsReply, err = s.triagePosts(ctx, p.ViewerID, `p.status = 'open' AND p.response = '' AND p.comment_count > 0`, `ORDER BY p.id DESC`, nil, fetch, p.NeedsReplyAfter, "id"); err != nil {
 		return nil, err
 	}
-	if t.Stale, err = s.triagePosts(ctx, p.ViewerID, `p.status IN ('planned', 'in_progress') AND p.updated_at < ?`, `ORDER BY p.updated_at ASC, p.id ASC`, []any{p.StaleBefore}, p.Limit, p.StaleAfter, "stale"); err != nil {
+	if t.Stale, err = s.triagePosts(ctx, p.ViewerID, `p.status IN ('planned', 'in_progress') AND p.updated_at < ?`, `ORDER BY p.updated_at ASC, p.id ASC`, []any{p.StaleBefore}, fetch, p.StaleAfter, "stale"); err != nil {
 		return nil, err
 	}
-	if t.Ready, err = s.triagePosts(ctx, p.ViewerID, `p.status = 'done' AND p.changelog_published_at IS NULL`, `ORDER BY p.updated_at DESC, p.id DESC`, nil, p.Limit, p.ReadyAfter, "ready"); err != nil {
+	if t.Ready, err = s.triagePosts(ctx, p.ViewerID, `p.status = 'done' AND p.changelog_published_at IS NULL`, `ORDER BY p.updated_at DESC, p.id DESC`, nil, fetch, p.ReadyAfter, "ready"); err != nil {
 		return nil, err
 	}
 
-	t.NewNext = triageNextID(t.New, p.Limit)
-	t.NeedsReplyNext = triageNextID(t.NeedsReply, p.Limit)
-	if t.StaleNext, err = s.triageNextUpdated(ctx, t.Stale, p.Limit); err != nil {
-		return nil, err
-	}
-	if t.ReadyNext, err = s.triageNextUpdated(ctx, t.Ready, p.Limit); err != nil {
-		return nil, err
-	}
+	var more bool
+	t.New, more = trimTriage(t.New, p.Limit)
+	t.NewNext = triageNextID(t.New, more)
+	t.NeedsReply, more = trimTriage(t.NeedsReply, p.Limit)
+	t.NeedsReplyNext = triageNextID(t.NeedsReply, more)
+	t.Stale, more = trimTriage(t.Stale, p.Limit)
+	t.StaleNext = triageNextUpdated(t.Stale, more)
+	t.Ready, more = trimTriage(t.Ready, p.Limit)
+	t.ReadyNext = triageNextUpdated(t.Ready, more)
 
 	if t.NewCount, err = s.triageCount(ctx, `p.status = 'open' AND p.response = '' AND p.comment_count = 0`); err != nil {
 		return nil, err

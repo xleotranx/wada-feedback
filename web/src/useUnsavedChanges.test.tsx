@@ -65,6 +65,24 @@ describe('useUnsavedChanges', () => {
     link.remove()
   })
 
+  it('asks before an explicit same-tab link leaves a dirty form', () => {
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    render(<DirtyForm />)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+
+    const link = document.createElement('a')
+    link.href = '/somewhere'
+    link.target = '_self'
+    document.body.appendChild(link)
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    link.dispatchEvent(event)
+
+    expect(confirm).toHaveBeenCalledWith('Leave?')
+    expect(event.defaultPrevented).toBe(true)
+    link.remove()
+  })
+
   it('does not intercept a modified click that opens a new tab', () => {
     const confirm = vi.fn(() => false)
     vi.stubGlobal('confirm', confirm)

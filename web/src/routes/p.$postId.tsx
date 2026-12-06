@@ -1,5 +1,5 @@
-import { useSuspenseQuery } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation, useParams } from 'wouter'
 import { ApiError } from '../api/client'
 import {
@@ -29,6 +29,7 @@ import { VoteButton } from '../components/VoteButton'
 import { formatDate, postParam, timeAgo } from '../components/text'
 import { errorText, useT } from '../i18n'
 import { buildUrl, getReturnLink, useDocumentTitle } from '../router'
+import { useUnsavedChanges } from '../useUnsavedChanges'
 import s from './p.$postId.module.css'
 
 // The composer accepts ⌘↵ and Ctrl↵; show the key the platform actually has.
@@ -49,7 +50,13 @@ export function PostDetail() {
   const [, navigate] = useLocation()
   const { data: me } = useSuspenseQuery(meQuery)
   const { data: post } = useSuspenseQuery(postQuery(id))
-  const { data: comments } = useSuspenseQuery(commentsQuery(id))
+  const {
+    data: commentPages,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+  } = useSuspenseInfiniteQuery(commentsQuery(id))
+  const comments = [...commentPages.pages].reverse().flatMap((page) => page.comments)
   useDocumentTitle(post.title)
   // Back goes to the list the reader came from (board or roadmap), not always the board.
   const backLink = getReturnLink()
@@ -66,7 +73,11 @@ export function PostDetail() {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [commentBody, setCommentBody] = useState('')
   const [commentImages, setCommentImages] = useState<Attachment[]>([])
-  const { onPaste: onPasteCommentImage } = useImageUpload(commentImages, setCommentImages, 2)
+  const commentUpload = useImageUpload(commentImages, setCommentImages, 2)
+  useUnsavedChanges(
+    !editing && (commentBody.trim() !== '' || commentImages.length > 0 || commentUpload.uploading > 0),
+    t('common.unsavedLeave'),
+  )
 
   const delPost = useDeletePost()
   const createComment = useCreateComment(post.id)
@@ -74,7 +85,7 @@ export function PostDetail() {
   const follow = useToggleFollow(post.id)
 
   function submitComment() {
-    if (!commentBody.trim() || createComment.isPending) return
+    if (!commentBody.trim() || createComment.isPending || commentUpload.uploading > 0) return
     createComment.mutate(
       { body: commentBody, attachmentIds: commentImages.map((a) => a.id) },
       {
@@ -125,7 +136,10 @@ export function PostDetail() {
                     variant="ghost"
                     size="sm"
                     loading={follow.isPending}
-                    onClick={() => follow.mutate(undefined, { onError: (err) => toast.error(err.message) })}
+                    onClick={() => {
+                      if (follow.isPending) return
+                      follow.mutate(undefined, { onError: (err) => toast.error(err.message) })
+                    }}
                   >
                     <BellIcon size={13} />
                     <span>{post.following ? t('follow.following') : t('follow.follow')}</span>
@@ -150,13 +164,14 @@ export function PostDetail() {
           </div>
 
           {confirmDelete && (
-            <div className={s.confirm}>
+            <div className={s.confirm} role="group" aria-label={t('post.deleteConfirm')}>
               <p className={s.confirmText}>{t('post.deleteConfirm')}</p>
               <Button
                 variant="danger"
                 size="sm"
                 loading={delPost.isPending}
-                onClick={() =>
+                onClick={() => {
+                  if (delPost.isPending) return
                   delPost.mutate(post.id, {
                     onSuccess: () => {
                       toast.info(t('post.deleted'))
@@ -164,7 +179,7 @@ export function PostDetail() {
                     },
                     onError: (err) => toast.error(err.message),
                   })
-                }
+                }}
               >
                 {t('comment.yesDelete')}
               </Button>
@@ -218,14 +233,28 @@ export function PostDetail() {
       <section className={s.comments} aria-label={t('post.commentsAria')}>
         <div className={s.commentsHeader}>
           <h2 className={s.commentsTitle}>
-            {comments.length === 0
+            {post.comments === 0
               ? t('post.discussion')
-              : t(comments.length === 1 ? 'comments.one' : 'comments.other', { n: comments.length })}
+              : t(post.comments === 1 ? 'comments.one' : 'comments.other', { n: post.comments })}
           </h2>
         </div>
 
         {comments.length === 0 && (
           <p className={`${s.noComments} muted small`}>{t('post.noComments')}</p>
+        )}
+
+        {hasNextPage && (
+          <div className={s.loadEarlier}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => fetchNextPage()}
+              disabled={isFetchingNextPage}
+            >
+              {isFetchingNextPage ? t('common.loading') : t('comments.loadEarlier')}
+            </Button>
+          </div>
         )}
 
         {comments.map((c) => (
@@ -257,7 +286,7 @@ export function PostDetail() {
               {t('post.signInSuffix')}
             </p>
           ) : (
-            <form className={s.composer} onSubmit={onComment} onPaste={onPasteCommentImage}>
+            <form className={s.composer} onSubmit={onComment} onPaste={commentUpload.onPaste}>
               <Textarea
                 label={<span className="visually-hidden">{t('post.commentLabel')}</span>}
                 placeholder={t('post.commentPlaceholder')}
@@ -273,15 +302,19 @@ export function PostDetail() {
                 counter
                 style={{ minHeight: 96 }}
               />
-              <ImagePicker items={commentImages} onChange={setCommentImages} max={2} compact />
+              <ImagePicker upload={commentUpload} items={commentImages} max={2} compact />
               <div className={s.composerFoot}>
                 <span className={s.shortcutHint} aria-hidden="true">
                   <kbd className="kbd">{modKey}</kbd>
                   <kbd className="kbd">↵</kbd>
                   <span>{t('post.sendHint')}</span>
                 </span>
-                <Button type="submit" loading={createComment.isPending} disabled={!commentBody.trim()}>
-                  {t('post.commentSubmit')}
+                <Button
+                  type="submit"
+                  loading={createComment.isPending}
+                  disabled={!commentBody.trim() || commentUpload.uploading > 0}
+                >
+                  {t(commentUpload.uploading > 0 ? 'images.uploading' : 'post.commentSubmit')}
                 </Button>
               </div>
             </form>
@@ -306,10 +339,31 @@ function EditForm({
   const [body, setBody] = useState(post.body ?? '')
   const [categoryId, setCategoryId] = useState(post.category ? String(post.category.id) : '')
   const [attachments, setAttachments] = useState<Attachment[]>(post.attachments ?? [])
+  const upload = useImageUpload(attachments, setAttachments, 3)
   const update = useUpdatePost(post.id)
+  const initialCategoryId = post.category ? String(post.category.id) : ''
+  const initialAttachmentIds = (post.attachments ?? []).map((a) => a.id).join(',')
+  const dirty =
+    upload.uploading > 0 ||
+    title !== post.title ||
+    body !== (post.body ?? '') ||
+    categoryId !== initialCategoryId ||
+    attachments.map((a) => a.id).join(',') !== initialAttachmentIds
+  useUnsavedChanges(dirty, t('common.unsavedLeave'))
+
+  // The selected topic may have been deleted since this form opened.
+  useEffect(() => {
+    if (categoryId && !categories.some((c) => String(c.id) === categoryId)) setCategoryId('')
+  }, [categories, categoryId])
+
+  function cancel() {
+    if (dirty && typeof window.confirm === 'function' && !window.confirm(t('common.unsavedLeave'))) return
+    onDone()
+  }
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
+    if (update.isPending || upload.uploading > 0) return
     update.mutate(
       {
         title,
@@ -367,14 +421,22 @@ function EditForm({
         maxLength={5000}
         counter
       />
-      <ImagePicker items={attachments} onChange={setAttachments} max={3} deferDelete />
-      {update.error && <p className="error-text">{update.error.message}</p>}
+      <ImagePicker upload={upload} items={attachments} max={3} deferDelete />
+      {update.error && (
+        <p className="error-text" role="alert">
+          {update.error.message}
+        </p>
+      )}
       <div className={s.actions}>
-        <Button variant="secondary" onClick={onDone}>
+        <Button variant="secondary" onClick={cancel}>
           {t('comment.cancel')}
         </Button>
-        <Button type="submit" loading={update.isPending} disabled={title.trim().length < 5}>
-          {t('common.save')}
+        <Button
+          type="submit"
+          loading={update.isPending}
+          disabled={title.trim().length < 5 || upload.uploading > 0}
+        >
+          {t(upload.uploading > 0 ? 'images.uploading' : 'common.save')}
         </Button>
       </div>
     </form>
@@ -383,8 +445,17 @@ function EditForm({
 
 function AdminBox({ post, categories, statuses }: { post: Post; categories: Category[]; statuses: StatusDef[] }) {
   const t = useT()
+  const [dirty, setDirty] = useState(false)
   return (
-    <details className={s.admin}>
+    <details
+      className={s.admin}
+      onToggle={(e) => {
+        if (e.currentTarget.open || !dirty) return
+        if (typeof window.confirm === 'function' && !window.confirm(t('common.unsavedLeave'))) {
+          e.currentTarget.open = true
+        }
+      }}
+    >
       <summary className={s.adminSummary}>
         <span className={s.adminTitle}>
           <SlidersIcon size={14} />
@@ -393,7 +464,7 @@ function AdminBox({ post, categories, statuses }: { post: Post; categories: Cate
         <ChevronDownIcon size={15} className={s.chevron} />
       </summary>
       <div className={s.adminForm}>
-        <AdminActions post={post} categories={categories} statuses={statuses} />
+        <AdminActions post={post} categories={categories} statuses={statuses} onDirtyChange={setDirty} />
         {post.changelogPublishedAt && <ChangelogControl post={post} />}
       </div>
     </details>
@@ -416,13 +487,14 @@ function ChangelogControl({ post }: { post: Post }) {
         variant="secondary"
         size="sm"
         loading={setPublished.isPending}
-        onClick={() =>
+        onClick={() => {
+          if (setPublished.isPending) return
           setPublished.mutate(!published, {
             onSuccess: (p) =>
               toast.info(t(p.changelogPublishedAt ? 'admin.changelogPublished' : 'admin.changelogUnpublished')),
             onError: (err) => toast.error(err.message),
           })
-        }
+        }}
       >
         {published ? t('admin.changelogUnpublish') : t('admin.changelogPublish')}
       </Button>

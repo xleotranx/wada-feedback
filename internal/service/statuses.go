@@ -28,12 +28,18 @@ func statusDisplayName(s db.Status) string {
 	return statusLabel(langEN, StatusKind(s.Kind))
 }
 
-// statusNameTaken compares against the name people actually see: the stored
-// custom name, or the localized label for a built-in (empty-name) status.
+// statusNameTaken rejects a visible name that is already used, either as a
+// custom name, a built-in label, or another status's public slug (URLs and CSV
+// imports resolve by slug before display name).
 func statusNameTaken(rows []db.ListStatusesRow, name, skipSlug string) bool {
 	for _, row := range rows {
 		if row.Slug == skipSlug {
 			continue
+		}
+		// A status slug is a public identifier (URLs, imports); a different
+		// status must not carry it as its visible name.
+		if strings.EqualFold(name, row.Slug) {
+			return true
 		}
 		if row.Name != "" {
 			if strings.EqualFold(name, row.Name) {

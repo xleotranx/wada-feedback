@@ -1,10 +1,17 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { refreshSessionOnUnauthorized } from './api/queries'
 import './styles/global.css'
 
 const queryClient = new QueryClient({
+  queryCache: new QueryCache({
+    onError: (error, query) => refreshSessionOnUnauthorized(queryClient, error, query.queryKey),
+  }),
+  mutationCache: new MutationCache({
+    onError: (error) => refreshSessionOnUnauthorized(queryClient, error),
+  }),
   defaultOptions: {
     queries: {
       staleTime: 10_000,

@@ -45,9 +45,10 @@ JOIN posts p ON p.id = n.post_id
 LEFT JOIN comments c ON c.id = n.comment_id
 LEFT JOIN users u ON u.id = c.author_id
 LEFT JOIN statuses s ON s.slug = n.status
-WHERE n.user_id = ?
+WHERE n.user_id = @user_id
+  AND (CAST(@before AS INTEGER) = 0 OR n.id < @before)
 ORDER BY n.created_at DESC, n.id DESC
-LIMIT 50;
+LIMIT @lim;
 
 -- name: CountUnreadNotifications :one
 SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL;

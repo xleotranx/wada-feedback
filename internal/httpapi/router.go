@@ -51,14 +51,19 @@ func NewRouter(o Options) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	if o.TrustProxy {
-		r.Use(middleware.RealIP)
+		r.Use(trustedRealIP)
 	}
 	r.Use(requestLogger(o.Log),
-		middleware.Recoverer, middleware.CleanPath,
+		h.recoverer, middleware.CleanPath,
 		middleware.Timeout(15*time.Second), h.securityHeaders)
+	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
+	})
 
 	r.Get("/healthz", h.Health)
+	r.Head("/healthz", h.Health)
 	r.Get("/widget.js", h.WidgetJS)
+	r.Head("/widget.js", h.WidgetJS)
 
 	r.Route("/api", func(r chi.Router) {
 		r.Use(noStore)
@@ -76,9 +81,9 @@ func NewRouter(o Options) http.Handler {
 
 			r.Get("/me", h.Me)
 			r.With(limit(5, time.Minute)).Post("/auth/magic-link", h.RequestLink)
-			r.Get("/auth/verify", h.VerifyLink)  // ?token=…  → sets cookie, redirects
-			r.Get("/unsubscribe", h.Unsubscribe) // ?u=&token=… → opt out, redirects
+			r.Post("/auth/verify", h.VerifyLink)
 			r.Post("/auth/logout", h.Logout)
+			r.Post("/unsubscribe", h.Unsubscribe)
 
 			r.Group(func(r chi.Router) {
 				r.Use(h.RequireReadAccess)
@@ -91,10 +96,12 @@ func NewRouter(o Options) http.Handler {
 				r.Get("/categories", h.ListCategories)
 				r.Get("/statuses", h.ListStatuses)
 				r.Get("/attachments/{id}", h.GetAttachment)
+				r.Head("/attachments/{id}", h.GetAttachment)
 			})
 
 			r.Group(func(r chi.Router) {
 				r.Use(h.RequireMember)
+				r.Post("/auth/logout-all", h.LogoutAll)
 				r.Patch("/me", h.UpdateMe) // display name & email preference
 				r.Get("/me/activity", h.UserActivity)
 				r.Get("/notifications", h.Notifications)
@@ -143,6 +150,7 @@ func NewRouter(o Options) http.Handler {
 }
 
 func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := h.db.PingContext(ctx); err != nil {
