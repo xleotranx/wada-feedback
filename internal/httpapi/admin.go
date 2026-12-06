@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"bytes"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -208,4 +210,23 @@ func (h *Handler) SetUserRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, u)
+}
+
+// ExportCSV streams all ideas or comments as a CSV download.
+func (h *Handler) ExportCSV(w http.ResponseWriter, r *http.Request) {
+	kind := r.URL.Query().Get("kind")
+	if kind != "ideas" && kind != "comments" {
+		writeError(w, http.StatusBadRequest, "invalid_export", "Export ideas or comments.")
+		return
+	}
+	// Buffer first: a failure halfway must be a clean error, not a truncated file.
+	var buf bytes.Buffer
+	if err := h.svc.ExportCSV(r.Context(), currentUser(r), kind, &buf); err != nil {
+		h.error(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+kind+"-"+time.Now().UTC().Format("2006-01-02")+`.csv"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(buf.Bytes())
 }

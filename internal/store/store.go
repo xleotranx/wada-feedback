@@ -392,6 +392,94 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 	return s.queryPosts(ctx, s.DB, b.String(), args...)
 }
 
+// ExportIdea is one row of the ideas CSV export.
+type ExportIdea struct {
+	ID, Votes, CreatedAt                                    int64
+	Title, Body, Status, Category, AuthorEmail, AuthorName string
+	Response                                                string
+}
+
+// ExportIdeas returns every visible idea (merged duplicates excluded), oldest first.
+func (s *Store) ExportIdeas(ctx context.Context) ([]ExportIdea, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT p.id, p.title, p.body,
+		COALESCE(NULLIF(st.name, ''), p.status), COALESCE(c.name, ''), p.vote_count,
+		COALESCE(a.email, ''), COALESCE(a.name, ''), p.response, p.created_at
+		FROM posts p
+		LEFT JOIN users a ON a.id = p.author_id
+		LEFT JOIN categories c ON c.id = p.category_id
+		LEFT JOIN statuses st ON st.slug = p.status_key
+		WHERE p.merged_into_id IS NULL
+		ORDER BY p.created_at, p.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ExportIdea
+	for rows.Next() {
+		var e ExportIdea
+		if err := rows.Scan(&e.ID, &e.Title, &e.Body, &e.Status, &e.Category, &e.Votes,
+			&e.AuthorEmail, &e.AuthorName, &e.Response, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// ExportComment is one row of the comments CSV export.
+type ExportComment struct {
+	PostTitle, Body, AuthorEmail, AuthorName string
+	CreatedAt                                int64
+}
+
+// ExportComments returns comments on visible ideas, oldest first.
+func (s *Store) ExportComments(ctx context.Context) ([]ExportComment, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT p.title, cm.body, COALESCE(a.email, ''), COALESCE(a.name, ''), cm.created_at
+		FROM comments cm
+		JOIN posts p ON p.id = cm.post_id AND p.merged_into_id IS NULL
+		LEFT JOIN users a ON a.id = cm.author_id
+		ORDER BY cm.created_at, cm.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ExportComment
+	for rows.Next() {
+		var e ExportComment
+		if err := rows.Scan(&e.PostTitle, &e.Body, &e.AuthorEmail, &e.AuthorName, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// SitemapPost is one public idea URL for sitemap.xml.
+type SitemapPost struct {
+	ID        int64
+	Title     string
+	UpdatedAt int64
+}
+
+// SitemapPosts lists visible ideas, most recently changed first.
+func (s *Store) SitemapPosts(ctx context.Context, limit int) ([]SitemapPost, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, title, updated_at FROM posts
+		WHERE merged_into_id IS NULL ORDER BY updated_at DESC, id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SitemapPost
+	for rows.Next() {
+		var p SitemapPost
+		if err := rows.Scan(&p.ID, &p.Title, &p.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // PostResponses returns the official response of each post that has one, by id.
 func (s *Store) PostResponses(ctx context.Context, ids []int64) (map[int64]string, error) {
 	out := map[int64]string{}

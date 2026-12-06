@@ -21,7 +21,7 @@ import { ApiError } from '../api/client'
 import { STATUS_KINDS, type AdminSettings, type AdminUser, type Category, type ImportReport, type StatusDef, type StatusKind } from '../api/types'
 import { AdminTabs } from '../components/AdminTabs'
 import { Avatar } from '../components/Avatar'
-import { Button } from '../components/Button'
+import { Button, buttonClass } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
 import { fieldClass, Input } from '../components/Field'
 import { ArrowLeftIcon, CheckIcon, PencilIcon } from '../components/Icons'
@@ -38,6 +38,7 @@ const NAV: Array<{ id: string; label: MessageKey }> = [
   { id: 'topics', label: 'adminConsole.navTopics' },
   { id: 'statuses', label: 'adminConsole.navStatuses' },
   { id: 'import', label: 'adminConsole.navImport' },
+  { id: 'export', label: 'adminConsole.navExport' },
   { id: 'team', label: 'adminConsole.navTeam' },
 ]
 
@@ -154,6 +155,7 @@ function AdminContent({
           <CategoriesCard categories={categories} />
           <StatusesCard statuses={statuses} />
           <ImportCard statuses={statuses} />
+          <ExportCard />
           <TeamCard users={users} settings={settings} currentUserId={currentUserId} />
         </div>
       </div>
@@ -754,6 +756,25 @@ function downloadFile(name: string, content: string) {
   link.click()
   link.remove()
   setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
+/** Data out: the same columns as the import, so a file moves between instances. */
+function ExportCard() {
+  const t = useT()
+  return (
+    <section id="export" className={s.card} tabIndex={-1} aria-labelledby="export-title">
+      <h2 id="export-title" className={s.sectionTitle}>{t('adminConsole.export')}</h2>
+      <p className="muted small">{t('adminConsole.exportHint')}</p>
+      <div className={s.templateLinks}>
+        <a className={buttonClass('secondary', false, 'sm')} href="/api/admin/export?kind=ideas" download>
+          {t('adminConsole.exportIdeas')}
+        </a>
+        <a className={buttonClass('secondary', false, 'sm')} href="/api/admin/export?kind=comments" download>
+          {t('adminConsole.exportComments')}
+        </a>
+      </div>
+    </section>
+  )
 }
 
 function ImportCard({ statuses }: { statuses: StatusDef[] }) {

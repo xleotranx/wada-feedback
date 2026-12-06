@@ -63,6 +63,8 @@ func NewRouter(o Options) http.Handler {
 	r.Get("/healthz", h.Health)
 	r.Head("/healthz", h.Health)
 	r.Get("/widget.js", h.WidgetJS)
+	r.Get("/robots.txt", h.RobotsTxt)
+	r.Get("/sitemap.xml", h.Sitemap)
 	r.Head("/widget.js", h.WidgetJS)
 
 	r.Route("/api", func(r chi.Router) {
@@ -134,6 +136,7 @@ func NewRouter(o Options) http.Handler {
 				r.Delete("/admin/statuses/{slug}", h.DeleteStatus)
 				r.Post("/admin/import/preview", h.PreviewImport)
 				r.Post("/admin/import", h.RunImport)
+				r.Get("/admin/export", h.ExportCSV)
 				r.Get("/admin/users", h.ListUsers)
 				r.Patch("/admin/users/{id}/role", h.SetUserRole)
 			})
@@ -145,7 +148,9 @@ func NewRouter(o Options) http.Handler {
 	})
 
 	if o.Static != nil {
-		r.With(middleware.Compress(5)).Handle("/*", SPAHandler(o.Static))
+		r.With(middleware.Compress(5)).Handle("/*", SPAHandler(o.Static, func(r *http.Request) service.PageMeta {
+			return o.Service.PageMetaFor(r.Context(), r.URL.Path)
+		}))
 	}
 	return r
 }
