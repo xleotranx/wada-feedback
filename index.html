@@ -1,0 +1,1098 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light dark" />
+<title>wada-feedback — a self-hosted feedback board</title>
+<meta name="description" content="Users share ideas and vote without sign-up forms or passwords — a one-time email link is all it takes. Triage, respond, and ship, with a public roadmap and changelog. One Go binary, one SQLite file." />
+<meta property="og:title" content="wada-feedback — a self-hosted feedback board" />
+<meta property="og:description" content="Ideas in, shipped work out. Votes, discussion, a public roadmap and a changelog — one Go binary, one SQLite file." />
+<meta property="og:url" content="https://xleotranx.github.io/wada-feedback/" />
+<meta property="og:type" content="website" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111315'/%3E%3Cpath d='M10.5 18.5L16 12.5l5.5 6' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" type="image/svg+xml" />
+<script>
+/* Pick the theme before first paint, same pattern as the app's theme.js. */
+try {
+  var t = localStorage.getItem('theme')
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t
+} catch (e) {}
+</script>
+<style>
+/* ============================================================================
+   Design tokens copied from web/src/styles/global.css — the landing page and
+   the product share one look, so the demo below reads as the real thing.
+   ========================================================================== */
+:root {
+  color-scheme: light;
+  --bg: #fafafa;
+  --surface-elevated: #ffffff;
+  --surface: #f4f4f6;
+  --surface-2: #eceef2;
+  --surface-hover: #f7f8fa;
+  --header-bg: rgba(250, 250, 250, 0.82);
+  --border: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.14);
+  --border-control: rgba(15, 23, 42, 0.15);
+  --text: #111315;
+  --muted: #5b6270;
+  --subtle: #646c7a;
+  --ink: #111315;
+  --ink-hover: #272b33;
+  --ink-contrast: #ffffff;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-contrast: #ffffff;
+  --accent-soft: #eef2ff;
+  --accent-border: rgba(79, 70, 229, 0.28);
+  --s-open: #4b5563;      --s-open-bg: #f3f4f6;
+  --s-planned: #6d28d9;   --s-planned-bg: #f5f3ff;
+  --s-progress: #b45309;  --s-progress-bg: #fef3c7;
+  --s-done: #15803d;      --s-done-bg: #ecfdf5;
+  --font: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.84375rem;
+  --fs-md: 0.9375rem;
+  --fs-lg: 1.125rem;
+  --sp-1: 4px;  --sp-2: 8px;  --sp-3: 12px; --sp-4: 16px;
+  --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px;
+  --sp-12: 48px; --sp-16: 64px;
+  --radius-xs: 4px; --radius-sm: 6px; --radius: 8px;
+  --radius-lg: 12px; --radius-pill: 999px;
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.03);
+  --shadow-lg: 0 8px 24px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 120ms;
+  --content: 740px;
+  --content-wide: 1020px;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0b0c0e;
+  --surface-elevated: #121418;
+  --surface: #17191f;
+  --surface-2: #1e2128;
+  --surface-hover: #1b1e25;
+  --header-bg: rgba(11, 12, 14, 0.8);
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --border-control: rgba(255, 255, 255, 0.15);
+  --text: #f0f2f5;
+  --muted: #98a1b0;
+  --subtle: #8b93a1;
+  --ink: #f4f5f7;
+  --ink-hover: #ffffff;
+  --ink-contrast: #0b0c0e;
+  --accent: #818cf8;
+  --accent-hover: #a5b4fc;
+  --accent-contrast: #0b0c14;
+  --accent-soft: rgba(129, 140, 248, 0.14);
+  --accent-border: rgba(129, 140, 248, 0.32);
+  --s-open: #a1a9b8;      --s-open-bg: rgba(161, 169, 184, 0.12);
+  --s-planned: #c4b5fd;   --s-planned-bg: rgba(167, 139, 250, 0.14);
+  --s-progress: #fbbf24;  --s-progress-bg: rgba(251, 191, 36, 0.14);
+  --s-done: #4ade80;      --s-done-bg: rgba(74, 222, 128, 0.14);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45), 0 4px 16px rgba(0, 0, 0, 0.28);
+  --shadow-lg: 0 8px 28px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --bg: #0b0c0e;
+    --surface-elevated: #121418;
+    --surface: #17191f;
+    --surface-2: #1e2128;
+    --surface-hover: #1b1e25;
+    --header-bg: rgba(11, 12, 14, 0.8);
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --border-control: rgba(255, 255, 255, 0.15);
+    --text: #f0f2f5;
+    --muted: #98a1b0;
+    --subtle: #8b93a1;
+    --ink: #f4f5f7;
+    --ink-hover: #ffffff;
+    --ink-contrast: #0b0c0e;
+    --accent: #818cf8;
+    --accent-hover: #a5b4fc;
+    --accent-contrast: #0b0c14;
+    --accent-soft: rgba(129, 140, 248, 0.14);
+    --accent-border: rgba(129, 140, 248, 0.32);
+    --s-open: #a1a9b8;      --s-open-bg: rgba(161, 169, 184, 0.12);
+    --s-planned: #c4b5fd;   --s-planned-bg: rgba(167, 139, 250, 0.14);
+    --s-progress: #fbbf24;  --s-progress-bg: rgba(251, 191, 36, 0.14);
+    --s-done: #4ade80;      --s-done-bg: rgba(74, 222, 128, 0.14);
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.45);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.35);
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45), 0 4px 16px rgba(0, 0, 0, 0.28);
+    --shadow-lg: 0 8px 28px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.45);
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  font-size: var(--fs-md);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+h1, h2, h3, p, pre { margin: 0; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: 2px; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+
+.container { max-width: var(--content); margin-inline: auto; padding-inline: var(--sp-5); }
+.container.wide { max-width: var(--content-wide); }
+.muted { color: var(--muted); }
+.small { font-size: var(--fs-sm); }
+
+/* ---- Site header ------------------------------------------------------- */
+.sitehead {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--header-bg);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+}
+.sitehead .inner {
+  max-width: var(--content-wide);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding-block: var(--sp-3);
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 600;
+  font-size: var(--fs-md);
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.brand:hover { text-decoration: none; }
+.head-actions { display: flex; align-items: center; gap: var(--sp-2); }
+.iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface-elevated);
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.iconbtn:hover { border-color: var(--border-strong); color: var(--text); }
+.ghbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 32px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface-elevated);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 550;
+}
+.ghbtn:hover { border-color: var(--border-strong); text-decoration: none; }
+
+/* ---- Hero --------------------------------------------------------------- */
+.hero { padding-block: var(--sp-12) var(--sp-16); text-align: center; }
+.hero h1 {
+  font-size: clamp(1.75rem, 5vw, 2.5rem);
+  line-height: 1.15;
+  letter-spacing: -0.028em;
+  font-weight: 650;
+  text-wrap: balance;
+}
+.hero .sub {
+  margin: var(--sp-4) auto 0;
+  max-width: 56ch;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.cta-row {
+  display: flex;
+  justify-content: center;
+  gap: var(--sp-3);
+  margin-top: var(--sp-6);
+  flex-wrap: wrap;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 40px;
+  padding: 0 var(--sp-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.btn-primary { background: var(--ink); color: var(--ink-contrast); }
+.btn-primary:hover { background: var(--ink-hover); text-decoration: none; }
+.btn-ghost {
+  background: var(--surface-elevated);
+  border-color: var(--border-control);
+  color: var(--text);
+}
+.btn-ghost:hover { border-color: var(--border-strong); text-decoration: none; }
+
+/* ---- The demo: the product itself, playable ----------------------------- */
+.demo {
+  margin: var(--sp-10) auto 0;
+  max-width: 660px;
+  text-align: left;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+.chrome {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.dots { display: flex; gap: 6px; }
+.dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--border); }
+.url {
+  flex: 1;
+  max-width: 320px;
+  margin-inline: auto;
+  padding: 2px var(--sp-3);
+  border-radius: var(--radius-pill);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  color: var(--subtle);
+  font-size: var(--fs-xs);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.apphead {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--border);
+}
+.appbrand { display: inline-flex; align-items: center; gap: var(--sp-2); font-weight: 600; font-size: var(--fs-md); }
+.appnav { display: flex; gap: var(--sp-2); margin-left: auto; font-size: var(--fs-sm); }
+.appnav span {
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+}
+.appnav .active { color: var(--text); font-weight: 550; background: var(--surface); }
+.appavatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.boardbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--border);
+}
+.tabs { display: inline-flex; gap: var(--sp-1); }
+.tab {
+  padding: var(--sp-1) var(--sp-3);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 550;
+  cursor: pointer;
+}
+.tab.active { background: var(--surface-2); color: var(--text); }
+.search {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: 1;
+  max-width: 220px;
+  margin-left: auto;
+  height: 30px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface-elevated);
+}
+.search svg { color: var(--subtle); flex-shrink: 0; }
+.search input { border: none; outline: none; background: transparent; width: 100%; font-size: var(--fs-sm); }
+.search input::placeholder { color: var(--subtle); }
+
+/* Board rows — faithful to PostRow + VoteButton */
+.rows { min-height: 96px; }
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--border);
+  transition: background var(--dur-fast) var(--ease);
+}
+.row:hover { background: var(--surface-hover); }
+.row .body { min-width: 0; flex: 1; }
+.row .title {
+  font-size: var(--fs-md);
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.row .meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-2);
+  margin-top: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  line-height: 1.4;
+}
+.byline { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
+.byline .dot { color: var(--subtle); }
+.category {
+  display: inline-flex;
+  padding: 1px var(--sp-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-weight: 500;
+}
+.avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.avatar.admin { background: var(--accent-soft); color: var(--accent); }
+.comments {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+.vote {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  width: var(--sp-12);
+  min-width: var(--sp-12);
+  min-height: var(--sp-12);
+  padding: var(--sp-1) 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease), transform 80ms var(--ease);
+}
+.vote:hover:not(:disabled) { background: var(--surface-2); border-color: var(--accent-border); color: var(--accent); }
+.vote:hover:not(:disabled) .arrow { color: var(--accent); transform: translateY(-1px); }
+.vote:active:not(:disabled) { transform: scale(0.96); background: var(--accent-soft); }
+.vote:disabled { cursor: default; color: var(--subtle); border-color: var(--border); background: var(--surface); }
+.vote .arrow { color: var(--muted); transition: color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.vote.voted {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: none;
+}
+.vote.voted .arrow { color: var(--accent); }
+
+/* Status pill — faithful to StatusBadge */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-2);
+  border-radius: var(--radius-pill);
+  background: var(--bg-c);
+  color: var(--c);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 18%, transparent);
+  font-weight: 550;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+}
+.pill::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pill.open { --c: var(--s-open); --bg-c: var(--s-open-bg); }
+.pill.planned { --c: var(--s-planned); --bg-c: var(--s-planned-bg); }
+.pill.in_progress { --c: var(--s-progress); --bg-c: var(--s-progress-bg); }
+.pill.done { --c: var(--s-done); --bg-c: var(--s-done-bg); }
+
+/* Official response that appears after you post */
+.resp {
+  margin-top: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+.resp b { color: var(--accent); }
+
+.composer {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-5);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.composer input {
+  flex: 1;
+  height: 36px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface-elevated);
+  font-size: var(--fs-sm);
+}
+.composer input::placeholder { color: var(--subtle); }
+.composer .send {
+  height: 36px;
+  padding: 0 var(--sp-3);
+  border: none;
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--ink-contrast);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.composer .send:hover { background: var(--ink-hover); }
+.composer .kbd {
+  padding: 2px var(--sp-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  background: var(--surface-elevated);
+  color: var(--subtle);
+  font-size: var(--fs-xs);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.empty { padding: var(--sp-8) var(--sp-5); text-align: center; color: var(--subtle); font-size: var(--fs-sm); }
+.lifecycle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-2);
+  padding: var(--sp-3) var(--sp-5) var(--sp-4);
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  color: var(--subtle);
+}
+.lifecycle .step { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.lifecycle .arrow { color: var(--subtle); }
+.demo-caption {
+  margin-top: var(--sp-3);
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--subtle);
+}
+
+/* ---- Features ------------------------------------------------------------ */
+.section-title {
+  text-align: center;
+  font-size: var(--fs-lg);
+  letter-spacing: -0.015em;
+  font-weight: 600;
+}
+.section-sub { margin: var(--sp-2) auto 0; max-width: 52ch; text-align: center; color: var(--muted); }
+.features {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sp-4);
+  padding-block: var(--sp-8) var(--sp-16);
+}
+.feat {
+  padding: var(--sp-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card);
+}
+.feat .ficon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--accent);
+  margin-bottom: var(--sp-3);
+}
+.feat h3 { font-size: var(--fs-md); font-weight: 600; letter-spacing: -0.01em; }
+.feat p { margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); text-wrap: pretty; }
+
+/* ---- Quick start ---------------------------------------------------------- */
+.start { padding-bottom: var(--sp-16); }
+.start-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-4);
+  margin-top: var(--sp-8);
+}
+.card {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+  font-weight: 550;
+}
+.copy {
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  padding: 2px var(--sp-2);
+  cursor: pointer;
+}
+.copy:hover { color: var(--text); border-color: var(--border-strong); }
+.card pre {
+  padding: var(--sp-4);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--fs-xs);
+  line-height: 1.7;
+  overflow-x: auto;
+  color: var(--text);
+}
+.card .note {
+  padding: 0 var(--sp-4) var(--sp-4);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.card .note a { color: var(--accent); }
+
+/* ---- Footer ---------------------------------------------------------------- */
+footer {
+  border-top: 1px solid var(--border);
+  padding-block: var(--sp-8);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+footer .inner {
+  max-width: var(--content-wide);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+footer .links { display: flex; gap: var(--sp-4); flex-wrap: wrap; }
+
+@media (max-width: 760px) {
+  .features { grid-template-columns: 1fr 1fr; }
+  .start-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .hero { padding-block: var(--sp-10); }
+  .features { grid-template-columns: 1fr; }
+  .appnav { display: none; }
+  .search { max-width: none; }
+  .row { align-items: flex-start; gap: var(--sp-2); padding: var(--sp-4); }
+  .boardbar, .composer, .apphead { padding-inline: var(--sp-4); }
+  .row { padding-inline: var(--sp-4); }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+html { scroll-behavior: smooth; }
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 1px 5px;
+}
+</style>
+</head>
+<body>
+
+<header class="sitehead">
+  <div class="inner container wide">
+    <a class="brand" href="https://github.com/xleotranx/wada-feedback" aria-label="wada-feedback on GitHub">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect width="24" height="24" rx="6.5" fill="currentColor" />
+        <path d="M7.75 13.75L12 9.25l4.25 4.5" stroke="var(--ink-contrast)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+      wada-feedback
+    </a>
+    <div class="head-actions">
+      <button class="iconbtn" id="themeBtn" type="button" aria-label="Toggle dark mode" title="Toggle dark mode">
+        <svg id="themeIcon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg>
+      </button>
+      <a class="ghbtn" href="https://github.com/xleotranx/wada-feedback">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+        </svg>
+        GitHub
+      </a>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- Hero: one line that says what it is, then the product itself -->
+  <section class="hero container">
+    <h1>A feedback board your users will actually use.</h1>
+    <p class="sub">
+      wada-feedback is a self-hosted board where people share ideas, vote on others,
+      and follow them from <strong>open</strong> to <strong>shipped</strong> — no sign-up
+      forms, no passwords, just a one-time email link. One Go binary, one SQLite file.
+    </p>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="#quickstart">
+        Run it in 2 minutes
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.5v9M4.5 9 8 12.5 11.5 9"/></svg>
+      </a>
+      <a class="btn btn-ghost" href="https://github.com/xleotranx/wada-feedback">Star &amp; read the code</a>
+    </div>
+
+    <!-- The surprise: the board itself, live. Vote, search, sort, post an idea —
+         and the "team" answers. Client-side only; your votes persist locally. -->
+    <div class="demo" role="group" aria-label="Interactive demo of the feedback board">
+      <div class="chrome" aria-hidden="true">
+        <span class="dots"><i></i><i></i><i></i></span>
+        <span class="url">feedback.acme.example.com</span>
+      </div>
+      <div class="apphead">
+        <span class="appbrand">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect width="24" height="24" rx="6.5" fill="currentColor" />
+            <path d="M7.75 13.75L12 9.25l4.25 4.5" stroke="var(--ink-contrast)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          Acme Feedback
+        </span>
+        <span class="appnav" aria-hidden="true">
+          <span class="active">Board</span>
+          <span>Roadmap</span>
+          <span>What's new</span>
+        </span>
+        <span class="appavatar" aria-hidden="true">MB</span>
+      </div>
+      <div class="boardbar">
+        <div class="tabs" role="group" aria-label="Sort ideas">
+          <button class="tab active" id="tabTop" type="button" aria-pressed="true">Top</button>
+          <button class="tab" id="tabNew" type="button" aria-pressed="false">New</button>
+        </div>
+        <label class="search">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+            <circle cx="7.25" cy="7.25" r="4.5"/><path d="m10.75 10.75 2.75 2.75"/>
+          </svg>
+          <input id="q" type="search" placeholder="Search ideas…" aria-label="Search ideas" />
+        </label>
+      </div>
+      <div class="rows" id="rows"></div>
+      <form class="composer" id="composer">
+        <input id="ideaInput" type="text" maxlength="120" placeholder="Share an idea… (try it)" aria-label="Share an idea" autocomplete="off" />
+        <button class="send" type="submit">Post</button>
+        <span class="kbd" aria-hidden="true">↵</span>
+      </form>
+      <div class="lifecycle" aria-hidden="true">
+        <span class="step">Open</span><span class="arrow">→</span>
+        <span class="step">Planned</span><span class="arrow">→</span>
+        <span class="step">In progress</span><span class="arrow">→</span>
+        <span class="step">Done</span>
+        <span>· shipped ideas land in “What’s new”</span>
+      </div>
+    </div>
+    <p class="demo-caption">
+      This demo is the real UI, running in your browser — vote, sort, search, post an idea
+      and watch the team respond. Shipped ideas stop accepting votes, just like in production.
+    </p>
+  </section>
+
+  <!-- Features -->
+  <section class="container wide" aria-label="Features">
+    <h2 class="section-title">Everything a feedback loop needs, nothing it doesn’t</h2>
+    <p class="section-sub">No Redis, no queue, no external services. The whole app is one Go binary with the React SPA embedded, backed by a single SQLite file.</p>
+    <div class="features">
+      <article class="feat">
+        <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="10" height="6" rx="1.5"/><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"/></svg></span>
+        <h3>Passwordless sign-in</h3>
+        <p>Visitors get a one-time magic link by email — no passwords, no OAuth setup. The token travels in the URL fragment, so it never reaches server logs.</p>
+      </article>
+      <article class="feat">
+        <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4l4.5 6.5h-9z" fill="currentColor"/></svg></span>
+        <h3>Votes &amp; discussion</h3>
+        <p>One vote per member with optimistic UI, plus flat Markdown comments with screenshot attachments. Closed ideas stop accepting votes.</p>
+      </article>
+      <article class="feat">
+        <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6h12M6.5 6v7.5"/></svg></span>
+        <h3>Roadmap &amp; changelog</h3>
+        <p>Planned / In progress / Done columns, then shipped ideas become public “What’s new” entries with the official response attached.</p>
+      </article>
+      <article class="feat">
+        <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3h11v7H8l-3 2.5V10H2.5z"/></svg></span>
+        <h3>Admin triage queue</h3>
+        <p>New ideas, needs-reply, stale planned work, ready-to-announce — one save sets the status, emails the author and voters, and can publish the release note.</p>
+      </article>
+      <article class="feat">
+        <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5.5 5.5-3 2.5 3 2.5M10.5 5.5l3 2.5-3 2.5"/></svg></span>
+        <h3>Embed anywhere</h3>
+        <p>One <code>&lt;script&gt;</code> tag adds a feedback button and modal to any site — docs, marketing, intranet — guarded by CSP <code>frame-ancestors</code>.</p>
+      </article>
+      <article class="feat">
+        <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5 13.5 5v6L8 13.5 2.5 11V5z"/><path d="M2.5 5 8 7.75 13.5 5M8 7.75V13.5"/></svg></span>
+        <h3>One binary, one file</h3>
+        <p>Go + embedded React SPA + SQLite with full-text search. Distroless Docker image, one volume, CSV import brings your existing ideas along.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- Quick start -->
+  <section class="start container wide" id="quickstart" aria-label="Quick start">
+    <h2 class="section-title">Run it in two minutes</h2>
+    <p class="section-sub">Everything is configured with environment variables — there is no config file.</p>
+    <div class="start-grid">
+      <div class="card">
+        <div class="card-head"><span>From source</span><button class="copy" data-copy="git clone https://github.com/xleotranx/wada-feedback
+cd wada-feedback
+make dev" type="button">Copy</button></div>
+        <pre>git clone https://github.com/xleotranx/wada-feedback
+cd wada-feedback
+make dev</pre>
+        <p class="note">Needs Go 1.27+ and Node 26+. Open <code>http://localhost:5173</code> — sign-in links print to the terminal when no SMTP is configured.</p>
+      </div>
+      <div class="card">
+        <div class="card-head"><span>Docker</span><button class="copy" data-copy="docker run -p 8080:8080 -v wada-feedback-data:/data \
+  -e BASE_URL=https://feedback.example.com \
+  -e SESSION_SECRET=&quot;$(openssl rand -hex 32)&quot; \
+  -e SMTP_URL='smtp://user:pass@smtp.example.com:587?from=Feedback%20&lt;hello@example.com&gt;' \
+  -e ADMIN_EMAIL=you@example.com \
+  wada-feedback" type="button">Copy</button></div>
+        <pre>docker run -p 8080:8080 -v wada-feedback-data:/data \
+  -e BASE_URL=https://feedback.example.com \
+  -e SESSION_SECRET="$(openssl rand -hex 32)" \
+  -e SMTP_URL='smtp://…' \
+  -e ADMIN_EMAIL=you@example.com \
+  wada-feedback</pre>
+        <p class="note">Multi-stage build to a distroless image; mount a volume at <code>/data</code>. Full SMTP and secret requirements in the <a href="https://github.com/xleotranx/wada-feedback#configuration">README</a>.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="inner container wide">
+    <span>wada-feedback — self-hosted feedback board</span>
+    <span class="links">
+      <a href="https://github.com/xleotranx/wada-feedback">GitHub</a>
+      <a href="https://github.com/xleotranx/wada-feedback#readme">README</a>
+      <a href="https://github.com/xleotranx/wada-feedback/blob/main/deploy/README.md">Deploy guide</a>
+    </span>
+  </div>
+</footer>
+
+<script>
+/* ---- Copy buttons on the quick-start cards ---------------------------------- */
+Array.prototype.forEach.call(document.querySelectorAll('.copy'), function (b) {
+  b.addEventListener('click', function () {
+    var done = function () {
+      b.textContent = 'Copied'
+      setTimeout(function () { b.textContent = 'Copy' }, 1500)
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(b.dataset.copy).then(done, function () {})
+    } else if (document.execCommand) {
+      // clipboard API is unavailable on insecure origins; select-to-copy fallback
+      var ta = document.createElement('textarea')
+      ta.value = b.dataset.copy
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      ta.remove()
+      done()
+    }
+  })
+})
+
+/* ---- Theme toggle (mirrors the app: header toggle remembered in localStorage) */
+;(function () {
+  var icon = document.getElementById('themeIcon')
+  var SUN = '<circle cx="8" cy="8" r="3.25"/><path d="M8 1.5v1.75M8 12.75v1.75M1.5 8h1.75M12.75 8h1.75M3.4 3.4l1.24 1.24M11.36 11.36l1.24 1.24M12.6 3.4l-1.24 1.24M4.64 11.36l-1.24 1.24"/>'
+  var MOON = '<path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z" fill="currentColor" stroke="none"/>'
+  function systemDark() {
+    return Boolean(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches)
+  }
+  function draw() {
+    icon.innerHTML = (document.documentElement.dataset.theme === 'dark' ||
+      (!document.documentElement.dataset.theme && systemDark())) ? SUN : MOON
+  }
+  draw()
+  document.getElementById('themeBtn').addEventListener('click', function () {
+    var dark = document.documentElement.dataset.theme === 'dark' ||
+      (!document.documentElement.dataset.theme && systemDark())
+    document.documentElement.dataset.theme = dark ? 'light' : 'dark'
+    try { localStorage.setItem('theme', document.documentElement.dataset.theme) } catch (e) {}
+    draw()
+  })
+  if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw)
+})()
+
+/* ---- The playable board demo ------------------------------------------------ */
+/* State lives in localStorage so your votes and ideas survive a reload. */
+;(function () {
+  var KEY = 'wfdemo.v1'
+  var NAMES = { open: 'Open', planned: 'Planned', in_progress: 'In progress', done: 'Done' }
+  var CLOSED = { done: true, declined: true }
+
+  var seed = [
+    { id: 1, title: 'Bulk CSV export for monthly reports', topic: 'Import & export', author: 'Ravi', admin: false, age: '2w ago', comments: 3, status: 'done', votes: 41, voted: false },
+    { id: 2, title: 'Slack ping when an idea I voted for ships', topic: 'Integrations', author: 'Jonas', admin: false, age: '1w ago', comments: 2, status: 'planned', votes: 18, voted: false },
+    { id: 3, title: 'Keyboard shortcuts: j/k to move, / to search', topic: 'Product', author: 'Priya', admin: false, age: '5d ago', comments: 6, status: 'in_progress', votes: 24, voted: false },
+    { id: 4, title: 'Let me attach a screenshot to my idea', topic: 'Board', author: 'Amara', admin: false, age: '2d ago', comments: 1, status: 'open', votes: 9, voted: false },
+    { id: 5, title: 'Move several ideas between topics at once', topic: 'Admin', author: 'Felix', admin: false, age: '1d ago', comments: 0, status: 'open', votes: 5, voted: false },
+  ]
+
+  var state = { v: 1, seq: 5, sort: 'top', q: '', ideas: seed }
+  try {
+    var saved = JSON.parse(localStorage.getItem(KEY))
+    if (saved && saved.v === 1 && Array.isArray(saved.ideas)) {
+      // Keep votes and posted ideas; the sort tab always starts on Top.
+      state.ideas = saved.ideas
+      state.seq = saved.seq || state.seq
+    }
+  } catch (e) { /* fresh start */ }
+
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)) } catch (e) {} }
+
+  var rows = document.getElementById('rows')
+  var q = document.getElementById('q')
+
+  function esc(name) {
+    var parts = name.trim().split(/[\s._-]+/).filter(Boolean)
+    return parts.length >= 2 ? (parts[0][0] + parts[1][0]).toUpperCase() : name.trim().slice(0, 2).toUpperCase()
+  }
+
+  function visible() {
+    var list = state.ideas.filter(function (p) {
+      return !state.q || (p.title + ' ' + p.topic).toLowerCase().includes(state.q)
+    })
+    if (state.sort === 'top') list = list.slice().sort(function (a, b) { return b.votes - a.votes })
+    else list = list.slice().sort(function (a, b) { return b.id - a.id })
+    return list
+  }
+
+  function el(html, cls, tag) {
+    var n = document.createElement(tag || 'span')
+    if (cls) n.className = cls
+    n.innerHTML = html
+    return n
+  }
+
+  /* User-derived strings go through textContent, never innerHTML. */
+  function tnode(text, cls, tag) {
+    var n = document.createElement(tag || 'span')
+    if (cls) n.className = cls
+    n.textContent = text
+    return n
+  }
+
+  function renderRow(p) {
+    var row = document.createElement('article')
+    row.className = 'row'
+    row.dataset.id = p.id
+
+    var vote = document.createElement('button')
+    vote.type = 'button'
+    vote.className = 'vote' + (p.voted ? ' voted' : '')
+    vote.disabled = Boolean(CLOSED[p.status])
+    vote.setAttribute('aria-pressed', String(Boolean(p.voted)))
+    vote.setAttribute('aria-label', (p.voted ? 'Remove vote from' : 'Vote for') + ' "' + p.title + '", ' + p.votes + ' votes')
+    var count = el(String(p.votes), 'count', 'span')
+    count.setAttribute('aria-live', 'polite')
+    var arrow = el('', 'arrow', 'span')
+    arrow.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4l4.5 6.5h-9z" fill="currentColor"/></svg>'
+    vote.appendChild(arrow)
+    vote.appendChild(count)
+    if (CLOSED[p.status]) vote.title = 'This idea is shipped — voting is closed'
+    vote.addEventListener('click', function () { toggleVote(p, row) })
+    row.appendChild(vote)
+
+    var body = el('', 'body', 'div')
+    body.appendChild(tnode(p.title, 'title', 'div'))
+    var meta = el('', 'meta', 'div')
+    meta.appendChild(el(NAMES[p.status] || 'Open', 'pill ' + p.status))
+    meta.appendChild(tnode(p.topic, 'category'))
+    var byline = el('', 'byline', 'span')
+    byline.appendChild(tnode(esc(p.author), 'avatar' + (p.admin ? ' admin' : '')))
+    byline.appendChild(tnode(p.author))
+    byline.appendChild(el('·', 'dot'))
+    byline.appendChild(tnode(p.age))
+    meta.appendChild(byline)
+    body.appendChild(meta)
+    if (p.resp) {
+      var r = el('', 'resp', 'div')
+      r.setAttribute('role', 'status')
+      r.innerHTML = '<b>Official response</b> — ' + p.resp
+      body.appendChild(r)
+    }
+    row.appendChild(body)
+
+    if (p.comments > 0) {
+      var c = el('', 'comments', 'span')
+      c.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.75A1.75 1.75 0 0 1 4.75 3h6.5A1.75 1.75 0 0 1 13 4.75v4.5A1.75 1.75 0 0 1 11.25 11H6.5L3.5 13.5V11h1.25A1.75 1.75 0 0 1 3 9.25v-4.5Z"/></svg>' + p.comments
+      c.setAttribute('aria-label', p.comments + ' comments')
+      row.appendChild(c)
+    }
+    return row
+  }
+
+  function render() {
+    rows.textContent = ''
+    var list = visible()
+    if (!list.length) {
+      var e = el('', 'empty', 'div')
+      e.textContent = 'No ideas match “' + state.q + '” — post it below.'
+      rows.appendChild(e)
+      return
+    }
+    list.forEach(function (p) { rows.appendChild(renderRow(p)) })
+  }
+
+  /* Update one row in place so keyboard focus survives a click. */
+  function patchRow(p) {
+    var fresh = renderRow(p)
+    var old = rows.querySelector('[data-id="' + p.id + '"]')
+    if (old) rows.replaceChild(fresh, old)
+  }
+
+  function toggleVote(p, row) {
+    p.voted = !p.voted
+    p.votes += p.voted ? 1 : -1
+    save()
+    patchRow(p)
+  }
+
+  document.getElementById('tabTop').addEventListener('click', function () { setSort('top') })
+  document.getElementById('tabNew').addEventListener('click', function () { setSort('new') })
+  function setSort(s) {
+    state.sort = s
+    document.getElementById('tabTop').className = 'tab' + (s === 'top' ? ' active' : '')
+    document.getElementById('tabNew').className = 'tab' + (s === 'new' ? ' active' : '')
+    document.getElementById('tabTop').setAttribute('aria-pressed', String(s === 'top'))
+    document.getElementById('tabNew').setAttribute('aria-pressed', String(s === 'new'))
+    render()
+  }
+
+  q.addEventListener('input', function () { state.q = q.value.trim().toLowerCase(); render() })
+
+  /* Posting an idea: you get a receipt, then the “admin” responds and the
+     status flips to Planned — the whole product loop, no backend. */
+  document.getElementById('composer').addEventListener('submit', function (ev) {
+    ev.preventDefault()
+    var input = document.getElementById('ideaInput')
+    var title = input.value.trim()
+    if (!title) return
+    var p = { id: ++state.seq, title: title, topic: 'Your ideas', author: 'You', admin: false, age: 'just now', comments: 0, status: 'open', votes: 1, voted: true, resp: null }
+    state.ideas.push(p)
+    input.value = ''
+    state.q = ''
+    q.value = ''
+    if (state.sort !== 'new') setSort('new')
+    save()
+    render()
+    input.focus()
+    setTimeout(function () {
+      p.status = 'planned'
+      p.resp = 'Great catch — this is on the list for the next sprint. Watch this idea for updates.'
+      p.age = 'just now'
+      save()
+      patchRow(p)
+    }, 2600)
+  })
+
+  /* Ideas that were still “waiting for the team” when you left get their
+     response on load, so persisted state never stalls mid-loop. */
+  state.ideas.forEach(function (p) {
+    if (p.status === 'open' && p.author === 'You' && !p.resp) {
+      p.status = 'planned'
+      p.resp = 'Great catch — this is on the list for the next sprint. Watch this idea for updates.'
+    }
+  })
+
+  render()
+})()
+</script>
+</body>
+</html>
