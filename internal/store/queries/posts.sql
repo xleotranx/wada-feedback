@@ -23,7 +23,7 @@ LEFT JOIN statuses st ON st.slug = p.status_key
 WHERE p.id = @id;
 
 -- name: GetPostMeta :one
-SELECT id, author_id, status, status_key, title, response, response_by, vote_count, category_id, merged_into_id, changelog_published_at FROM posts WHERE id = ?;
+SELECT id, author_id, status, status_key, title, response, response_by, vote_count, category_id, merged_into_id, changelog_published_at, updated_at FROM posts WHERE id = ?;
 
 -- name: UpdatePost :exec
 UPDATE posts SET title = ?, body = ?, category_id = ?, updated_at = unixepoch() WHERE id = ?;

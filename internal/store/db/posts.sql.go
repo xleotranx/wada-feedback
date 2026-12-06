@@ -228,7 +228,7 @@ func (q *Queries) GetPost(ctx context.Context, arg GetPostParams) (GetPostRow, e
 }
 
 const getPostMeta = `-- name: GetPostMeta :one
-SELECT id, author_id, status, status_key, title, response, response_by, vote_count, category_id, merged_into_id, changelog_published_at FROM posts WHERE id = ?
+SELECT id, author_id, status, status_key, title, response, response_by, vote_count, category_id, merged_into_id, changelog_published_at, updated_at FROM posts WHERE id = ?
 `
 
 type GetPostMetaRow struct {
@@ -243,6 +243,7 @@ type GetPostMetaRow struct {
 	CategoryID           sql.NullInt64
 	MergedIntoID         sql.NullInt64
 	ChangelogPublishedAt sql.NullInt64
+	UpdatedAt            int64
 }
 
 func (q *Queries) GetPostMeta(ctx context.Context, id int64) (GetPostMetaRow, error) {
@@ -260,6 +261,7 @@ func (q *Queries) GetPostMeta(ctx context.Context, id int64) (GetPostMetaRow, er
 		&i.CategoryID,
 		&i.MergedIntoID,
 		&i.ChangelogPublishedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }

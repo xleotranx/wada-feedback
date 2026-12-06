@@ -75,7 +75,7 @@ func run() error {
 		}
 		delivery = smtp
 	}
-	mailer := mail.NewAsync(delivery, log)
+	mailer := mail.NewOutbox(st.DB, delivery, log)
 	defer mailer.Close()
 
 	wh := webhook.NewAsync(webhook.NewHTTP(cfg.WebhookAllowPrivate), log)
@@ -96,6 +96,7 @@ func run() error {
 		WebhookURL:          cfg.WebhookURL,
 		WebhookSecret:       cfg.WebhookSecret,
 		WebhookAllowPrivate: cfg.WebhookAllowPrivate,
+		StorageQuotaBytes:   cfg.StorageQuotaMB << 20,
 		Plan:                cfg.Plan,
 		UpgradeURL:          cfg.UpgradeURL,
 	}, log)

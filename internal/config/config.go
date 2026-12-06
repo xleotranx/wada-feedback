@@ -7,6 +7,7 @@ import (
 	"net/mail"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -18,6 +19,7 @@ type Config struct {
 	SessionSecret       string
 	AdminEmail          string
 	SMTPURL             string // smtp://user:pass@host:587?from=hello@acme.com ; empty = console mailer
+	StorageQuotaMB      int64  // attachment storage cap; 0 = unlimited
 	WebhookURL          string
 	WebhookSecret       string
 	WebhookAllowPrivate bool // allow loopback/RFC1918 webhook targets (self-hosted n8n)
@@ -52,6 +54,9 @@ func Load() (Config, error) {
 	}
 	if c.WebhookAllowPrivate, err = envBool("WEBHOOK_ALLOW_PRIVATE"); err != nil {
 		return c, err
+	}
+	if c.StorageQuotaMB, err = envInt64("STORAGE_QUOTA_MB", 1000); err != nil || c.StorageQuotaMB < 0 || c.StorageQuotaMB > 1<<40 {
+		return c, errors.New("STORAGE_QUOTA_MB must be a non-negative integer")
 	}
 	if c.Env != "dev" && c.Env != "prod" {
 		return c, errors.New("ENV must be dev or prod")
@@ -109,8 +114,8 @@ func validateBaseURL(raw string) error {
 
 func validateSMTPURL(raw string) error {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "smtp" || u.Hostname() == "" {
-		return errors.New("SMTP_URL must look like smtp://user:pass@host:587?from=hello@example.com")
+	if err != nil || u.Hostname() == "" || (u.Scheme != "smtp" && u.Scheme != "smtps") {
+		return errors.New("SMTP_URL must look like smtp://user:pass@host:587?from=hello@example.com (or smtps:// on port 465)")
 	}
 	from := u.Query().Get("from")
 	if from == "" {
@@ -118,6 +123,15 @@ func validateSMTPURL(raw string) error {
 	}
 	if _, err := mail.ParseAddress(from); err != nil {
 		return errors.New("SMTP_URL ?from= must be a valid email address")
+	}
+	switch u.Query().Get("tls") {
+	case "":
+	case "off":
+		if u.Scheme == "smtps" {
+			return errors.New("SMTP_URL: ?tls=off cannot be used with smtps://")
+		}
+	default:
+		return errors.New(`SMTP_URL: tls must be "off" or omitted`)
 	}
 	return nil
 }
@@ -137,4 +151,16 @@ func envBool(key string) (bool, error) {
 		return true, nil
 	}
 	return false, fmt.Errorf("%s must be true or false", key)
+}
+
+func envInt64(key string, def int64) (int64, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return def, nil
+	}
+	v, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%s must be an integer", key)
+	}
+	return v, nil
 }

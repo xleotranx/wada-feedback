@@ -241,6 +241,8 @@ export function useSetStatus(id: number) {
       response: string
       categoryId?: number | null
       publishChangelog?: boolean
+      /** updatedAt (Unix seconds) the editor loaded; rejects a stale save with 409. */
+      expectedUpdatedAt?: number
     }) => api.put<StatusResult>(`/posts/${id}/status`, input),
     onSuccess: (p) => {
       qc.setQueryData(['post', id], p)
@@ -251,6 +253,16 @@ export function useSetStatus(id: number) {
       qc.invalidateQueries({ queryKey: ['admin', 'triage'] })
     },
   })
+}
+
+/** Reloads a post and the roadmap after a 409 conflict. */
+export function useRefreshPost() {
+  const qc = useQueryClient()
+  return (id: number) => {
+    void qc.invalidateQueries({ queryKey: ['post', id] })
+    void qc.invalidateQueries({ queryKey: ['roadmap'] })
+    void qc.invalidateQueries({ queryKey: ['admin', 'triage'] })
+  }
 }
 
 export function useSetChangelogPublished(id: number) {

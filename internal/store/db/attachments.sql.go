@@ -362,3 +362,14 @@ func (q *Queries) ListPostAttachments(ctx context.Context, postID sql.NullInt64)
 	}
 	return items, nil
 }
+
+const sumAttachmentBytes = `-- name: SumAttachmentBytes :one
+SELECT CAST(COALESCE(SUM(size_bytes), 0) AS INTEGER) FROM attachments
+`
+
+func (q *Queries) SumAttachmentBytes(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, sumAttachmentBytes)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}

@@ -464,7 +464,7 @@ function AdminBox({ post, categories, statuses }: { post: Post; categories: Cate
         <ChevronDownIcon size={15} className={s.chevron} />
       </summary>
       <div className={s.adminForm}>
-        <AdminActions post={post} categories={categories} statuses={statuses} onDirtyChange={setDirty} />
+        <AdminActions key={post.updatedAt ?? post.id} post={post} categories={categories} statuses={statuses} onDirtyChange={setDirty} />
         {post.changelogPublishedAt && <ChangelogControl post={post} />}
       </div>
     </details>

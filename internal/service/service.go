@@ -32,6 +32,7 @@ type Options struct {
 	WebhookURL          string
 	WebhookSecret       string
 	WebhookAllowPrivate bool
+	StorageQuotaBytes   int64 // 0 = unlimited
 	Plan                string
 	UpgradeURL          string
 }
@@ -52,6 +53,9 @@ type Service struct {
 
 	// Bounds aggregate image-decoder memory across concurrent uploads.
 	decodeSem chan struct{}
+	// Serializes the storage-quota check and insert so concurrent uploads
+	// cannot both pass it.
+	uploadMu sync.Mutex
 }
 
 func New(st *store.Store, m mail.Mailer, opts Options, log *slog.Logger) *Service {
@@ -132,6 +136,7 @@ var (
 	ErrBootstrapAdmin     = newErr(KindConflict, "bootstrap_admin", "This admin is set by ADMIN_EMAIL. Remove the address from the environment and restart before demoting.")
 	ErrAdminLimit         = newErr(KindConflict, "admin_limit", "This plan's admin seats are full. Upgrade to add more.")
 	ErrPostMerged         = newErr(KindConflict, "post_merged", "This idea was merged into another one.")
+	ErrPostChanged        = newErr(KindConflict, "post_changed", "Another admin changed this idea. Reload and try again.")
 	ErrPostNotDone        = newErr(KindConflict, "post_not_done", "Only shipped ideas can be added to the changelog.")
 	ErrPostHasMerged      = newErr(KindConflict, "post_has_merged", "This idea has merged duplicates. Ask an admin to delete it.")
 	ErrPostClosed         = newErr(KindConflict, "post_closed", "This idea is closed, so voting and comments are locked.")

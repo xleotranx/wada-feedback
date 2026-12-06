@@ -206,21 +206,23 @@ func (h *Handler) SetStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Status           service.Status `json:"status"`
-		Response         string         `json:"response"`
-		CategoryID       optionalID     `json:"categoryId"`
-		PublishChangelog *bool          `json:"publishChangelog"`
+		Status            service.Status `json:"status"`
+		Response          string         `json:"response"`
+		CategoryID        optionalID     `json:"categoryId"`
+		PublishChangelog  *bool          `json:"publishChangelog"`
+		ExpectedUpdatedAt int64          `json:"expectedUpdatedAt"`
 	}
 	if err := decode(w, r, &in); err != nil {
 		h.error(w, r, err)
 		return
 	}
 	p, report, err := h.svc.UpdateStatus(r.Context(), currentUser(r), id, service.StatusUpdate{
-		Status:           in.Status,
-		Response:         in.Response,
-		CategoryID:       in.CategoryID.Value,
-		CategorySet:      in.CategoryID.Set,
-		PublishChangelog: in.PublishChangelog,
+		Status:            in.Status,
+		Response:          in.Response,
+		CategoryID:        in.CategoryID.Value,
+		CategorySet:       in.CategoryID.Set,
+		PublishChangelog:  in.PublishChangelog,
+		ExpectedUpdatedAt: in.ExpectedUpdatedAt,
 	})
 	if err != nil {
 		h.error(w, r, err)

@@ -269,6 +269,14 @@ func TestImportBOMAndCRLFFiles(t *testing.T) {
 	}
 }
 
+func TestImportRejectsNonUTF8(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	_, err := svc.PreviewImport(ctx, admin, service.ImportInput{Ideas: "title\ncaf\xe9\n"})
+	assertCode(t, err, "invalid_import")
+}
+
 func TestImportSkipsOverlongCommentPostTitle(t *testing.T) {
 	svc, fm := newTestService(t)
 	ctx := context.Background()

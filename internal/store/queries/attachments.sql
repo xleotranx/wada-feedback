@@ -29,6 +29,9 @@ WHERE id = ? AND uploader_id = ? AND post_id IS NULL AND comment_id IS NULL;
 -- name: DeleteAttachment :exec
 DELETE FROM attachments WHERE id = ?;
 
+-- name: SumAttachmentBytes :one
+SELECT CAST(COALESCE(SUM(size_bytes), 0) AS INTEGER) FROM attachments;
+
 -- name: ListAttachmentFilenames :many
 SELECT filename FROM attachments;
 

@@ -3,11 +3,9 @@ package mail
 import (
 	"context"
 	"io"
-	"log/slog"
 	"mime/quotedprintable"
 	"net/mail"
 	"strings"
-	"sync"
 	"testing"
 )
 
@@ -75,45 +73,5 @@ func TestNewSMTPDoesNotLeakPasswordInParseError(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "super-secret") {
 		t.Fatalf("SMTP password leaked into the error: %v", err)
-	}
-}
-
-type panicOnceMailer struct {
-	mu    sync.Mutex
-	calls int
-}
-
-func (p *panicOnceMailer) Send(_ context.Context, _ Message) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.calls++
-	if p.calls == 1 {
-		panic("mailer boom")
-	}
-	return nil
-}
-
-func TestAsyncSurvivesPanicAndClose(t *testing.T) {
-	m := &panicOnceMailer{}
-	a := NewAsync(m, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err := a.Send(context.Background(), Message{To: "one@example.com"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Send(context.Background(), Message{To: "two@example.com"}); err != nil {
-		t.Fatal(err)
-	}
-	a.Close()
-
-	m.mu.Lock()
-	calls := m.calls
-	m.mu.Unlock()
-	if calls != 2 {
-		t.Fatalf("worker stopped after a panic: %d of 2 messages delivered", calls)
-	}
-
-	// Closing twice and sending after shutdown must not panic.
-	a.Close()
-	if err := a.Send(context.Background(), Message{To: "late@example.com"}); err == nil {
-		t.Fatal("Send after Close should return an error")
 	}
 }

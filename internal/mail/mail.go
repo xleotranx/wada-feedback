@@ -14,7 +14,6 @@ import (
 	"net/smtp"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -38,14 +37,18 @@ func (c Console) Send(_ context.Context, m Message) error {
 	return nil
 }
 
-// SMTP sends through an SMTP server described by a URL:
+// SMTP sends through an SMTP server described by a URL. smtp:// requires
+// STARTTLS; smtps:// uses implicit TLS (port 465). ?tls=off allows plaintext
+// only for a trusted local relay.
 //
 //	smtp://user:pass@smtp.example.com:587?from=Acme%20Feedback%20<hello@acme.com>
 type SMTP struct {
-	addr string
-	host string
-	auth smtp.Auth
-	from string
+	addr           string
+	host           string
+	auth           smtp.Auth
+	from           string
+	implicitTLS    bool
+	allowPlaintext bool
 }
 
 func NewSMTP(rawURL string) (*SMTP, error) {
@@ -55,10 +58,10 @@ func NewSMTP(rawURL string) (*SMTP, error) {
 		return nil, errors.New("parse SMTP_URL: invalid URL")
 	}
 	host := u.Hostname()
-	port := u.Port()
-	if port == "" {
-		port = "587"
+	if host == "" {
+		return nil, errors.New("SMTP_URL needs a host")
 	}
+	port := u.Port()
 	from := u.Query().Get("from")
 	if from == "" {
 		return nil, fmt.Errorf("SMTP_URL needs a ?from= address")
@@ -66,12 +69,67 @@ func NewSMTP(rawURL string) (*SMTP, error) {
 	if _, err := mail.ParseAddress(from); err != nil {
 		return nil, fmt.Errorf("SMTP_URL from: %w", err)
 	}
-	s := &SMTP{addr: net.JoinHostPort(host, port), host: host, from: from}
+	s := &SMTP{host: host, from: from}
+	switch u.Scheme {
+	case "smtp":
+		if port == "" {
+			port = "587"
+		}
+	case "smtps":
+		if port == "" {
+			port = "465"
+		}
+		s.implicitTLS = true
+	default:
+		return nil, errors.New("SMTP_URL must start with smtp:// or smtps://")
+	}
+	switch u.Query().Get("tls") {
+	case "":
+	case "off":
+		if s.implicitTLS {
+			return nil, errors.New("SMTP_URL: ?tls=off cannot be used with smtps://")
+		}
+		s.allowPlaintext = true
+	default:
+		return nil, errors.New(`SMTP_URL: tls must be "off" or omitted`)
+	}
+	s.addr = net.JoinHostPort(host, port)
 	if u.User != nil {
 		pass, _ := u.User.Password()
-		s.auth = smtp.PlainAuth("", u.User.Username(), pass, host)
+		if s.implicitTLS {
+			// net/smtp's PlainAuth checks an internal TLS flag that is only set
+			// by StartTLS, so it refuses auth on an already-TLS connection.
+			// This auth is used only on the implicit-TLS path.
+			s.auth = &implicitTLSPlainAuth{host: host, username: u.User.Username(), password: pass}
+		} else {
+			s.auth = smtp.PlainAuth("", u.User.Username(), pass, host)
+		}
 	}
 	return s, nil
+}
+
+type implicitTLSPlainAuth struct {
+	host     string
+	username string
+	password string
+}
+
+func (a *implicitTLSPlainAuth) Start(server *smtp.ServerInfo) (string, []byte, error) {
+	if server.Name != a.host {
+		return "", nil, errors.New("wrong host name")
+	}
+	return "PLAIN", []byte("\x00" + a.username + "\x00" + a.password), nil
+}
+
+func (a *implicitTLSPlainAuth) Next(_ []byte, more bool) ([]byte, error) {
+	if more {
+		return nil, errors.New("unexpected server challenge")
+	}
+	return nil, nil
+}
+
+func (s *SMTP) tlsConfig() *tls.Config {
+	return &tls.Config{ServerName: s.host, MinVersion: tls.VersionTLS12}
 }
 
 func (s *SMTP) Send(ctx context.Context, m Message) error {
@@ -86,7 +144,13 @@ func (s *SMTP) Send(ctx context.Context, m Message) error {
 	data := formatMessage(from, to, m)
 
 	var d net.Dialer
-	conn, err := d.DialContext(ctx, "tcp", s.addr)
+	var conn net.Conn
+	if s.implicitTLS {
+		td := &tls.Dialer{NetDialer: &d, Config: s.tlsConfig()}
+		conn, err = td.DialContext(ctx, "tcp", s.addr)
+	} else {
+		conn, err = d.DialContext(ctx, "tcp", s.addr)
+	}
 	if err != nil {
 		return err
 	}
@@ -100,9 +164,15 @@ func (s *SMTP) Send(ctx context.Context, m Message) error {
 	}
 	defer c.Close()
 
-	if ok, _ := c.Extension("STARTTLS"); ok {
-		if err := c.StartTLS(&tls.Config{ServerName: s.host, MinVersion: tls.VersionTLS12}); err != nil {
-			return err
+	if !s.implicitTLS {
+		ok, _ := c.Extension("STARTTLS")
+		if !ok && !s.allowPlaintext {
+			return errors.New("SMTP server does not offer STARTTLS; use smtps:// or add ?tls=off only for a trusted local relay")
+		}
+		if ok {
+			if err := c.StartTLS(s.tlsConfig()); err != nil {
+				return err
+			}
 		}
 	}
 	if s.auth != nil {
@@ -166,85 +236,4 @@ func quotedPrintableBody(body string) string {
 
 func sanitizeHeader(s string) string {
 	return strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
-}
-
-// Async wraps a Mailer with a small buffered channel and one worker goroutine.
-// No queue infra: failures are logged and dropped. Fine at this scale.
-type Async struct {
-	next   Mailer
-	log    *slog.Logger
-	ch     chan Message
-	wg     sync.WaitGroup
-	mu     sync.Mutex
-	closed bool
-}
-
-func NewAsync(next Mailer, log *slog.Logger) *Async {
-	a := &Async{next: next, log: log, ch: make(chan Message, 1024)}
-	a.wg.Add(1)
-	go a.run()
-	return a
-}
-
-func (a *Async) run() {
-	defer a.wg.Done()
-	for m := range a.ch {
-		a.deliver(m)
-	}
-}
-
-// deliver keeps a panicking mailer from taking down the whole process.
-func (a *Async) deliver(m Message) {
-	defer func() {
-		if r := recover(); r != nil {
-			a.log.Error("mailer panic", "to", m.To, "subject", m.Subject, "panic", r)
-		}
-	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := a.next.Send(ctx, m); err != nil {
-		a.log.Error("send email", "to", m.To, "subject", m.Subject, "err", err)
-	}
-}
-
-// Direct returns the wrapped mailer for callers that must observe delivery
-// errors instead of having them logged in the background.
-func (a *Async) Direct() Mailer { return a.next }
-
-// Send enqueues the message. It never blocks: if the buffer is full the email is dropped.
-func (a *Async) Send(_ context.Context, m Message) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.closed {
-		return errors.New("mail queue closed")
-	}
-	select {
-	case a.ch <- m:
-		return nil
-	default:
-		a.log.Warn("email queue full, dropping", "to", m.To)
-		return fmt.Errorf("mail queue full")
-	}
-}
-
-// Close drains pending emails. Call once on shutdown.
-func (a *Async) Close() {
-	a.mu.Lock()
-	if a.closed {
-		a.mu.Unlock()
-		return
-	}
-	a.closed = true
-	close(a.ch)
-	a.mu.Unlock()
-	done := make(chan struct{})
-	go func() {
-		a.wg.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		a.log.Warn("mail queue close timed out; pending messages may be lost")
-	}
 }

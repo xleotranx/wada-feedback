@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"wada-feedback/internal/store/db"
 )
@@ -152,6 +153,9 @@ type importRow struct {
 }
 
 func readImportCSV(text string, aliases map[string]string, maxRows int) (map[string]int, []importRow, []string, error) {
+	if !utf8.ValidString(text) {
+		return nil, nil, nil, errors.New("the file is not UTF-8; export it as a UTF-8 CSV")
+	}
 	r := csv.NewReader(strings.NewReader(text))
 	r.FieldsPerRecord = -1
 	r.LazyQuotes = true

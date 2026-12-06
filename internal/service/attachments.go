@@ -125,6 +125,12 @@ func (s *Service) UploadAttachment(ctx context.Context, u *User, origName string
 		mimeType, ext = "image/jpeg", ".jpg"
 	}
 
+	release, err := s.reserveUpload(ctx, int64(buf.Len()))
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
 	rb := make([]byte, 16)
 	if _, err := rand.Read(rb); err != nil {
 		return nil, err
@@ -310,6 +316,27 @@ func (s *Service) cleanupOrphanFiles(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// reserveUpload holds the upload lock across the quota check, file write, and
+// insert, so two requests cannot both fit under the cap.
+func (s *Service) reserveUpload(ctx context.Context, size int64) (func(), error) {
+	if s.opts.StorageQuotaBytes <= 0 {
+		return func() {}, nil
+	}
+	s.uploadMu.Lock()
+	used, err := s.store.SumAttachmentBytes(ctx)
+	if err != nil {
+		s.uploadMu.Unlock()
+		return nil, err
+	}
+	// Stop at 90% so the admin has room to clean up before the disk fills.
+	limit := s.opts.StorageQuotaBytes - s.opts.StorageQuotaBytes/10
+	if used+size > limit {
+		s.uploadMu.Unlock()
+		return nil, newErr(KindTooLarge, "storage_full", "Image storage is almost full. Ask an admin to free space.")
+	}
+	return s.uploadMu.Unlock, nil
 }
 
 func dedupeIDs(ids []int64) []int64 {

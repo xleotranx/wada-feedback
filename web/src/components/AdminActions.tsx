@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { similarQuery, useMergePost, useSetStatus } from '../api/queries'
+import { similarQuery, useMergePost, useRefreshPost, useSetStatus } from '../api/queries'
 import { DEFAULT_STATUSES, isStatusKind, type Category, type Post, type Status, type StatusDef, type StatusResult } from '../api/types'
 import { useT } from '../i18n'
 import { useUnsavedChanges } from '../useUnsavedChanges'
@@ -46,6 +46,7 @@ export function AdminActions({
   const prevPublished = useRef(Boolean(post.changelogPublishedAt))
   const publishTouched = useRef(false)
   const save = useSetStatus(post.id)
+  const refreshPost = useRefreshPost()
   const merge = useMergePost(post.id)
   const { data: candidates = [] } = useQuery(similarQuery(mergeQuery))
   const mergeCandidates = candidates.filter((c) => c.id !== post.id)
@@ -122,6 +123,9 @@ export function AdminActions({
         response,
         categoryId: categoryId ? Number(categoryId) : null,
         ...(wantsPublish ? { publishChangelog: true } : {}),
+        ...(post.updatedAt
+          ? { expectedUpdatedAt: Math.floor(Date.parse(post.updatedAt) / 1000) }
+          : {}),
       },
       {
         onSuccess: (res) => {
@@ -130,6 +134,11 @@ export function AdminActions({
             toast.info(t(!statusChanged && !responseChanged ? 'admin.changelogPublished' : 'admin.updatedPublished'))
           else toast.info(t('admin.updated'))
           onSaved?.(res)
+        },
+        onError: (e) => {
+          toast.error(e.message)
+          // The next save should use the server's fresh version.
+          refreshPost(post.id)
         },
       },
     )

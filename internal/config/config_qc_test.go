@@ -17,6 +17,7 @@ func devEnv(t *testing.T) {
 	t.Setenv("SMTP_URL", "")
 	t.Setenv("TRUST_PROXY", "")
 	t.Setenv("ADMIN_EMAIL", "")
+	t.Setenv("STORAGE_QUOTA_MB", "")
 }
 
 func prodEnv(t *testing.T) {
@@ -29,6 +30,7 @@ func prodEnv(t *testing.T) {
 	t.Setenv("SMTP_URL", "smtp://user:pass@mail.example.com:587?from=hello%40example.com")
 	t.Setenv("TRUST_PROXY", "")
 	t.Setenv("ADMIN_EMAIL", "")
+	t.Setenv("STORAGE_QUOTA_MB", "")
 }
 
 func TestLoadValidatesBaseURL(t *testing.T) {
@@ -134,6 +136,10 @@ func TestLoadValidatesSMTPURL(t *testing.T) {
 	}{
 		{"valid", "smtp://user:pass@mail.example.com:587?from=hello%40example.com", false},
 		{"valid named from", "smtp://mail.example.com?from=Feedback%20%3Chello%40example.com%3E", false},
+		{"valid smtps", "smtps://mail.example.com?from=hello%40example.com", false},
+		{"valid plaintext opt-out", "smtp://localhost:2525?tls=off&from=hello%40example.com", false},
+		{"smtps with tls off", "smtps://mail.example.com?tls=off&from=hello%40example.com", true},
+		{"unknown tls mode", "smtp://mail.example.com?tls=bogus&from=hello%40example.com", true},
 		{"wrong scheme", "http://mail.example.com?from=hello%40example.com", true},
 		{"missing host", "smtp://?from=hello%40example.com", true},
 		{"missing from", "smtp://mail.example.com:587", true},
@@ -147,6 +153,24 @@ func TestLoadValidatesSMTPURL(t *testing.T) {
 				t.Fatalf("Load() err = %v, wantErr %v", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestLoadStorageQuota(t *testing.T) {
+	devEnv(t)
+	c, err := config.Load()
+	if err != nil || c.StorageQuotaMB != 1000 {
+		t.Fatalf("default quota = %d err=%v", c.StorageQuotaMB, err)
+	}
+	t.Setenv("STORAGE_QUOTA_MB", "250")
+	if c, err = config.Load(); err != nil || c.StorageQuotaMB != 250 {
+		t.Fatalf("quota = %d err=%v", c.StorageQuotaMB, err)
+	}
+	for _, bad := range []string{"-1", "lots"} {
+		t.Setenv("STORAGE_QUOTA_MB", bad)
+		if _, err := config.Load(); err == nil {
+			t.Fatalf("STORAGE_QUOTA_MB=%q should fail", bad)
+		}
 	}
 }
 

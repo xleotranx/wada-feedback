@@ -48,6 +48,17 @@ type LoginToken struct {
 	IntentHash sql.NullString
 }
 
+type MailOutbox struct {
+	ID            int64
+	ToAddr        string
+	Subject       string
+	Body          string
+	Attempts      int64
+	NextAttemptAt int64
+	LastError     string
+	CreatedAt     int64
+}
+
 type Notification struct {
 	ID        int64
 	UserID    int64

@@ -111,6 +111,7 @@ func fromSummary(p store.PostSummary) Post {
 		Votes:    p.VoteCount, Comments: p.CommentCount, Voted: p.Voted,
 		Author:    Author{Name: displayName(p.AuthorName)},
 		CreatedAt: unix(p.CreatedAt),
+		UpdatedAt: unix(p.UpdatedAt),
 	}
 }
 
@@ -610,11 +611,12 @@ func (s *Service) DeletePost(ctx context.Context, u *User, id int64) error {
 // and an optional changelog choice. Keeping them together makes the write
 // atomic and lets a no-op save leave updated_at and the queue untouched.
 type StatusUpdate struct {
-	Status           Status
-	Response         string
-	CategoryID       *int64
-	CategorySet      bool
-	PublishChangelog *bool
+	Status            Status
+	Response          string
+	CategoryID        *int64
+	CategorySet       bool
+	PublishChangelog  *bool
+	ExpectedUpdatedAt int64 // 0 = no conflict check
 }
 
 // SetStatus changes a post's status and official response (admins only) and
@@ -656,6 +658,9 @@ func (s *Service) UpdateStatus(ctx context.Context, admin *User, id int64, in St
 		}
 		if meta.MergedIntoID.Valid {
 			return ErrPostMerged
+		}
+		if in.ExpectedUpdatedAt != 0 && meta.UpdatedAt != in.ExpectedUpdatedAt {
+			return ErrPostChanged
 		}
 		status, err = q.GetStatus(ctx, string(in.Status))
 		if isNoRows(err) {
@@ -906,7 +911,7 @@ func (s *Service) notifyNewPost(ctx context.Context, author *User, p *Post) {
 }
 
 // NotifyReport is the outcome of a status-change broadcast: how many emails
-// reached their recipient and how many failed.
+// were queued for delivery and how many could not be queued.
 type NotifyReport struct {
 	Notified           int  `json:"notified"`
 	Failed             int  `json:"failed"`
@@ -914,9 +919,8 @@ type NotifyReport struct {
 }
 
 // notifyStatusChange emails the author and everyone who voted (respecting the
-// notify preference). Delivery is synchronous here, unlike the rest of the
-// app's mail: the admin needs to know whether the people they just informed
-// were actually reached, and the async queue swallows errors.
+// notify preference). Messages are written to the durable outbox in this
+// request, so a crash cannot drop them; SMTP delivery happens in the worker.
 func (s *Service) notifyStatusChange(ctx context.Context, admin *User, id int64, title string, status db.Status, response string) NotifyReport {
 	return s.notifySubscribers(ctx, admin, id, title, func(l lang, site, link, unsubscribe string) (string, string) {
 		return statusEmail(l, site, title, StatusKind(status.Kind), status.Name, response, link, unsubscribe)
@@ -954,10 +958,9 @@ func (s *Service) notifySubscribers(ctx context.Context, admin *User, id int64, 
 		return NotifyReport{}
 	}
 
-	// Keep the admin's request bounded even when the SMTP server hangs.
+	// Bound the enqueue work even when the database is slow.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
-	direct := s.directMailer()
 	var (
 		mu  sync.Mutex
 		wg  sync.WaitGroup
@@ -970,7 +973,7 @@ func (s *Service) notifySubscribers(ctx context.Context, admin *User, id int64, 
 		go func(m mailer.Message) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			if err := direct.Send(ctx, m); err != nil {
+			if err := s.mail.Send(ctx, m); err != nil {
 				s.log.Error("send update email", "to", m.To, "err", err)
 				mu.Lock()
 				rep.Failed++
@@ -984,15 +987,6 @@ func (s *Service) notifySubscribers(ctx context.Context, admin *User, id int64, 
 	}
 	wg.Wait()
 	return rep
-}
-
-// directMailer returns the mailer that reports delivery errors synchronously,
-// bypassing the async queue when the configured mailer is wrapped in one.
-func (s *Service) directMailer() mailer.Mailer {
-	if d, ok := s.mail.(interface{ Direct() mailer.Mailer }); ok {
-		return d.Direct()
-	}
-	return s.mail
 }
 
 type RoadmapCounts struct {

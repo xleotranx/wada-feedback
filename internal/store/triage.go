@@ -1,6 +1,9 @@
 package store
 
-import "context"
+import (
+	"context"
+	"database/sql"
+)
 
 // TriageCursor is the last row of a loaded page. New and Needs reply only use
 // ID; Stale and Ready also need UpdatedAt because they order by it.
@@ -49,7 +52,7 @@ const triagePosts = `SELECT p.id, p.title, COALESCE(p.status_key, p.status), COA
 	LEFT JOIN statuses st ON st.slug = p.status_key
 	WHERE p.merged_into_id IS NULL`
 
-func (s *Store) triagePosts(ctx context.Context, viewerID int64, where, order string, whereArgs []any, limit int, cursor *TriageCursor, cursorMode string) ([]PostSummary, error) {
+func (s *Store) triagePosts(ctx context.Context, q queryer, viewerID int64, where, order string, whereArgs []any, limit int, cursor *TriageCursor, cursorMode string) ([]PostSummary, error) {
 	if cursor != nil {
 		switch cursorMode {
 		case "id":
@@ -67,12 +70,12 @@ func (s *Store) triagePosts(ctx context.Context, viewerID int64, where, order st
 	args = append(args, viewerID)
 	args = append(args, whereArgs...)
 	args = append(args, limit)
-	return s.queryPosts(ctx, triagePosts+` AND `+where+` `+order+` LIMIT ?`, args...)
+	return s.queryPosts(ctx, q, triagePosts+` AND `+where+` `+order+` LIMIT ?`, args...)
 }
 
-func (s *Store) triageCount(ctx context.Context, where string, args ...any) (int64, error) {
+func (s *Store) triageCount(ctx context.Context, q queryer, where string, args ...any) (int64, error) {
 	var n int64
-	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM posts p WHERE p.merged_into_id IS NULL AND `+where, args...).Scan(&n)
+	err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM posts p WHERE p.merged_into_id IS NULL AND `+where, args...).Scan(&n)
 	return n, err
 }
 
@@ -99,25 +102,43 @@ func triageNextUpdated(posts []PostSummary, more bool) *TriageCursor {
 	return &TriageCursor{ID: last.ID, UpdatedAt: last.UpdatedAt}
 }
 
+// Triage reads the queue in one snapshot so its counts match the page slices
+// even while admins are moving posts.
+func (s *Store) Triage(ctx context.Context, p TriageParams) (*Triage, error) {
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after commit
+	t, err := s.triage(ctx, tx, p)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
 // Triage lists new ideas, unanswered discussions, stale planned work, and
 // shipped ideas that still need a changelog entry. staleBefore is a Unix time.
-func (s *Store) Triage(ctx context.Context, p TriageParams) (*Triage, error) {
+func (s *Store) triage(ctx context.Context, q queryer, p TriageParams) (*Triage, error) {
 	t := &Triage{}
 	// Fetch one look-ahead row so a full page of exactly limit rows does not
 	// advertise another page that turns out empty.
 	fetch := p.Limit + 1
 	var err error
 
-	if t.New, err = s.triagePosts(ctx, p.ViewerID, `p.status = 'open' AND p.response = '' AND p.comment_count = 0`, `ORDER BY p.id DESC`, nil, fetch, p.NewAfter, "id"); err != nil {
+	if t.New, err = s.triagePosts(ctx, q, p.ViewerID, `p.status = 'open' AND p.response = '' AND p.comment_count = 0`, `ORDER BY p.id DESC`, nil, fetch, p.NewAfter, "id"); err != nil {
 		return nil, err
 	}
-	if t.NeedsReply, err = s.triagePosts(ctx, p.ViewerID, `p.status = 'open' AND p.response = '' AND p.comment_count > 0`, `ORDER BY p.id DESC`, nil, fetch, p.NeedsReplyAfter, "id"); err != nil {
+	if t.NeedsReply, err = s.triagePosts(ctx, q, p.ViewerID, `p.status = 'open' AND p.response = '' AND p.comment_count > 0`, `ORDER BY p.id DESC`, nil, fetch, p.NeedsReplyAfter, "id"); err != nil {
 		return nil, err
 	}
-	if t.Stale, err = s.triagePosts(ctx, p.ViewerID, `p.status IN ('planned', 'in_progress') AND p.updated_at < ?`, `ORDER BY p.updated_at ASC, p.id ASC`, []any{p.StaleBefore}, fetch, p.StaleAfter, "stale"); err != nil {
+	if t.Stale, err = s.triagePosts(ctx, q, p.ViewerID, `p.status IN ('planned', 'in_progress') AND p.updated_at < ?`, `ORDER BY p.updated_at ASC, p.id ASC`, []any{p.StaleBefore}, fetch, p.StaleAfter, "stale"); err != nil {
 		return nil, err
 	}
-	if t.Ready, err = s.triagePosts(ctx, p.ViewerID, `p.status = 'done' AND p.changelog_published_at IS NULL`, `ORDER BY p.updated_at DESC, p.id DESC`, nil, fetch, p.ReadyAfter, "ready"); err != nil {
+	if t.Ready, err = s.triagePosts(ctx, q, p.ViewerID, `p.status = 'done' AND p.changelog_published_at IS NULL`, `ORDER BY p.updated_at DESC, p.id DESC`, nil, fetch, p.ReadyAfter, "ready"); err != nil {
 		return nil, err
 	}
 
@@ -131,16 +152,16 @@ func (s *Store) Triage(ctx context.Context, p TriageParams) (*Triage, error) {
 	t.Ready, more = trimTriage(t.Ready, p.Limit)
 	t.ReadyNext = triageNextUpdated(t.Ready, more)
 
-	if t.NewCount, err = s.triageCount(ctx, `p.status = 'open' AND p.response = '' AND p.comment_count = 0`); err != nil {
+	if t.NewCount, err = s.triageCount(ctx, q, `p.status = 'open' AND p.response = '' AND p.comment_count = 0`); err != nil {
 		return nil, err
 	}
-	if t.NeedsReplyCount, err = s.triageCount(ctx, `p.status = 'open' AND p.response = '' AND p.comment_count > 0`); err != nil {
+	if t.NeedsReplyCount, err = s.triageCount(ctx, q, `p.status = 'open' AND p.response = '' AND p.comment_count > 0`); err != nil {
 		return nil, err
 	}
-	if t.StaleCount, err = s.triageCount(ctx, `p.status IN ('planned', 'in_progress') AND p.updated_at < ?`, p.StaleBefore); err != nil {
+	if t.StaleCount, err = s.triageCount(ctx, q, `p.status IN ('planned', 'in_progress') AND p.updated_at < ?`, p.StaleBefore); err != nil {
 		return nil, err
 	}
-	if t.ReadyCount, err = s.triageCount(ctx, `p.status = 'done' AND p.changelog_published_at IS NULL`); err != nil {
+	if t.ReadyCount, err = s.triageCount(ctx, q, `p.status = 'done' AND p.changelog_published_at IS NULL`); err != nil {
 		return nil, err
 	}
 	return t, nil

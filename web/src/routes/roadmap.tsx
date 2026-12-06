@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { Suspense, useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { Link } from 'wouter'
-import { meQuery, postQuery, roadmapQuery, useSetStatus } from '../api/queries'
+import { meQuery, postQuery, roadmapQuery, useRefreshPost, useSetStatus } from '../api/queries'
 import { DEFAULT_STATUSES, isStatusKind, type Post, type StatusDef, type StatusKind } from '../api/types'
 import { Button, buttonClass } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
@@ -159,6 +159,7 @@ function MoveControl({ post, statuses }: { post: Post; statuses: StatusDef[] }) 
   const t = useT()
   const qc = useQueryClient()
   const setStatus = useSetStatus(post.id)
+  const refreshPost = useRefreshPost()
   const details = useRef<HTMLDetailsElement>(null)
   const moving = useRef(false)
   // null = untouched, so the stored response shows through until the admin edits it.
@@ -211,9 +212,15 @@ function MoveControl({ post, statuses }: { post: Post; statuses: StatusDef[] }) 
     if (moving.current) return
     moving.current = true
     try {
-      const saved = draft ?? (await qc.ensureQueryData(postQuery(post.id))).response ?? ''
+      const current = await qc.ensureQueryData(postQuery(post.id))
       setStatus.mutate(
-        { status: to.slug, response: saved },
+        {
+          status: to.slug,
+          response: draft ?? current.response ?? '',
+          ...(current.updatedAt
+            ? { expectedUpdatedAt: Math.floor(Date.parse(current.updatedAt) / 1000) }
+            : {}),
+        },
         {
           onSuccess: (res) => {
             moving.current = false
@@ -236,6 +243,7 @@ function MoveControl({ post, statuses }: { post: Post; statuses: StatusDef[] }) 
           onError: (e) => {
             moving.current = false
             toast.error(e.message)
+            refreshPost(post.id)
           },
         },
       )

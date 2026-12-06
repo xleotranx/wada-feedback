@@ -4,8 +4,11 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"embed"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -117,9 +120,23 @@ func ensureFTS(ctx context.Context, sqlDB *sql.DB) error {
 func migrate(ctx context.Context, sqlDB *sql.DB) error {
 	if _, err := sqlDB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version    TEXT    PRIMARY KEY,
-		applied_at INTEGER NOT NULL DEFAULT (unixepoch())
+		applied_at INTEGER NOT NULL DEFAULT (unixepoch()),
+		checksum   TEXT    NOT NULL DEFAULT ''
 	)`); err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
+	}
+	// Databases created before checksums existed need the column, then a
+	// one-time backfill so later edits to an applied file are caught.
+	var hasChecksum int
+	if err := sqlDB.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM pragma_table_info('schema_migrations') WHERE name = 'checksum'`).Scan(&hasChecksum); err != nil {
+		return fmt.Errorf("inspect schema_migrations: %w", err)
+	}
+	if hasChecksum == 0 {
+		if _, err := sqlDB.ExecContext(ctx,
+			`ALTER TABLE schema_migrations ADD COLUMN checksum TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("add migration checksum: %w", err)
+		}
 	}
 	entries, err := fs.ReadDir(migrations, "migrations")
 	if err != nil {
@@ -133,23 +150,37 @@ func migrate(ctx context.Context, sqlDB *sql.DB) error {
 	}
 	slices.Sort(files)
 	for _, name := range files {
-		var exists int
-		if err := sqlDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, name).Scan(&exists); err != nil {
-			return err
-		}
-		if exists > 0 {
-			continue
-		}
 		raw, err := fs.ReadFile(migrations, "migrations/"+name)
 		if err != nil {
 			return err
 		}
+		sum := sha256.Sum256(raw)
+		checksum := hex.EncodeToString(sum[:])
+
+		var applied string
+		err = sqlDB.QueryRowContext(ctx, `SELECT checksum FROM schema_migrations WHERE version = ?`, name).Scan(&applied)
+		if err == nil {
+			if applied == "" {
+				if _, err := sqlDB.ExecContext(ctx,
+					`UPDATE schema_migrations SET checksum = ? WHERE version = ?`, checksum, name); err != nil {
+					return fmt.Errorf("record migration checksum %s: %w", name, err)
+				}
+			} else if applied != checksum {
+				return fmt.Errorf("migration %s changed after it was applied; add a new migration instead", name)
+			}
+			continue
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+
 		tx, err := sqlDB.BeginTx(ctx, nil)
 		if err != nil {
 			return err
 		}
 		// Another process may have applied this migration while we waited for
 		// the write lock; re-check inside the transaction before running it.
+		var exists int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, name).Scan(&exists); err != nil {
 			_ = tx.Rollback()
 			return err
@@ -162,7 +193,7 @@ func migrate(ctx context.Context, sqlDB *sql.DB) error {
 			_ = tx.Rollback()
 			return fmt.Errorf("migrate %s: %w", name, err)
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version) VALUES (?)`, name); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, checksum) VALUES (?, ?)`, name, checksum); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("record migration %s: %w", name, err)
 		}
@@ -338,7 +369,7 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 		b.WriteString(` ORDER BY p.vote_count DESC, p.id DESC LIMIT ?`)
 		args = append(args, p.Limit)
 	}
-	return s.queryPosts(ctx, b.String(), args...)
+	return s.queryPosts(ctx, s.DB, b.String(), args...)
 }
 
 // CountPostsByStatusKind counts visible posts in a behavior stage.
@@ -355,7 +386,7 @@ func (s *Store) SimilarPosts(ctx context.Context, text string, limit int, viewer
 	if match == "" {
 		return []PostSummary{}, nil
 	}
-	return s.queryPosts(ctx, `SELECT p.id, p.title, COALESCE(p.status_key, p.status), COALESCE(st.name, ''), p.status,
+	return s.queryPosts(ctx, s.DB, `SELECT p.id, p.title, COALESCE(p.status_key, p.status), COALESCE(st.name, ''), p.status,
 		p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
 		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?),
@@ -372,7 +403,7 @@ func (s *Store) SimilarPosts(ctx context.Context, text string, limit int, viewer
 
 // ListSubmittedPosts returns up to limit posts authored by userID, newest first.
 func (s *Store) ListSubmittedPosts(ctx context.Context, userID int64, limit int) ([]PostSummary, error) {
-	return s.queryPosts(ctx, `SELECT p.id, p.title, COALESCE(p.status_key, p.status), COALESCE(st.name, ''), p.status,
+	return s.queryPosts(ctx, s.DB, `SELECT p.id, p.title, COALESCE(p.status_key, p.status), COALESCE(st.name, ''), p.status,
 		p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
 		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?),
@@ -391,7 +422,7 @@ func (s *Store) ListSubmittedPosts(ctx context.Context, userID int64, limit int)
 // activity in step with the visible board: stale rows on hidden duplicates (left
 // behind when a voter later removes their vote from the target) are ignored.
 func (s *Store) ListVotedPosts(ctx context.Context, userID int64, limit int) ([]PostSummary, error) {
-	return s.queryPosts(ctx, `SELECT p.id, p.title, COALESCE(p.status_key, p.status), COALESCE(st.name, ''), p.status,
+	return s.queryPosts(ctx, s.DB, `SELECT p.id, p.title, COALESCE(p.status_key, p.status), COALESCE(st.name, ''), p.status,
 		p.vote_count, p.comment_count, p.created_at,
 		COALESCE(a.name, ''),
 		1,
@@ -406,8 +437,13 @@ func (s *Store) ListVotedPosts(ctx context.Context, userID int64, limit int) ([]
 		LIMIT ?`, userID, limit)
 }
 
-func (s *Store) queryPosts(ctx context.Context, query string, args ...any) ([]PostSummary, error) {
-	rows, err := s.DB.QueryContext(ctx, query, args...)
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func (s *Store) queryPosts(ctx context.Context, q queryer, query string, args ...any) ([]PostSummary, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

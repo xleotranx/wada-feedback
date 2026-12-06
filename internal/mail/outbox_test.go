@@ -1,0 +1,114 @@
+package mail
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"sync"
+	"testing"
+	"time"
+
+	"wada-feedback/internal/store"
+)
+
+type outboxMailer struct {
+	mu        sync.Mutex
+	messages  []Message
+	failures  int
+	failFirst int
+}
+
+func (m *outboxMailer) Send(_ context.Context, msg Message) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.messages = append(m.messages, msg)
+	if len(m.messages) <= m.failFirst {
+		m.failures++
+		return errors.New("smtp down")
+	}
+	return nil
+}
+
+func (m *outboxMailer) count() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.messages)
+}
+
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("condition not met before deadline")
+}
+
+func outboxDB(t *testing.T) *store.Store {
+	t.Helper()
+	st, err := store.Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
+func TestOutboxDeliversAndDeletes(t *testing.T) {
+	st := outboxDB(t)
+	next := &outboxMailer{}
+	o := newOutbox(st.DB, next, slog.New(slog.NewTextHandler(io.Discard, nil)), 10*time.Millisecond)
+	defer o.Close()
+
+	if err := o.Send(context.Background(), Message{To: "lan@example.com", Subject: "Hi", Body: "Body"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return next.count() == 1 })
+	waitFor(t, func() bool {
+		var n int
+		_ = st.DB.QueryRow(`SELECT COUNT(*) FROM mail_outbox`).Scan(&n)
+		return n == 0
+	})
+	if got := next.messages[0]; got.To != "lan@example.com" || got.Subject != "Hi" {
+		t.Fatalf("delivered %+v", got)
+	}
+}
+
+func TestOutboxDeliversQueuedRowsOnStart(t *testing.T) {
+	st := outboxDB(t)
+	if _, err := st.DB.Exec(`INSERT INTO mail_outbox (to_addr, subject, body) VALUES (?, ?, ?)`,
+		"bao@example.com", "After restart", "Body"); err != nil {
+		t.Fatal(err)
+	}
+	next := &outboxMailer{}
+	o := newOutbox(st.DB, next, slog.New(slog.NewTextHandler(io.Discard, nil)), 10*time.Millisecond)
+	defer o.Close()
+
+	waitFor(t, func() bool { return next.count() == 1 })
+	waitFor(t, func() bool {
+		var n int
+		_ = st.DB.QueryRow(`SELECT COUNT(*) FROM mail_outbox`).Scan(&n)
+		return n == 0
+	})
+}
+
+func TestOutboxRetriesThenSucceeds(t *testing.T) {
+	st := outboxDB(t)
+	next := &outboxMailer{failFirst: 2}
+	o := newOutbox(st.DB, next, slog.New(slog.NewTextHandler(io.Discard, nil)), 10*time.Millisecond)
+	defer o.Close()
+
+	if err := o.Send(context.Background(), Message{To: "minh@example.com", Subject: "Retry", Body: "Body"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return next.count() == 3 })
+	waitFor(t, func() bool {
+		var n int
+		_ = st.DB.QueryRow(`SELECT COUNT(*) FROM mail_outbox`).Scan(&n)
+		return n == 0
+	})
+}
