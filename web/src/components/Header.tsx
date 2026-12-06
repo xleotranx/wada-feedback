@@ -7,7 +7,7 @@ import { buildUrl } from '../router'
 import { useTheme } from '../theme'
 import { Avatar } from './Avatar'
 import { Button } from './Button'
-import { BellIcon, BrandMark, ChevronDownIcon, MoonIcon, SunIcon } from './Icons'
+import { BellIcon, BrandMark, ChevronDownIcon, MoonIcon, MoreIcon, SunIcon } from './Icons'
 import { LanguageSwitch } from './LanguageSwitch'
 import { toast } from './Toast'
 import s from './Header.module.css'
@@ -20,6 +20,7 @@ export function Header() {
   const search = useSearch()
   const { resolved: theme, toggle: toggleTheme } = useTheme()
   const accountRef = useRef<HTMLDetailsElement>(null)
+  const moreRef = useRef<HTMLDetailsElement>(null)
   const user = me?.user
   const returnTo = search ? `${location}?${search}` : location
   const signInHref = buildUrl('/signin', {
@@ -34,17 +35,23 @@ export function Header() {
 
   const active = (path: string) => (location === path ? 'active' : undefined)
 
-  // The account popover behaves like a menu: light-dismiss and Escape close it.
+  // The popovers behave like menus: light-dismiss and Escape close them.
   useEffect(() => {
+    const menus = [accountRef, moreRef]
     function onPointerDown(e: PointerEvent) {
-      const el = accountRef.current
-      if (el?.open && !el.contains(e.target as Node)) el.open = false
+      for (const ref of menus) {
+        const el = ref.current
+        if (el?.open && !el.contains(e.target as Node)) el.open = false
+      }
     }
     function onKeyDown(e: KeyboardEvent) {
-      const el = accountRef.current
-      if (e.key !== 'Escape' || !el?.open) return
-      el.open = false
-      el.querySelector('summary')?.focus()
+      if (e.key !== 'Escape') return
+      for (const ref of menus) {
+        const el = ref.current
+        if (!el?.open) continue
+        el.open = false
+        el.querySelector('summary')?.focus()
+      }
     }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
@@ -57,6 +64,7 @@ export function Header() {
   // Navigations can come from the browser chrome, not only from the menu items.
   useEffect(() => {
     if (accountRef.current) accountRef.current.open = false
+    if (moreRef.current) moreRef.current.open = false
   }, [location])
 
   function closeAccount() {
@@ -109,16 +117,19 @@ export function Header() {
             </Link>
           )}
 
-          <LanguageSwitch compact />
-          <Button
-            variant="ghost"
-            iconOnly
-            onClick={toggleTheme}
-            aria-label={theme === 'dark' ? t('header.themeLight') : t('header.themeDark')}
-            title={theme === 'dark' ? t('header.themeLight') : t('header.themeDark')}
-          >
-            {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
-          </Button>
+          {/* Desktop: inline. Phones: tucked into the "more" menu so the bar stays one row. */}
+          <div className={s.prefs}>
+            <LanguageSwitch compact />
+            <Button
+              variant="ghost"
+              iconOnly
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? t('header.themeLight') : t('header.themeDark')}
+              title={theme === 'dark' ? t('header.themeLight') : t('header.themeDark')}
+            >
+              {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
+            </Button>
+          </div>
 
           {user && (
             <Link
@@ -192,6 +203,23 @@ export function Header() {
               </div>
             </details>
           )}
+          <details className={s.more} ref={moreRef}>
+            <summary className={s.moreTrigger} aria-label={t('header.moreMenu')} title={t('header.moreMenu')}>
+              <MoreIcon size={18} />
+            </summary>
+            <div className={s.accountPanel}>
+              <div className={s.morePrefs}>
+                <span className={s.moreLabel}>{t('settings.language')}</span>
+                <LanguageSwitch compact />
+              </div>
+              <div className={s.accountItems}>
+                <button type="button" className={s.accountItem} onClick={toggleTheme}>
+                  {theme === 'dark' ? <SunIcon size={15} /> : <MoonIcon size={15} />}
+                  <span>{theme === 'dark' ? t('header.themeLight') : t('header.themeDark')}</span>
+                </button>
+              </div>
+            </div>
+          </details>
         </nav>
       </div>
     </header>

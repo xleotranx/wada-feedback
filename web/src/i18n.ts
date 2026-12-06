@@ -44,6 +44,7 @@ const en = {
 
   'header.mainNav': 'Main',
   'header.accountMenu': 'Account menu',
+  'header.moreMenu': "Language and theme",
   'header.themeLight': 'Switch to light theme',
   'header.themeDark': 'Switch to dark theme',
   'header.notifications': 'Notifications',
@@ -76,6 +77,9 @@ const en = {
   'changelog.lead': "Recent updates we've shipped, and the ideas behind them.",
   'changelog.emptyTitle': 'Nothing shipped yet.',
   'changelog.emptyBody': "The first update will show up here. In the meantime, see what's being built.",
+  'changelog.seeRoadmap': "See the roadmap",
+  'changelog.readyCount': "Admins: {n} shipped idea(s) are waiting for a release note.",
+  'changelog.readyLink': "Announce them",
   'changelog.showingLatest': 'Showing the latest {n} updates.',
 
   'notifications.pageTitle': 'Notifications',
@@ -107,6 +111,7 @@ const en = {
   'vote.labelClosed': '{title}: voting closed, {n} votes',
   'vote.labelAdd': 'Vote for {title} ({n})',
   'vote.labelRemove': 'Remove vote from {title} ({n})',
+  'vote.pendingDone': "Your vote for “{title}” was counted.",
 
   'comments.one': '{n} comment',
   'comments.other': '{n} comments',
@@ -551,6 +556,7 @@ const vi: Record<MessageKey, string> = {
 
   'header.mainNav': 'Chính',
   'header.accountMenu': 'Menu tài khoản',
+  'header.moreMenu': "Ngôn ngữ và giao diện",
   'header.themeLight': 'Chuyển sang giao diện sáng',
   'header.themeDark': 'Chuyển sang giao diện tối',
   'header.notifications': 'Thông báo',
@@ -583,6 +589,9 @@ const vi: Record<MessageKey, string> = {
   'changelog.lead': 'Những cập nhật gần đây chúng tôi đã ra mắt, cùng các ý tưởng phía sau.',
   'changelog.emptyTitle': 'Chưa có cập nhật nào.',
   'changelog.emptyBody': 'Cập nhật đầu tiên sẽ xuất hiện tại đây. Trong lúc chờ, hãy xem những gì đang được xây dựng.',
+  'changelog.seeRoadmap': "Xem lộ trình",
+  'changelog.readyCount': "Quản trị viên: {n} ý tưởng đã hoàn thành đang chờ ghi chú phát hành.",
+  'changelog.readyLink': "Công bố ngay",
   'changelog.showingLatest': 'Đang hiển thị {n} cập nhật mới nhất.',
 
   'notifications.pageTitle': 'Thông báo',
@@ -614,6 +623,7 @@ const vi: Record<MessageKey, string> = {
   'vote.labelClosed': '{title}: đã đóng bình chọn, {n} bình chọn',
   'vote.labelAdd': 'Bình chọn cho {title} ({n})',
   'vote.labelRemove': 'Bỏ bình chọn cho {title} ({n})',
+  'vote.pendingDone': "Đã ghi nhận bình chọn của bạn cho “{title}”.",
 
   'comments.one': '{n} bình luận',
   'comments.other': '{n} bình luận',

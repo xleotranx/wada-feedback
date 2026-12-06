@@ -293,6 +293,7 @@ describe('changelog', () => {
       'fetch',
       vi.fn(async (url: string) => {
         if (url === '/api/changelog') return new Response(JSON.stringify({ posts: [] }), { status: 200 })
+        if (url === '/api/me') return new Response(JSON.stringify({ user: null }), { status: 200 })
         throw new Error(`unexpected ${url}`)
       }),
     )
@@ -307,7 +308,8 @@ describe('changelog', () => {
 
     expect(await screen.findByText('Nothing shipped yet.')).toBeTruthy()
     expect(screen.getByText(/first update will show up here/)).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'All ideas' })).toBeTruthy()
+    // Points to what is being built, since nothing is shipped yet.
+    expect(screen.getByRole('link', { name: 'See the roadmap' })).toBeTruthy()
   })
 })
 

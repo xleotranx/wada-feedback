@@ -366,7 +366,7 @@ func (s *Service) ListUsers(ctx context.Context, admin *User) ([]AdminUser, erro
 		out[i] = AdminUser{
 			ID:        r.ID,
 			Email:     r.Email,
-			Name:      displayName(r.Name),
+			Name:      r.Name, // admin-only list: the UI falls back to the email, not "Anonymous"
 			IsAdmin:   r.Role == "admin",
 			CreatedAt: unix(r.CreatedAt),
 		}

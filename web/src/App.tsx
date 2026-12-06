@@ -7,6 +7,7 @@ import { saveEmbedToken } from './embedAuth'
 import { Button, buttonClass } from './components/Button'
 import { EmptyState } from './components/EmptyState'
 import { Header } from './components/Header'
+import { PendingVote } from './components/PendingVote'
 import { ToastHost } from './components/Toast'
 import { t, useT } from './i18n'
 import { buildUrl, rememberReturnPath, useDocumentTitle } from './router'
@@ -109,6 +110,7 @@ export function App() {
         </QueryErrorResetBoundary>
       </main>
       <ToastHost />
+      {!isEmbed && <PendingVote />}
     </>
   )
 }
