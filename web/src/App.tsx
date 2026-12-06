@@ -13,6 +13,7 @@ import { t, useT } from './i18n'
 import { buildUrl, rememberReturnPath, useDocumentTitle } from './router'
 import { Board } from './routes/index'
 import { AdminPage } from './routes/admin'
+import { InsightsPage } from './routes/insights'
 import { ChangelogPage } from './routes/changelog'
 import { EmbedPage } from './routes/embed'
 import { EmbedAuth } from './routes/embed-auth'
@@ -94,6 +95,7 @@ export function App() {
                   <Route path="/changelog">{() => <PrivateGate><ChangelogPage /></PrivateGate>}</Route>
                   <Route path="/notifications">{() => <PrivateGate><NotificationsPage /></PrivateGate>}</Route>
                   <Route path="/admin" component={TriagePage} />
+                  <Route path="/admin/insights" component={InsightsPage} />
                   <Route path="/admin/settings" component={AdminPage} />
                   <Route path="/embed" component={EmbedPage} />
                   <Route path="/embed-auth" component={EmbedAuth} />

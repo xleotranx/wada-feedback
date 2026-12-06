@@ -248,3 +248,12 @@ func (h *Handler) BulkSetStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, res)
 }
+
+func (h *Handler) Insights(w http.ResponseWriter, r *http.Request) {
+	in, err := h.svc.Insights(r.Context(), currentUser(r))
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, in)
+}

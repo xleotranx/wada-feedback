@@ -10,6 +10,7 @@ import { api, ApiError } from './client'
 import type { Lang } from '../i18n'
 import type {
   Activity,
+  Insights,
   AdminSettings,
   AdminUser,
   Attachment,
@@ -103,6 +104,11 @@ export const notificationsQuery = infiniteQueryOptions({
 export const activityQuery = queryOptions({
   queryKey: ['activity'],
   queryFn: () => api.get<Activity>('/me/activity'),
+})
+
+export const insightsQuery = queryOptions({
+  queryKey: ['admin', 'insights'],
+  queryFn: () => api.get<Insights>('/admin/insights'),
 })
 
 export const triageBucketQuery = (bucket: TriageBucketKey) =>

@@ -242,3 +242,21 @@ export interface NotificationPage {
   unread: number
   next?: string
 }
+
+export interface InsightCounts {
+  ideas: number
+  votes: number
+  comments: number
+  members: number
+}
+
+/** The admin overview: the last 30 days against the 30 before, plus 12 weeks of activity. */
+export interface Insights {
+  current: InsightCounts
+  previous: InsightCounts
+  weekStarts: string[]
+  weeklyVotes: number[]
+  weeklyIdeas: number[]
+  topOpen: Post[] | null
+  waiting: Post[] | null
+}

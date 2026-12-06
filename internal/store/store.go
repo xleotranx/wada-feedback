@@ -597,3 +597,67 @@ func (s *Store) queryPosts(ctx context.Context, q queryer, query string, args ..
 	}
 	return out, rows.Err()
 }
+
+// Activity counts what happened in [from, to): new ideas, votes, comments and members.
+type ActivityCounts struct {
+	Ideas, Votes, Comments, Members int64
+}
+
+func (s *Store) ActivityBetween(ctx context.Context, from, to int64) (ActivityCounts, error) {
+	var c ActivityCounts
+	err := s.DB.QueryRowContext(ctx, `SELECT
+		(SELECT COUNT(*) FROM posts WHERE merged_into_id IS NULL AND created_at >= ?1 AND created_at < ?2),
+		(SELECT COUNT(*) FROM votes WHERE created_at >= ?1 AND created_at < ?2),
+		(SELECT COUNT(*) FROM comments WHERE created_at >= ?1 AND created_at < ?2),
+		(SELECT COUNT(*) FROM users WHERE created_at >= ?1 AND created_at < ?2)`, from, to).
+		Scan(&c.Ideas, &c.Votes, &c.Comments, &c.Members)
+	return c, err
+}
+
+// WeeklyActivity buckets votes and new ideas into weeks of 7 days ending at `to`.
+// Index 0 is the oldest week. Weeks with no activity are zero, not missing.
+func (s *Store) WeeklyActivity(ctx context.Context, to int64, weeks int) (votes, ideas []int64, err error) {
+	const week = 7 * 86400
+	from := to - int64(weeks)*week
+	votes, ideas = make([]int64, weeks), make([]int64, weeks)
+	fill := func(query string, into []int64) error {
+		rows, err := s.DB.QueryContext(ctx, query, from, from, to)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var i, n int64
+			if err := rows.Scan(&i, &n); err != nil {
+				return err
+			}
+			if i >= 0 && i < int64(weeks) {
+				into[i] = n
+			}
+		}
+		return rows.Err()
+	}
+	if err = fill(`SELECT (created_at - ?) / 604800, COUNT(*) FROM votes WHERE created_at >= ? AND created_at < ? GROUP BY 1`, votes); err != nil {
+		return nil, nil, err
+	}
+	if err = fill(`SELECT (created_at - ?) / 604800, COUNT(*) FROM posts WHERE merged_into_id IS NULL AND created_at >= ? AND created_at < ? GROUP BY 1`, ideas); err != nil {
+		return nil, nil, err
+	}
+	return votes, ideas, nil
+}
+
+// WaitingIdeas are open ideas with no official response, oldest first:
+// the people who have waited longest without hearing back.
+func (s *Store) WaitingIdeas(ctx context.Context, viewerID int64, limit int) ([]PostSummary, error) {
+	return s.queryPosts(ctx, s.DB, `SELECT p.id, p.title, COALESCE(p.status_key, p.status), COALESCE(st.name, ''), p.status,
+		p.vote_count, p.comment_count, p.created_at,
+		COALESCE(a.name, ''),
+		EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?),
+		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, ''), p.updated_at
+		FROM posts p
+		JOIN users a ON a.id = p.author_id
+		LEFT JOIN categories c ON c.id = p.category_id
+		LEFT JOIN statuses st ON st.slug = p.status_key
+		WHERE p.merged_into_id IS NULL AND p.status = 'open' AND p.response = ''
+		ORDER BY p.created_at, p.id LIMIT ?`, viewerID, limit)
+}

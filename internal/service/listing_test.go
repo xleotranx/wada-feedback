@@ -130,3 +130,37 @@ func TestBulkSetStatusKeepsResponses(t *testing.T) {
 		t.Fatalf("idea A = %s %q", got.Status, got.Response)
 	}
 }
+
+func TestInsights(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	lan := signIn(t, svc, fm, "lan@example.com")
+	a, _ := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Waiting idea"})
+	b, _ := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Answered idea"})
+	if _, err := svc.ToggleVote(ctx, admin, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.SetStatus(ctx, admin, b.ID, service.StatusOpen, "Thanks!"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Insights(ctx, lan); err == nil {
+		t.Fatal("members must not see insights")
+	}
+	in, err := svc.Insights(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.Current.Ideas != 2 || in.Current.Members != 2 || in.Previous.Ideas != 0 {
+		t.Fatalf("counts = %+v / %+v", in.Current, in.Previous)
+	}
+	if len(in.WeeklyVotes) != 12 || in.WeeklyIdeas[11] != 2 || in.WeeklyVotes[11] != in.Current.Votes {
+		t.Fatalf("weekly = %v %v (votes %d)", in.WeeklyIdeas, in.WeeklyVotes, in.Current.Votes)
+	}
+	if len(in.Waiting) != 1 || in.Waiting[0].ID != a.ID {
+		t.Fatalf("waiting = %v", titles(in.Waiting))
+	}
+	if len(in.TopOpen) != 2 || in.TopOpen[0].ID != b.ID {
+		t.Fatalf("top open = %v", titles(in.TopOpen))
+	}
+}
