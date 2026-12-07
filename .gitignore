@@ -1,5 +1,6 @@
 /bin/
 /feedback.db*
+/uploads/
 /web/node_modules/
 /web/dist/*
 !/web/dist/.gitkeep
