@@ -61,3 +61,17 @@
   color: var(--text);
   line-height: var(--lh-body);
 }
+
+.adminNote {
+  margin-bottom: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.adminNote:empty {
+  display: none;
+}

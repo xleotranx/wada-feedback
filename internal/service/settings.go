@@ -30,6 +30,8 @@ type PublicSite struct {
 	HeroTitle    string      `json:"heroTitle,omitempty"`
 	HeroLead     string      `json:"heroLead,omitempty"`
 	PrivateBoard bool        `json:"privateBoard"`
+	AccentColor  string      `json:"accentColor,omitempty"`
+	LogoURL      string      `json:"logoUrl,omitempty"`
 	Categories   []Category  `json:"categories"`
 	Statuses     []StatusDef `json:"statuses"`
 }
@@ -49,6 +51,9 @@ type AdminSettings struct {
 	AdminLimit          int    `json:"adminLimit"`
 	UpgradeURL          string `json:"upgradeUrl,omitempty"`
 	MailFailed          int64  `json:"mailFailed"`
+	WeeklyDigest        bool   `json:"weeklyDigest"`
+	AccentColor         string `json:"accentColor"`
+	LogoURL             string `json:"logoUrl"`
 }
 
 type UpdateSettingsInput struct {
@@ -61,6 +66,8 @@ type UpdateSettingsInput struct {
 	PrivateBoard        *bool   `json:"privateBoard"`
 	AllowedDomains      *string `json:"allowedDomains"`
 	EmbedOrigins        *string `json:"embedOrigins"`
+	WeeklyDigest        *bool   `json:"weeklyDigest"`
+	AccentColor         *string `json:"accentColor"`
 	Version             string  `json:"version"`
 }
 
@@ -170,6 +177,8 @@ func (s *Service) GetPublicSite(ctx context.Context, viewer *User) (*PublicSite,
 		HeroTitle:    m[settingHeroTitle],
 		HeroLead:     m[settingHeroLead],
 		PrivateBoard: priv,
+		AccentColor:  m[settingAccentColor],
+		LogoURL:      s.logoURL(m),
 		Categories:   cats,
 		Statuses:     statuses,
 	}, nil
@@ -216,6 +225,9 @@ func (s *Service) GetAdminSettings(ctx context.Context, admin *User) (*AdminSett
 		AdminLimit:          s.adminLimit,
 		UpgradeURL:          s.opts.UpgradeURL,
 		MailFailed:          mailFailed,
+		WeeklyDigest:        m[settingWeeklyDigest] == "1",
+		AccentColor:         m[settingAccentColor],
+		LogoURL:             s.logoURL(m),
 	}, nil
 }
 
@@ -267,6 +279,22 @@ func (s *Service) UpdateAdminSettings(ctx context.Context, admin *User, in Updat
 			updates[settingPrivateBoard] = "1"
 		} else {
 			updates[settingPrivateBoard] = "0"
+		}
+	}
+	if in.AccentColor != nil {
+		v, err := normalizeAccent(*in.AccentColor)
+		if err != nil {
+			return nil, err
+		}
+		updates[settingAccentColor] = v
+	}
+	if in.WeeklyDigest != nil {
+		if *in.WeeklyDigest {
+			updates[settingWeeklyDigest] = "1"
+		} else {
+			updates[settingWeeklyDigest] = "0"
+			// Turning it back on later restarts the clock instead of firing at once.
+			updates[settingDigestLastSent] = "0"
 		}
 	}
 	if in.AllowedDomains != nil {
@@ -336,7 +364,11 @@ func (s *Service) TestWebhook(ctx context.Context, admin *User) error {
 			sender = s.opts.Webhook
 		}
 	}
-	if err := sender.Send(ctx, targetURL, secret, ev); err != nil {
+	err := sender.Send(ctx, targetURL, secret, ev)
+	if a, ok := s.opts.Webhook.(*webhook.Async); ok {
+		a.Note(targetURL, ev, err)
+	}
+	if err != nil {
 		return newErr(KindInvalid, "webhook_failed", "Webhook test failed: "+err.Error())
 	}
 	return nil

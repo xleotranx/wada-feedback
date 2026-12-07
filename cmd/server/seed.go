@@ -112,8 +112,20 @@ func seedEnv(ctx context.Context, st *store.Store, env string) error {
 					return err
 				}
 			}
+			// Spread comments across the days after the post, never past "now",
+			// so the demo doesn't show every reply as "just now".
 			for j, c := range p.comments {
-				if _, err := q.CreateComment(ctx, db.CreateCommentParams{PostID: id, AuthorID: users[(i+j+1)%len(users)], Body: c}); err != nil {
+				at := createdAt + int64(j+1)*int64((7*time.Hour)/time.Second)
+				if at > now.Unix() {
+					at = now.Unix()
+				}
+				if _, err := q.ImportComment(ctx, db.ImportCommentParams{PostID: id, AuthorID: users[(i+j+1)%len(users)], Body: c, CreatedAt: at}); err != nil {
+					return err
+				}
+			}
+			// Shipped ideas with a response appear on "What's new", like a real board.
+			if p.status == "done" && p.response != "" {
+				if err := q.PublishPostChangelog(ctx, db.PublishPostChangelogParams{ChangelogPublishedAt: sql.NullInt64{Int64: createdAt + 86400, Valid: true}, ID: id}); err != nil {
 					return err
 				}
 			}

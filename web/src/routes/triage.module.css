@@ -95,11 +95,51 @@
   text-transform: uppercase;
 }
 
+/* A row = checkbox + the clickable idea. The checkbox can't live inside the button. */
+.rowWrap {
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--border);
+}
+
+.rowWrap:last-child {
+  border-bottom: 0;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  padding-left: var(--sp-2);
+  cursor: pointer;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.rowWrap .listHead {
+  flex: 1;
+  border-bottom: 0;
+  padding-left: var(--sp-2);
+}
+
+.rowWrap:first-child {
+  background: var(--surface);
+}
+
 .row {
   width: 100%;
-  padding: var(--sp-3) var(--sp-4);
+  flex: 1;
+  min-width: 0;
+  padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-2);
   border: 0;
-  border-bottom: 1px solid var(--border);
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -108,9 +148,6 @@
   transition: background var(--dur-fast) var(--ease);
 }
 
-.row:last-child {
-  border-bottom: 0;
-}
 
 .row:hover {
   background: var(--surface-hover);
@@ -421,6 +458,78 @@
   }
 
   .rowChevron {
+    display: none;
+  }
+}
+
+.search {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 32px;
+  width: min(280px, 100%);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  background: var(--surface-elevated);
+  color: var(--subtle);
+}
+
+.search:focus-within {
+  border-color: var(--accent);
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+
+/* Appears once a row is ticked; stays in view while scrolling a long queue. */
+.bulkBar {
+  position: sticky;
+  top: 64px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  box-shadow: var(--shadow-sm);
+}
+
+.bulkCount {
+  margin-right: auto;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.bulkSelect {
+  height: 30px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+
+.keysHint {
+  margin-top: var(--sp-3);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .keysHint {
     display: none;
   }
 }

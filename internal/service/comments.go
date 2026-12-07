@@ -24,7 +24,11 @@ type Comment struct {
 	Author      Author       `json:"author"`
 	Attachments []Attachment `json:"attachments,omitempty"`
 	CreatedAt   time.Time    `json:"createdAt"`
+	EditedAt    *time.Time   `json:"editedAt,omitempty"`
 }
+
+// CommentEditWindow is how long after posting an author may fix a comment.
+const CommentEditWindow = 15 * time.Minute
 
 type CommentPage struct {
 	Comments []Comment `json:"comments"`
@@ -72,6 +76,10 @@ func (s *Service) ListComments(ctx context.Context, postID, before int64) (*Comm
 			ID: r.ID, PostID: r.PostID, Body: r.Body, CreatedAt: unix(r.CreatedAt),
 			Author:      Author{ID: r.AuthorID, Name: displayName(r.AuthorName), IsAdmin: r.AuthorRole == "admin"},
 			Attachments: byComment[r.ID],
+		}
+		if r.EditedAt.Valid {
+			t := unix(r.EditedAt.Int64)
+			page.Comments[len(rows)-1-i].EditedAt = &t
 		}
 	}
 	return page, nil
@@ -200,6 +208,54 @@ func (s *Service) notifyNewComment(ctx context.Context, commenter *User, meta db
 }
 
 // DeleteComment lets authors remove their own comments and admins remove any.
+// EditComment lets the author fix their own comment within CommentEditWindow
+// of posting. It sends no new notifications.
+func (s *Service) EditComment(ctx context.Context, u *User, id int64, body string) (*Comment, error) {
+	if u == nil {
+		return nil, ErrUnauthorized
+	}
+	body = cleanText(body)
+	if n := runeLen(body); n < 1 || n > maxCommentLen {
+		return nil, invalid("invalid_comment", fmt.Sprintf("Comments need between 1 and %d characters.", maxCommentLen))
+	}
+	c, err := s.store.GetComment(ctx, id)
+	if isNoRows(err) {
+		return nil, ErrCommentGone
+	}
+	if err != nil {
+		return nil, err
+	}
+	if c.AuthorID != u.ID {
+		return nil, ErrForbidden
+	}
+	now := s.Now()
+	if now.Sub(unix(c.CreatedAt)) > CommentEditWindow {
+		return nil, ErrCommentEditClosed
+	}
+	meta, err := s.store.GetPostMeta(ctx, c.PostID)
+	if err != nil {
+		return nil, err
+	}
+	if (meta.MergedIntoID.Valid || StatusKind(meta.Status).Closed()) && !u.Admin() {
+		return nil, ErrPostClosed
+	}
+	if err := s.store.EditComment(ctx, db.EditCommentParams{
+		ID: id, Body: body, EditedAt: sql.NullInt64{Int64: now.Unix(), Valid: true},
+	}); err != nil {
+		return nil, err
+	}
+	page, err := s.ListComments(ctx, c.PostID, id+1)
+	if err != nil {
+		return nil, err
+	}
+	for _, pc := range page.Comments {
+		if pc.ID == id {
+			return &pc, nil
+		}
+	}
+	return nil, ErrCommentGone
+}
+
 func (s *Service) DeleteComment(ctx context.Context, u *User, id int64) error {
 	if u == nil {
 		return ErrUnauthorized

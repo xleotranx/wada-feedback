@@ -13,7 +13,8 @@ import s from './index.module.css'
 
 export function validateBoardSearch(raw: Record<string, unknown>): BoardSearch {
   const out: BoardSearch = {}
-  if (raw.sort === 'new' || raw.sort === 'top') out.sort = raw.sort
+  if (raw.sort === 'new' || raw.sort === 'top' || raw.sort === 'trending') out.sort = raw.sort
+  if (raw.mine === '1') out.mine = '1'
   if (isStatus(raw.status)) out.status = raw.status.trim()
   if (isStatusKind(raw.statusKind)) out.statusKind = raw.statusKind
   if (typeof raw.category === 'string' && raw.category.trim()) out.category = raw.category.trim()
@@ -47,6 +48,7 @@ export function Board() {
     const timer = setTimeout(() => {
       navigate(
         buildUrl('/', {
+          mine: search.mine,
           sort: search.sort,
           status: search.status,
           statusKind: search.statusKind,
@@ -57,7 +59,7 @@ export function Board() {
       )
     }, 250)
     return () => clearTimeout(timer)
-  }, [q, search.q, search.sort, search.status, search.statusKind, search.category, navigate])
+  }, [q, search.q, search.sort, search.status, search.statusKind, search.category, search.mine, navigate])
 
   // A topic link can outlive its topic (deleted or renamed). Once the category
   // list is known, drop the unknown slug rather than showing an empty board
@@ -67,6 +69,7 @@ export function Board() {
     if (categories.some((c) => c.slug === search.category)) return
     navigate(
       buildUrl('/', {
+          mine: search.mine,
         sort: search.sort,
         status: search.status,
         statusKind: search.statusKind,
@@ -74,12 +77,13 @@ export function Board() {
       }),
       { replace: true },
     )
-  }, [me?.site, categories, search.category, search.sort, search.status, search.statusKind, search.q, navigate])
+  }, [me?.site, categories, search.category, search.sort, search.status, search.statusKind, search.q, search.mine, navigate])
 
   useEffect(() => {
     if (!me?.site || !search.status || knownStatus) return
     navigate(
       buildUrl('/', {
+          mine: search.mine,
         sort: search.sort,
         statusKind: search.statusKind,
         category: search.category,
@@ -87,7 +91,7 @@ export function Board() {
       }),
       { replace: true },
     )
-  }, [me?.site, search.status, knownStatus, search.sort, search.statusKind, search.category, search.q, navigate])
+  }, [me?.site, search.status, knownStatus, search.sort, search.statusKind, search.category, search.q, search.mine, navigate])
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -111,7 +115,9 @@ export function Board() {
   }, [])
 
   const kindFilter = search.statusKind
-  const filtered = Boolean(search.status || kindFilter || search.category || search.q)
+  const filtered = Boolean(search.status || kindFilter || search.category || search.q || search.mine)
+  // Only the Mine toggle is on: an empty list means "nothing yet", not "no match".
+  const onlyMine = Boolean(search.mine) && !search.status && !kindFilter && !search.category && !search.q
   const activeCategory = categories.some((c) => c.slug === search.category) ? (search.category ?? '') : ''
   useDocumentTitle(t('board.pageTitle'))
 
@@ -138,7 +144,7 @@ export function Board() {
           <div className={s.toolbarControls}>
             <div className={s.segmented} role="group" aria-label={t('board.sortGroup')}>
               <Link
-                href={buildUrl('/', { status: search.status, statusKind: kindFilter, category: search.category, q: search.q })}
+                href={buildUrl('/', { mine: search.mine, status: search.status, statusKind: kindFilter, category: search.category, q: search.q })}
                 className={sort === 'top' ? `${s.segment} ${s.segmentActive}` : s.segment}
                 aria-current={sort === 'top' ? 'true' : undefined}
               >
@@ -146,6 +152,7 @@ export function Board() {
               </Link>
               <Link
                 href={buildUrl('/', {
+          mine: search.mine,
                   sort: 'new',
                   status: search.status,
                   statusKind: kindFilter,
@@ -156,6 +163,21 @@ export function Board() {
                 aria-current={sort === 'new' ? 'true' : undefined}
               >
                 {t('board.new')}
+              </Link>
+              <Link
+                href={buildUrl('/', {
+                  mine: search.mine,
+                  sort: 'trending',
+                  status: search.status,
+                  statusKind: kindFilter,
+                  category: search.category,
+                  q: search.q,
+                })}
+                className={sort === 'trending' ? `${s.segment} ${s.segmentActive}` : s.segment}
+                aria-current={sort === 'trending' ? 'true' : undefined}
+                title={t('board.trendingHint')}
+              >
+                {t('board.trending')}
               </Link>
             </div>
 
@@ -169,6 +191,7 @@ export function Board() {
                   onChange={(e) =>
                     navigate(
                       buildUrl('/', {
+          mine: search.mine,
                         sort: search.sort,
                         status: search.status,
                         statusKind: kindFilter,
@@ -232,8 +255,28 @@ export function Board() {
 
         <div className={s.statusBar}>
           <nav className={s.chipRow} aria-label={t('board.filterStatus')}>
+            {me?.user && (
+              <>
+                <Link
+                  href={buildUrl('/', {
+                    mine: search.mine ? undefined : '1',
+                    sort: search.sort,
+                    status: search.status,
+                    statusKind: kindFilter,
+                    category: search.category,
+                    q: search.q,
+                  })}
+                  className={search.mine ? `${s.chip} ${s.chipActive}` : s.chip}
+                  aria-current={search.mine ? 'true' : undefined}
+                  title={t('board.mineHint')}
+                >
+                  {t('board.mine')}
+                </Link>
+                <span className={s.chipDivider} aria-hidden="true" />
+              </>
+            )}
             <Link
-              href={buildUrl('/', { sort: search.sort, category: search.category, q: search.q })}
+              href={buildUrl('/', { mine: search.mine, sort: search.sort, category: search.category, q: search.q })}
               className={!search.status && !kindFilter ? `${s.chip} ${s.chipActive}` : s.chip}
               aria-current={!search.status && !kindFilter ? 'true' : undefined}
             >
@@ -245,6 +288,7 @@ export function Board() {
                 <Link
                   key={st.slug}
                   href={buildUrl('/', {
+          mine: search.mine,
                     sort: search.sort,
                     status: st.slug,
                     category: search.category,
@@ -293,8 +337,8 @@ export function Board() {
         <div className={s.emptyWrap}>
           <EmptyState
             icon={filtered ? <SearchIcon size={18} /> : <SparkleIcon size={18} />}
-            title={filtered ? t('board.noMatchTitle') : t('board.emptyTitle')}
-            body={filtered ? t('board.noMatchBody') : t('board.emptyBody')}
+            title={onlyMine ? t('board.mineEmptyTitle') : filtered ? t('board.noMatchTitle') : t('board.emptyTitle')}
+            body={onlyMine ? t('board.mineEmptyBody') : filtered ? t('board.noMatchBody') : t('board.emptyBody')}
             action={
               filtered ? (
                 <Link href={buildUrl('/', { sort: search.sort })} className={buttonClass('secondary')}>

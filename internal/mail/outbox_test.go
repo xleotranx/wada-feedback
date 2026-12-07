@@ -131,3 +131,32 @@ func TestOutboxKeepsFailedMail(t *testing.T) {
 		t.Fatalf("kept mail rows = %d, err = %v; want 1", rows, err)
 	}
 }
+
+func TestOutboxRecentAndRetryNow(t *testing.T) {
+	st := outboxDB(t)
+	next := &outboxMailer{failFirst: 1}
+	o := newOutbox(st.DB, next, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Hour)
+	defer o.Close()
+	if err := o.Send(context.Background(), Message{To: "a@example.com", Subject: "Hi", Body: "secret body"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(o.Recent()) == 1 })
+	q, err := o.Queue(context.Background(), 10)
+	if err != nil || len(q) != 1 || q[0].Attempts != 1 || q[0].LastError == "" {
+		t.Fatalf("queue = %+v err=%v", q, err)
+	}
+	if r := o.Recent()[0]; r.OK || r.To != "a@example.com" {
+		t.Fatalf("recent = %+v", r)
+	}
+	n, err := o.RetryNow(context.Background())
+	if err != nil || n != 1 {
+		t.Fatalf("retry n=%d err=%v", n, err)
+	}
+	waitFor(t, func() bool { return len(o.Recent()) == 2 })
+	if r := o.Recent()[0]; !r.OK || r.Attempt != 2 {
+		t.Fatalf("newest = %+v", r)
+	}
+	if q, _ := o.Queue(context.Background(), 10); len(q) != 0 {
+		t.Fatalf("queue after success = %+v", q)
+	}
+}

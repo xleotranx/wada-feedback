@@ -8,6 +8,7 @@ import {
   postQuery,
   useCreateComment,
   useDeleteComment,
+  useEditComment,
   useDeletePost,
   useSetChangelogPublished,
   useToggleFollow,
@@ -65,7 +66,9 @@ export function PostDetail() {
   const categories = me.site?.categories ?? []
   const statuses = me.site?.statuses ?? []
   const isAuthor = Boolean(user && user.id === post.author.id)
-  const canEdit = isAuthor && (post.statusKind === 'open' || (!post.statusKind && post.status === 'open')) && !post.mergedInto
+  const isOpen = post.statusKind === 'open' || (!post.statusKind && post.status === 'open')
+  // Admins tidy any idea (typos, a clearer title); members edit their own while it is open.
+  const canEdit = ((isAuthor && isOpen) || Boolean(user?.isAdmin)) && !post.mergedInto
   const canDelete = canEdit || Boolean(user?.isAdmin)
   const closed = isClosed(post.status, post.statusKind) || Boolean(post.mergedInto)
 
@@ -82,6 +85,7 @@ export function PostDetail() {
   const delPost = useDeletePost()
   const createComment = useCreateComment(post.id)
   const delComment = useDeleteComment(post.id)
+  const editComment = useEditComment(post.id)
   const follow = useToggleFollow(post.id)
 
   function submitComment() {
@@ -267,6 +271,8 @@ export function PostDetail() {
             key={c.id}
             comment={c}
             canDelete={Boolean(user && (user.id === c.author.id || user.isAdmin))}
+            isOwn={Boolean(user && user.id === c.author.id)}
+            onEdit={(body) => editComment.mutateAsync({ id: c.id, body })}
             onDelete={() =>
               delComment.mutate(c.id, {
                 onError: (err) => toast.error(err.message),

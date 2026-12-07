@@ -51,7 +51,20 @@ func currentUser(r *http.Request) *service.User {
 // cookie, so it authenticates with a bearer token minted in a top-level popup.
 func (h *Handler) LoadSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if token := bearerToken(r); token != "" {
+		if token := bearerToken(r); service.IsAPIToken(token) {
+			// API tokens are for the data API, not for managing sign-in.
+			if strings.HasPrefix(r.URL.Path, "/api/auth/") {
+				h.error(w, r, service.ErrForbidden)
+				return
+			}
+			u, err := h.svc.APITokenUser(r.Context(), token, r.Method)
+			if err != nil {
+				h.error(w, r, err)
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, u)))
+			return
+		} else if token != "" {
 			u, err := h.svc.EmbedSessionUser(r.Context(), token)
 			if err != nil {
 				h.serverError(w, r, err)

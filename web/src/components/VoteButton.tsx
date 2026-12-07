@@ -4,6 +4,7 @@ import { meQuery, useVote } from '../api/queries'
 import { isClosed, type Post } from '../api/types'
 import { openEmbedSignIn } from '../embedAuth'
 import { useT } from '../i18n'
+import { savePendingVote } from '../pendingVote'
 import { buildUrl } from '../router'
 import { TriangleUpIcon } from './Icons'
 import { toast } from './Toast'
@@ -35,6 +36,7 @@ export function VoteButton({
         return
       }
       const current = window.location.pathname + window.location.search
+      savePendingVote(post.id)
       navigate(buildUrl('/signin', { redirect: current, intent: 'vote' }))
       return
     }

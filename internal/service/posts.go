@@ -18,6 +18,7 @@ import (
 
 const (
 	pageSize         = 20
+	trendingWindow   = 14 * 24 * time.Hour // "trending" counts votes from the last two weeks
 	minTitleLen      = 5
 	maxTitleLen      = 120
 	maxBodyLen       = 5000
@@ -80,7 +81,8 @@ type PostPage struct {
 }
 
 type ListInput struct {
-	Sort       string // top | new
+	Sort       string // top | new | trending
+	Mine       bool   // only ideas the viewer wrote or voted for
 	Status     string // named status slug, "" = all
 	StatusKind string // behavior stage (planned, done…), "" = all
 	Category   string // slug, "" = all
@@ -125,8 +127,18 @@ func fromSummaries(ps []store.PostSummary) []Post {
 
 func (s *Service) ListPosts(ctx context.Context, viewer *User, in ListInput) (*PostPage, error) {
 	p := store.ListParams{Sort: "top", CategorySlug: strings.TrimSpace(in.Category), Query: in.Query, Limit: pageSize + 1, ViewerID: viewerID(viewer)}
-	if in.Sort == "new" {
-		p.Sort = "new"
+	switch in.Sort {
+	case "new", "trending":
+		p.Sort = in.Sort
+	}
+	if p.Sort == "trending" {
+		p.TrendingSince = s.Now().Add(-trendingWindow).Unix()
+	}
+	if in.Mine {
+		if viewer == nil {
+			return &PostPage{Posts: []Post{}}, nil // nothing is "mine" before signing in
+		}
+		p.Mine = true
 	}
 	if in.Status != "" {
 		if _, err := s.store.GetStatus(ctx, in.Status); isNoRows(err) {
@@ -163,6 +175,8 @@ func (s *Service) ListPosts(ctx context.Context, viewer *User, in ListInput) (*P
 				return nil, invalid("invalid_cursor", "Invalid page cursor.")
 			}
 			p.AfterCreatedAt, p.AfterID = c, n
+		} else if p.Sort == "trending" {
+			return nil, invalid("invalid_cursor", "Invalid page cursor.")
 		} else {
 			// Cursor from before the seen-id format.
 			votes, id, ok := strings.Cut(in.Cursor, ":")
@@ -511,9 +525,14 @@ func (s *Service) UpdatePost(ctx context.Context, u *User, id int64, in UpdatePo
 	}
 	var removedFiles []string
 	err = s.store.Tx(ctx, func(q *db.Queries) error {
-		meta, err := s.editablePost(ctx, q, u, id, false)
+		// Admins may tidy any idea (typos, a clearer title, the right topic) at
+		// any stage; members only their own open ones. Merged ideas stay frozen.
+		meta, err := s.editablePost(ctx, q, u, id, true)
 		if err != nil {
 			return err
+		}
+		if meta.MergedIntoID.Valid {
+			return ErrPostMerged
 		}
 		catID := meta.CategoryID
 		if in.CategorySet {
@@ -995,13 +1014,17 @@ type RoadmapCounts struct {
 	Planned    int64 `json:"planned"`
 	InProgress int64 `json:"inProgress"`
 	Done       int64 `json:"done"`
+	Declined   int64 `json:"declined"`
 }
 
 type Roadmap struct {
-	Planned    []Post        `json:"planned"`
-	InProgress []Post        `json:"inProgress"`
-	Done       []Post        `json:"done"`
-	Counts     RoadmapCounts `json:"counts"`
+	Planned    []Post `json:"planned"`
+	InProgress []Post `json:"inProgress"`
+	Done       []Post `json:"done"`
+	// Declined ideas, newest decision first: members see the reason instead of
+	// wondering why an idea vanished from the board's open list.
+	Declined []Post        `json:"declined"`
+	Counts   RoadmapCounts `json:"counts"`
 }
 
 func (s *Service) Roadmap(ctx context.Context, viewer *User) (*Roadmap, error) {
@@ -1032,8 +1055,31 @@ func (s *Service) Roadmap(ctx context.Context, viewer *User) (*Roadmap, error) {
 	if r.Counts.InProgress, err = s.store.CountPostsByStatusKind(ctx, string(KindInProgress)); err != nil {
 		return nil, err
 	}
+	if r.Declined, err = list(KindDeclined, "updated", roadmapDoneLimit); err != nil {
+		return nil, err
+	}
 	if r.Counts.Done, err = s.store.CountPostsByStatusKind(ctx, string(KindDone)); err != nil {
 		return nil, err
+	}
+	if r.Counts.Declined, err = s.store.CountPostsByStatusKind(ctx, string(KindDeclined)); err != nil {
+		return nil, err
+	}
+	// Cards show the team's official response, so members see the plan or the
+	// reason without opening each idea. One query for every column.
+	var ids []int64
+	for _, col := range [][]Post{r.Planned, r.InProgress, r.Done, r.Declined} {
+		for _, p := range col {
+			ids = append(ids, p.ID)
+		}
+	}
+	resp, err := s.store.PostResponses(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, col := range [][]Post{r.Planned, r.InProgress, r.Done, r.Declined} {
+		for i := range col {
+			col[i].Response = resp[col[i].ID]
+		}
 	}
 	return &r, nil
 }

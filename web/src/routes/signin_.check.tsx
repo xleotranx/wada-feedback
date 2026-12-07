@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'wouter'
 import { api } from '../api/client'
-import { buttonClass } from '../components/Button'
+import { useVerifyCode } from '../api/queries'
+import { Button, buttonClass } from '../components/Button'
 import { ArrowLeftIcon, MailIcon } from '../components/Icons'
 import { useT } from '../i18n'
 import { buildUrl, parseFragment, useDocumentTitle, useSearchParams } from '../router'
@@ -91,6 +92,7 @@ export function CheckInbox() {
             {t('check.leadSuffix')}
           </p>
         </header>
+        {email && <CodeForm email={email} redirect={redirect} />}
         <p className={s.note}>{t('check.note')}</p>
         <div className={s.actions}>
           <Link
@@ -102,5 +104,54 @@ export function CheckInbox() {
         </div>
       </div>
     </div>
+  )
+}
+
+/** The sign-in email also carries a 6-digit code, for when the link opens elsewhere. */
+function CodeForm({ email, redirect }: { email: string; redirect?: string }) {
+  const t = useT()
+  const [code, setCode] = useState('')
+  const verify = useVerifyCode()
+  const digits = code.replace(/\D/g, '')
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (digits.length !== 6 || verify.isPending) return
+    verify.mutate(
+      { email, code: digits, redirect: redirect || '/' },
+      // Full reload so /api/me and every cached query start from the new session.
+      { onSuccess: (res) => window.location.replace(res.redirect) },
+    )
+  }
+
+  return (
+    <form className={s.codeForm} onSubmit={onSubmit} noValidate>
+      <label htmlFor="signin-code" className={s.codeLabel}>
+        {t('check.codeLabel')}
+      </label>
+      <div className={s.codeRow}>
+        <input
+          id="signin-code"
+          className={s.codeInput}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]*"
+          maxLength={7}
+          placeholder="123456"
+          value={code}
+          onChange={(e) => setCode(e.target.value.replace(/[^\d ]/g, ''))}
+          aria-invalid={verify.isError || undefined}
+          aria-describedby={verify.isError ? 'signin-code-error' : undefined}
+        />
+        <Button type="submit" loading={verify.isPending} disabled={digits.length !== 6}>
+          {t('check.codeSubmit')}
+        </Button>
+      </div>
+      {verify.isError && (
+        <p id="signin-code-error" className="error-text small" role="alert">
+          {verify.error.message}
+        </p>
+      )}
+    </form>
   )
 }

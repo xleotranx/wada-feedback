@@ -142,7 +142,11 @@ export interface Comment {
   author: Author
   attachments?: Attachment[]
   createdAt: string
+  editedAt?: string
 }
+
+/** Authors may fix their own comment for this long after posting (the server enforces it). */
+export const COMMENT_EDIT_WINDOW_MS = 15 * 60 * 1000
 
 export interface CommentPage {
   comments: Comment[]
@@ -153,7 +157,8 @@ export interface Roadmap {
   planned: Post[]
   inProgress: Post[]
   done: Post[]
-  counts?: { planned: number; inProgress: number; done: number }
+  declined?: Post[]
+  counts?: { planned: number; inProgress: number; done: number; declined?: number }
 }
 
 export interface Activity {
@@ -166,6 +171,9 @@ export interface PublicSite {
   heroTitle?: string
   heroLead?: string
   privateBoard: boolean
+  /** Workspace accent, #rrggbb; absent means the built-in indigo. */
+  accentColor?: string
+  logoUrl?: string
   categories: Category[]
   statuses?: StatusDef[]
 }
@@ -191,6 +199,46 @@ export interface AdminSettings {
   adminLimit: number
   upgradeUrl?: string
   mailFailed: number
+  weeklyDigest: boolean
+  accentColor: string
+  logoUrl: string
+}
+
+export interface MailAttempt {
+  at: string
+  to: string
+  subject: string
+  ok: boolean
+  error?: string
+  attempt: number
+}
+
+export interface QueuedMail {
+  id: number
+  to: string
+  subject: string
+  attempts: number
+  lastError?: string
+  nextAttemptAt: string
+  createdAt: string
+}
+
+export interface WebhookDelivery {
+  at: string
+  event: string
+  host: string
+  ok: boolean
+  error?: string
+  attempts: number
+}
+
+/** Outgoing email and webhook activity. Recent lists cover the running server only. */
+export interface Deliveries {
+  mailQueue: QueuedMail[]
+  mailRecent: MailAttempt[]
+  webhooks: WebhookDelivery[]
+  mailTracked: boolean
+  webhookTracked: boolean
 }
 
 export interface AdminUser {
@@ -202,7 +250,9 @@ export interface AdminUser {
 }
 
 export interface BoardSearch {
-  sort?: 'top' | 'new'
+  sort?: 'top' | 'new' | 'trending'
+  /** "1": only ideas the viewer wrote or voted for. */
+  mine?: '1'
   status?: Status
   statusKind?: StatusKind
   category?: string
@@ -238,4 +288,37 @@ export interface NotificationPage {
   notifications: Notification[]
   unread: number
   next?: string
+}
+
+export interface InsightCounts {
+  ideas: number
+  votes: number
+  comments: number
+  members: number
+}
+
+/** The admin overview: the last 30 days against the 30 before, plus 12 weeks of activity. */
+export interface Insights {
+  current: InsightCounts
+  previous: InsightCounts
+  weekStarts: string[]
+  weeklyVotes: number[]
+  weeklyIdeas: number[]
+  topOpen: Post[] | null
+  waiting: Post[] | null
+}
+
+export interface ApiToken {
+  id: number
+  name: string
+  prefix: string
+  scope: 'read' | 'write'
+  createdBy: string
+  createdAt: string
+  lastUsedAt?: string
+}
+
+/** Only the create response carries the secret, once. */
+export interface CreatedApiToken extends ApiToken {
+  token: string
 }

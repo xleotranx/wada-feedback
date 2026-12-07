@@ -32,6 +32,7 @@ func (h *Handler) ListPosts(w http.ResponseWriter, r *http.Request) {
 	page, err := h.svc.ListPosts(r.Context(), currentUser(r), service.ListInput{
 		Sort: q.Get("sort"), Status: q.Get("status"), StatusKind: q.Get("statusKind"),
 		Category: q.Get("category"), Query: q.Get("q"), Cursor: q.Get("cursor"),
+		Mine: q.Get("mine") == "1",
 	})
 	if err != nil {
 		h.error(w, r, err)

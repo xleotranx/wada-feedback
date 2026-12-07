@@ -1,19 +1,26 @@
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Redirect } from 'wouter'
 import {
   adminSettingsQuery,
   adminUsersQuery,
+  apiTokensQuery,
+  deliveriesQuery,
   meQuery,
+  useCreateApiToken,
   useCreateCategory,
   useCreateStatus,
   useDeleteCategory,
   useDeleteStatus,
   usePreviewImport,
   useRunImport,
+  useRetryMail,
+  useRevokeApiToken,
   useRenameStatus,
   useSetUserRole,
   useTestWebhook,
+  useSendDigestPreview,
+  useSetLogo,
   useUpdateAdminSettings,
   useUpdateCategory,
 } from '../api/queries'
@@ -21,13 +28,15 @@ import { ApiError } from '../api/client'
 import { STATUS_KINDS, type AdminSettings, type AdminUser, type Category, type ImportReport, type StatusDef, type StatusKind } from '../api/types'
 import { AdminTabs } from '../components/AdminTabs'
 import { Avatar } from '../components/Avatar'
-import { Button } from '../components/Button'
+import { Button, buttonClass } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
 import { fieldClass, Input } from '../components/Field'
 import { ArrowLeftIcon, CheckIcon, PencilIcon } from '../components/Icons'
+import { timeAgo } from '../components/text'
 import { toast } from '../components/Toast'
 import { statusText, useT, type MessageKey } from '../i18n'
 import { useDocumentTitle } from '../router'
+import { accentTokens } from '../brand'
 import { useUnsavedChanges } from '../useUnsavedChanges'
 import s from './admin.module.css'
 
@@ -38,6 +47,9 @@ const NAV: Array<{ id: string; label: MessageKey }> = [
   { id: 'topics', label: 'adminConsole.navTopics' },
   { id: 'statuses', label: 'adminConsole.navStatuses' },
   { id: 'import', label: 'adminConsole.navImport' },
+  { id: 'export', label: 'adminConsole.navExport' },
+  { id: 'deliveries', label: 'adminConsole.navDeliveries' },
+  { id: 'api', label: 'adminConsole.navApi' },
   { id: 'team', label: 'adminConsole.navTeam' },
 ]
 
@@ -154,6 +166,9 @@ function AdminContent({
           <CategoriesCard categories={categories} />
           <StatusesCard statuses={statuses} />
           <ImportCard statuses={statuses} />
+          <ExportCard />
+          <DeliveriesCard />
+          <ApiTokensCard />
           <TeamCard users={users} settings={settings} currentUserId={currentUserId} />
         </div>
       </div>
@@ -183,6 +198,14 @@ function SectionLinks({ active, onJump }: { active: string; onJump: (id: string)
   )
 }
 
+type Section = 'workspace' | 'notifications' | 'access'
+
+const SECTION_TITLES: Record<Section, MessageKey> = {
+  workspace: 'adminConsole.branding',
+  notifications: 'adminConsole.notifications',
+  access: 'adminConsole.access',
+}
+
 function SettingsForm({ initial }: { initial: AdminSettings }) {
   const t = useT()
   const [baseline, setBaseline] = useState(initial)
@@ -193,6 +216,7 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
   const [webhookSecret, setWebhookSecret] = useState('')
   const [clearSecret, setClearSecret] = useState(false)
   const [notifyAdmins, setNotifyAdmins] = useState(initial.notifyAdminsNewPost)
+  const [weeklyDigest, setWeeklyDigest] = useState(initial.weeklyDigest)
   const [privateBoard, setPrivateBoard] = useState(initial.privateBoard)
   const [allowedDomains, setAllowedDomains] = useState(initial.allowedDomains)
   const [embedOrigins, setEmbedOrigins] = useState(initial.embedOrigins)
@@ -205,18 +229,30 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
 
   const save = useUpdateAdminSettings()
   const testWh = useTestWebhook()
+  const digestPreview = useSendDigestPreview()
+
+  const [accent, setAccent] = useState(initial.accentColor)
 
   const webhookDirty =
     webhookUrl !== baseline.webhookUrl || webhookSecret.trim() !== '' || clearSecret
-  const dirty =
-    siteName !== baseline.siteName ||
-    heroTitle !== baseline.heroTitle ||
-    heroLead !== baseline.heroLead ||
-    webhookDirty ||
-    notifyAdmins !== baseline.notifyAdminsNewPost ||
-    privateBoard !== baseline.privateBoard ||
-    allowedDomains !== baseline.allowedDomains ||
-    embedOrigins !== baseline.embedOrigins
+  const sectionDirty: Record<Section, boolean> = {
+    workspace:
+      siteName !== baseline.siteName ||
+      heroTitle !== baseline.heroTitle ||
+      heroLead !== baseline.heroLead ||
+      accent !== baseline.accentColor,
+    notifications:
+      webhookDirty ||
+      notifyAdmins !== baseline.notifyAdminsNewPost ||
+      weeklyDigest !== baseline.weeklyDigest,
+    access:
+      privateBoard !== baseline.privateBoard ||
+      allowedDomains !== baseline.allowedDomains ||
+      embedOrigins !== baseline.embedOrigins,
+  }
+  const dirty = sectionDirty.workspace || sectionDirty.notifications || sectionDirty.access
+  const [savingSection, setSavingSection] = useState<Section | null>(null)
+  const [errorSection, setErrorSection] = useState<Section | null>(null)
 
   useUnsavedChanges(dirty, t('common.unsavedLeave'))
 
@@ -224,54 +260,98 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
   const snippet = `<script src="${origin}/widget.js" defer></script>`
   const directNew = `${origin}/new`
 
-  function onSubmit(e: FormEvent) {
-    e.preventDefault()
+  /** Saves one card's fields only; edits in the other cards stay as they are. */
+  function saveSection(section: Section) {
     if (save.isPending) return
+    const fields =
+      section === 'workspace'
+        ? { siteName, heroTitle, heroLead, accentColor: accent }
+        : section === 'notifications'
+          ? {
+              webhookUrl,
+              ...(webhookSecret.trim()
+                ? { webhookSecret: webhookSecret.trim() }
+                : clearSecret
+                  ? { webhookSecret: '' }
+                  : {}),
+              notifyAdminsNewPost: notifyAdmins,
+              weeklyDigest,
+            }
+          : { privateBoard, allowedDomains, embedOrigins }
+    setSavingSection(section)
+    setErrorSection(null)
     save.mutate(
-      {
-        siteName,
-        heroTitle,
-        heroLead,
-        webhookUrl,
-        ...(webhookSecret.trim()
-          ? { webhookSecret: webhookSecret.trim() }
-          : clearSecret
-            ? { webhookSecret: '' }
-            : {}),
-        notifyAdminsNewPost: notifyAdmins,
-        privateBoard,
-        allowedDomains,
-        embedOrigins,
-        version: baseline.version,
-      },
+      { ...fields, version: baseline.version },
       {
         onSuccess: (next) => {
           setBaseline(next)
-          setSiteName(next.siteName)
-          setHeroTitle(next.heroTitle)
-          setHeroLead(next.heroLead)
-          setWebhookUrl(next.webhookUrl)
-          setNotifyAdmins(next.notifyAdminsNewPost)
-          setPrivateBoard(next.privateBoard)
-          setAllowedDomains(next.allowedDomains)
-          setEmbedOrigins(next.embedOrigins)
-          setWebhookSecret('')
-          setClearSecret(false)
+          if (section === 'workspace') {
+            setSiteName(next.siteName)
+            setHeroTitle(next.heroTitle)
+            setHeroLead(next.heroLead)
+            setAccent(next.accentColor)
+          } else if (section === 'notifications') {
+            setWebhookUrl(next.webhookUrl)
+            setNotifyAdmins(next.notifyAdminsNewPost)
+            setWeeklyDigest(next.weeklyDigest)
+            setWebhookSecret('')
+            setClearSecret(false)
+          } else {
+            setPrivateBoard(next.privateBoard)
+            setAllowedDomains(next.allowedDomains)
+            setEmbedOrigins(next.embedOrigins)
+          }
           setConflict(false)
-          toast.info(t('adminConsole.saved'))
+          toast.info(t('adminConsole.sectionSaved'))
         },
         onError: (err) => {
           if (err instanceof ApiError && err.status === 409) setConflict(true)
+          setErrorSection(section)
           toast.error(err.message)
         },
+        onSettled: () => setSavingSection(null),
       },
     )
   }
 
+  function sectionFooter(section: Section, disabled = false) {
+    const isDirty = sectionDirty[section]
+    const showError = errorSection === section && save.error
+    return (
+      <div className={`${s.sectionFooter} ${isDirty ? s.sectionFooterDirty : ''}`}>
+        <span className="small muted" role={showError ? 'alert' : 'status'}>
+          {showError ? (
+            <span className="error-text">
+              {save.error?.message}
+              {conflict && <> {t('adminConsole.settingsConflict')}</>}
+            </span>
+          ) : isDirty ? (
+            t('adminConsole.sectionUnsaved')
+          ) : null}
+        </span>
+        <Button
+          type="submit"
+          size="sm"
+          loading={savingSection === section}
+          disabled={!isDirty || disabled}
+          aria-label={t('adminConsole.saveSection', { section: t(SECTION_TITLES[section]) })}
+        >
+          {t('common.saveChanges')}
+        </Button>
+      </div>
+    )
+  }
+
+  const submit = (section: Section) => (e: FormEvent) => {
+    e.preventDefault()
+    saveSection(section)
+  }
+
   return (
-    <form className={s.group} onSubmit={onSubmit}>
+    <div className={s.group}>
       <div className={s.formGroup}>
         <section id="workspace" className={s.card} tabIndex={-1} aria-labelledby="workspace-title">
+          <form className={s.sectionForm} onSubmit={submit('workspace')}>
           <h2 id="workspace-title" className={s.sectionTitle}>{t('adminConsole.branding')}</h2>
           <Input
             label={t('adminConsole.siteName')}
@@ -299,9 +379,14 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
             <p className={s.previewTitle}>{heroTitle.trim() || t('board.heroTitle')}</p>
             <p className={s.previewLead}>{heroLead.trim() || t('board.heroLead')}</p>
           </div>
+          <AccentField value={accent} onChange={setAccent} />
+          {sectionFooter('workspace', !siteName.trim())}
+          </form>
+          <LogoField logoUrl={baseline.logoUrl} onChange={(next: AdminSettings) => setBaseline((b) => ({ ...b, logoUrl: next.logoUrl }))} />
         </section>
 
         <section id="notifications" className={s.card} tabIndex={-1} aria-labelledby="notifications-title">
+          <form className={s.sectionForm} onSubmit={submit('notifications')}>
           <h2 id="notifications-title" className={s.sectionTitle}>{t('adminConsole.notifications')}</h2>
           {baseline.mailFailed > 0 && (
             <p className="error-text small" role="alert">
@@ -319,6 +404,33 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
               <span className="muted small">{t('adminConsole.notifyAdminsHint')}</span>
             </span>
           </label>
+          <label className={s.toggle}>
+            <input
+              type="checkbox"
+              checked={weeklyDigest}
+              onChange={(e) => setWeeklyDigest(e.target.checked)}
+            />
+            <span className={s.toggleText}>
+              <span>{t('adminConsole.weeklyDigest')}</span>
+              <span className="muted small">{t('adminConsole.weeklyDigestHint')}</span>
+            </span>
+          </label>
+          <div className={s.actions}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={digestPreview.isPending}
+              onClick={() =>
+                digestPreview.mutate(undefined, {
+                  onSuccess: () => toast.info(t('adminConsole.digestPreviewSent')),
+                  onError: (err) => toast.error(err.message),
+                })
+              }
+            >
+              {t('adminConsole.digestPreview')}
+            </Button>
+          </div>
           <Input
             label={t('adminConsole.webhookUrl')}
             placeholder="https://hooks.slack.com/services/..."
@@ -371,9 +483,12 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
               {t('adminConsole.webhookTest')}
             </Button>
           </div>
+          {sectionFooter('notifications')}
+          </form>
         </section>
 
         <section id="access" className={s.card} tabIndex={-1} aria-labelledby="access-title">
+          <form className={s.sectionForm} onSubmit={submit('access')}>
           <h2 id="access-title" className={s.sectionTitle}>{t('adminConsole.access')}</h2>
           <label className={s.toggle}>
             <input
@@ -407,26 +522,107 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
             <p className="muted small">{t('adminConsole.directLinkHint')}</p>
             <CopySnippet value={directNew} />
           </div>
+          {sectionFooter('access')}
+          </form>
         </section>
 
-        <p className={`small muted ${s.groupHint}`}>{t('adminConsole.groupHint')}</p>
-        <div className={`${s.saveBar} ${dirty ? s.saveBarSticky : ''}`}>
-          <span className="small muted" role={save.error ? 'alert' : 'status'}>
-            {save.error ? (
-              <span className="error-text">
-                {save.error.message}
-                {conflict && <> {t('adminConsole.settingsConflict')}</>}
-              </span>
-            ) : dirty ? (
-              t('adminConsole.unsavedChanges')
-            ) : null}
+      </div>
+    </div>
+  )
+}
+
+const ACCENT_PRESETS = ['#4f46e5', '#0ea5e9', '#0f766e', '#16a34a', '#ea580c', '#e11d48', '#9333ea', '#111827']
+
+/** Accent colour picker: presets, a native picker, and the hex value. Empty means the default indigo. */
+function AccentField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const t = useT()
+  const current = value || '#4f46e5'
+  const tokens = accentTokens(current, 'light')
+  return (
+    <fieldset className={s.accentField}>
+      <legend className={s.fieldLegend}>{t('adminConsole.accent')}</legend>
+      <div className={s.swatches}>
+        {ACCENT_PRESETS.map((hex) => (
+          <button
+            key={hex}
+            type="button"
+            className={`${s.swatch} ${current === hex ? s.swatchActive : ''}`}
+            style={{ background: hex }}
+            aria-label={hex}
+            aria-pressed={current === hex}
+            onClick={() => onChange(hex === '#4f46e5' ? '' : hex)}
+          />
+        ))}
+        <label className={s.customColor}>
+          <input
+            type="color"
+            value={current}
+            onChange={(e) => onChange(e.target.value.toLowerCase())}
+            aria-label={t('adminConsole.accentCustom')}
+          />
+          <code>{current}</code>
+        </label>
+      </div>
+      <p className="muted small">{t('adminConsole.accentHint')}</p>
+      {tokens && (
+        <div className={s.accentPreview} aria-hidden="true">
+          <span className={s.accentButton} style={{ background: tokens.accent, color: tokens.contrast }}>
+            {t('adminConsole.accentSample')}
           </span>
-          <Button type="submit" loading={save.isPending} disabled={!dirty || !siteName.trim()}>
-            {t('common.saveChanges')}
+          <span style={{ color: tokens.accent }}>{t('adminConsole.accentLink')}</span>
+        </div>
+      )}
+    </fieldset>
+  )
+}
+
+/** Logo upload. Saved straight away, separate from the card's other fields. */
+function LogoField({ logoUrl, onChange }: { logoUrl: string; onChange: (next: AdminSettings) => void }) {
+  const t = useT()
+  const setLogo = useSetLogo()
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  function send(file: File | null) {
+    setLogo.mutate(file, {
+      onSuccess: (next) => {
+        onChange(next)
+        toast.info(file ? t('adminConsole.logoSaved') : t('adminConsole.logoRemoved'))
+      },
+      onError: (err) => toast.error(err.message),
+    })
+  }
+
+  return (
+    <div className={s.logoField}>
+      <h3 className={s.subsectionTitle}>{t('adminConsole.logo')}</h3>
+      <div className={s.logoRow}>
+        <div className={s.logoBox}>
+          {logoUrl ? <img src={logoUrl} alt={t('adminConsole.logoCurrent')} /> : <span className="muted small">{t('adminConsole.logoNone')}</span>}
+        </div>
+        <div className={s.actions}>
+          <input
+            ref={inputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/gif"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) send(file)
+            }}
+          />
+          {logoUrl && (
+            <Button type="button" variant="ghost" size="sm" disabled={setLogo.isPending} onClick={() => send(null)}>
+              {t('adminConsole.logoRemove')}
+            </Button>
+          )}
+          <Button type="button" variant="secondary" size="sm" loading={setLogo.isPending} onClick={() => inputRef.current?.click()}>
+            {logoUrl ? t('adminConsole.logoReplace') : t('adminConsole.logoUpload')}
           </Button>
         </div>
       </div>
-    </form>
+      <p className="muted small">{t('adminConsole.logoHint')}</p>
+    </div>
   )
 }
 
@@ -754,6 +950,271 @@ function downloadFile(name: string, content: string) {
   link.click()
   link.remove()
   setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
+/** Data out: the same columns as the import, so a file moves between instances. */
+function ExportCard() {
+  const t = useT()
+  return (
+    <section id="export" className={s.card} tabIndex={-1} aria-labelledby="export-title">
+      <h2 id="export-title" className={s.sectionTitle}>{t('adminConsole.export')}</h2>
+      <p className="muted small">{t('adminConsole.exportHint')}</p>
+      <div className={s.templateLinks}>
+        <a className={buttonClass('secondary', false, 'sm')} href="/api/admin/export?kind=ideas" download>
+          {t('adminConsole.exportIdeas')}
+        </a>
+        <a className={buttonClass('secondary', false, 'sm')} href="/api/admin/export?kind=comments" download>
+          {t('adminConsole.exportComments')}
+        </a>
+      </div>
+    </section>
+  )
+}
+
+function DeliveriesCard() {
+  const t = useT()
+  const { data, isPending, isError, refetch, isFetching } = useQuery(deliveriesQuery)
+  const retry = useRetryMail()
+
+  return (
+    <section id="deliveries" className={s.card} tabIndex={-1} aria-labelledby="deliveries-title">
+      <div className={s.cardHead}>
+        <h2 id="deliveries-title" className={s.sectionTitle}>{t('adminConsole.deliveries')}</h2>
+        <Button type="button" variant="ghost" size="sm" loading={isFetching} onClick={() => void refetch()}>
+          {t('adminConsole.deliveriesRefresh')}
+        </Button>
+      </div>
+      <p className="muted small">{t('adminConsole.deliveriesHint')}</p>
+      {isPending ? (
+        <p className="muted small">{t('common.loading')}</p>
+      ) : isError ? (
+        <p className="error-text small">{t('error.unknown')}</p>
+      ) : (
+        <>
+          <h3 className={s.subsectionTitle}>{t('adminConsole.mailQueue', { n: data.mailQueue.length })}</h3>
+          {data.mailQueue.length === 0 ? (
+            <p className="muted small">{t('adminConsole.mailQueueEmpty')}</p>
+          ) : (
+            <>
+              <ul className={s.deliveryList}>
+                {data.mailQueue.map((m) => (
+                  <li key={m.id} className={s.deliveryRow}>
+                    <span className={m.attempts > 0 ? s.dotFail : s.dotWait} aria-hidden />
+                    <span className={s.deliveryMain}>
+                      <span className={s.deliverySubject}>{m.subject}</span>
+                      <span className="muted small">
+                        {m.to} ·{' '}
+                        {m.attempts > 0
+                          ? t('adminConsole.mailRetrying', { n: m.attempts, when: timeAgo(m.createdAt) })
+                          : t('adminConsole.mailWaiting')}
+                      </span>
+                      {m.lastError && <span className={s.deliveryError}>{m.lastError}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className={s.actions}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={retry.isPending}
+                  onClick={() =>
+                    retry.mutate(undefined, {
+                      onSuccess: () => toast.info(t('adminConsole.mailRetryQueued')),
+                      onError: (err) => toast.error(err.message),
+                    })
+                  }
+                >
+                  {t('adminConsole.mailRetryNow')}
+                </Button>
+              </div>
+            </>
+          )}
+
+          <h3 className={s.subsectionTitle}>{t('adminConsole.mailRecent')}</h3>
+          {data.mailRecent.length === 0 ? (
+            <p className="muted small">{t('adminConsole.deliveriesNone')}</p>
+          ) : (
+            <ul className={s.deliveryList}>
+              {data.mailRecent.slice(0, 15).map((m, i) => (
+                <li key={i} className={s.deliveryRow}>
+                  <span className={m.ok ? s.dotOk : s.dotFail} aria-hidden />
+                  <span className={s.deliveryMain}>
+                    <span className={s.deliverySubject}>{m.subject}</span>
+                    <span className="muted small">
+                      {m.to} · {m.ok ? t('adminConsole.deliveredOk') : t('adminConsole.deliveredFail')} ·{' '}
+                      {timeAgo(m.at)}
+                    </span>
+                    {m.error && <span className={s.deliveryError}>{m.error}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <h3 className={s.subsectionTitle}>{t('adminConsole.webhookRecent')}</h3>
+          {data.webhooks.length === 0 ? (
+            <p className="muted small">{t('adminConsole.deliveriesNone')}</p>
+          ) : (
+            <ul className={s.deliveryList}>
+              {data.webhooks.slice(0, 15).map((w, i) => (
+                <li key={i} className={s.deliveryRow}>
+                  <span className={w.ok ? s.dotOk : s.dotFail} aria-hidden />
+                  <span className={s.deliveryMain}>
+                    <span className={s.deliverySubject}>
+                      <code>{w.event}</code> → {w.host}
+                    </span>
+                    <span className="muted small">
+                      {w.ok ? t('adminConsole.deliveredOk') : t('adminConsole.deliveredFail')} ·{' '}
+                      {timeAgo(w.at)}
+                      {w.attempts > 1 && <> · {t('adminConsole.attempts', { n: w.attempts })}</>}
+                    </span>
+                    {w.error && <span className={s.deliveryError}>{w.error}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
+function ApiTokensCard() {
+  const t = useT()
+  const { data, isPending, isError } = useQuery(apiTokensQuery)
+  const create = useCreateApiToken()
+  const revoke = useRevokeApiToken()
+  const [name, setName] = useState('')
+  const [scope, setScope] = useState<'read' | 'write'>('read')
+  const [fresh, setFresh] = useState<{ name: string; token: string } | null>(null)
+  const [confirmId, setConfirmId] = useState<number | null>(null)
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+
+  function onCreate(e: FormEvent) {
+    e.preventDefault()
+    if (!name.trim() || create.isPending) return
+    create.mutate(
+      { name: name.trim(), scope },
+      {
+        onSuccess: (tok) => {
+          setFresh({ name: tok.name, token: tok.token })
+          setName('')
+        },
+        onError: (err) => toast.error(err.message),
+      },
+    )
+  }
+
+  return (
+    <section id="api" className={s.card} tabIndex={-1} aria-labelledby="api-title">
+      <h2 id="api-title" className={s.sectionTitle}>{t('adminConsole.api')}</h2>
+      <p className="muted small">{t('adminConsole.apiHint')}</p>
+
+      {fresh && (
+        <div className={s.tokenReveal} role="status">
+          <p className="small">
+            <strong>{t('adminConsole.apiCopyNow', { name: fresh.name })}</strong>
+          </p>
+          <CopySnippet value={fresh.token} />
+          <p className="muted small">{t('adminConsole.apiExample')}</p>
+          <CopySnippet value={`curl -H "Authorization: Bearer ${fresh.token}" ${origin}/api/posts?sort=top`} />
+          <div className={s.actions}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setFresh(null)}>
+              {t('adminConsole.apiDone')}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <form className={s.tokenForm} onSubmit={onCreate}>
+        <Input
+          aria-label={t('adminConsole.apiName')}
+          placeholder={t('adminConsole.apiNamePlaceholder')}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={60}
+        />
+        <select
+          className={`${fieldClass} ${s.tokenScope}`}
+          aria-label={t('adminConsole.apiScope')}
+          value={scope}
+          onChange={(e) => setScope(e.target.value as 'read' | 'write')}
+        >
+          <option value="read">{t('adminConsole.apiScopeRead')}</option>
+          <option value="write">{t('adminConsole.apiScopeWrite')}</option>
+        </select>
+        <Button type="submit" loading={create.isPending} disabled={!name.trim()}>
+          {t('adminConsole.apiCreate')}
+        </Button>
+      </form>
+
+      {isPending ? (
+        <p className="muted small">{t('common.loading')}</p>
+      ) : isError ? (
+        <p className="error-text small">{t('error.unknown')}</p>
+      ) : data.tokens.length === 0 ? (
+        <p className="muted small">{t('adminConsole.apiNone')}</p>
+      ) : (
+        <ul className={s.deliveryList}>
+          {data.tokens.map((tok) => (
+            <li key={tok.id} className={s.deliveryRow}>
+              <span className={s.deliveryMain}>
+                <span className={s.deliverySubject}>
+                  {tok.name} <code className="muted">{tok.prefix}…</code>
+                </span>
+                <span className="muted small">
+                  {tok.scope === 'write' ? t('adminConsole.apiScopeWrite') : t('adminConsole.apiScopeRead')} ·{' '}
+                  {tok.createdBy} ·{' '}
+                  {tok.lastUsedAt
+                    ? t('adminConsole.apiLastUsed', { when: timeAgo(tok.lastUsedAt) })
+                    : t('adminConsole.apiNeverUsed')}
+                </span>
+              </span>
+              <span className={s.tokenActions}>
+                {confirmId === tok.id ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      loading={revoke.isPending}
+                      onClick={() =>
+                        revoke.mutate(tok.id, {
+                          onSuccess: () => {
+                            setConfirmId(null)
+                            toast.info(t('adminConsole.apiRevoked'))
+                          },
+                          onError: (err) => toast.error(err.message),
+                        })
+                      }
+                    >
+                      {t('adminConsole.apiRevokeConfirm')}
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmId(null)}>
+                      {t('comment.cancel')}
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setConfirmId(tok.id)}
+                    aria-label={t('adminConsole.apiRevokeAria', { name: tok.name })}
+                  >
+                    {t('adminConsole.apiRevoke')}
+                  </Button>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
 }
 
 function ImportCard({ statuses }: { statuses: StatusDef[] }) {

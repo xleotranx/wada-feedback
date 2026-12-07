@@ -52,18 +52,20 @@ func statusLabel(l lang, k StatusKind) string {
 }
 
 // signInEmail is the magic-link email copy in the language the link was requested in.
-func signInEmail(l lang, site, link string) (subject, body string) {
+func signInEmail(l lang, site, link, code string) (subject, body string) {
 	minutes := int(LoginTokenTTL / time.Minute)
 	if l == langVI {
 		return "Liên kết đăng nhập cho " + site,
 			fmt.Sprintf("Xin chào!\n\nNhấn liên kết dưới đây để đăng nhập vào %s:\n\n%s\n\n"+
-				"Liên kết chỉ dùng được một lần và hết hạn sau %d phút.\n"+
-				"Nếu bạn không yêu cầu, hãy bỏ qua email này.\n", site, link, minutes)
+				"Hoặc nhập mã này trên trang đăng nhập: %s\n\n"+
+				"Liên kết và mã chỉ dùng được một lần, trên trình duyệt bạn đã yêu cầu, và hết hạn sau %d phút.\n"+
+				"Nếu bạn không yêu cầu, hãy bỏ qua email này.\n", site, link, code, minutes)
 	}
 	return "Your sign-in link for " + site,
 		fmt.Sprintf("Hi!\n\nClick the link below to sign in to %s:\n\n%s\n\n"+
-			"The link works once and expires in %d minutes.\n"+
-			"If you didn't ask for it, you can safely ignore this email.\n", site, link, minutes)
+			"Or enter this code on the sign-in page: %s\n\n"+
+			"The link and code work once, in the browser you asked from, and expire in %d minutes.\n"+
+			"If you didn't ask for it, you can safely ignore this email.\n", site, link, code, minutes)
 }
 
 // statusEmail is the status-change notification in each recipient's own language.

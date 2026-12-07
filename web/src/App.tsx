@@ -1,17 +1,20 @@
-import { QueryErrorResetBoundary, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { QueryErrorResetBoundary, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { Component, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import { Link, Redirect, Route, Switch, useLocation } from 'wouter'
 import { ApiError } from './api/client'
 import { meQuery } from './api/queries'
+import { applyBrand } from './brand'
 import { saveEmbedToken } from './embedAuth'
 import { Button, buttonClass } from './components/Button'
 import { EmptyState } from './components/EmptyState'
 import { Header } from './components/Header'
+import { PendingVote } from './components/PendingVote'
 import { ToastHost } from './components/Toast'
 import { t, useT } from './i18n'
 import { buildUrl, rememberReturnPath, useDocumentTitle } from './router'
 import { Board } from './routes/index'
 import { AdminPage } from './routes/admin'
+import { InsightsPage } from './routes/insights'
 import { ChangelogPage } from './routes/changelog'
 import { EmbedPage } from './routes/embed'
 import { EmbedAuth } from './routes/embed-auth'
@@ -93,6 +96,7 @@ export function App() {
                   <Route path="/changelog">{() => <PrivateGate><ChangelogPage /></PrivateGate>}</Route>
                   <Route path="/notifications">{() => <PrivateGate><NotificationsPage /></PrivateGate>}</Route>
                   <Route path="/admin" component={TriagePage} />
+                  <Route path="/admin/insights" component={InsightsPage} />
                   <Route path="/admin/settings" component={AdminPage} />
                   <Route path="/embed" component={EmbedPage} />
                   <Route path="/embed-auth" component={EmbedAuth} />
@@ -109,8 +113,18 @@ export function App() {
         </QueryErrorResetBoundary>
       </main>
       <ToastHost />
+      {!isEmbed && <PendingVote />}
+      <BrandStyle />
     </>
   )
+}
+
+/** Applies the workspace accent colour from settings to the theme tokens. */
+function BrandStyle() {
+  const { data: me } = useQuery(meQuery)
+  const accent = me?.site?.accentColor
+  useEffect(() => applyBrand(accent), [accent])
+  return null
 }
 
 function PrivateGate({ children }: { children: ReactNode }) {

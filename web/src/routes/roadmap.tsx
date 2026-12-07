@@ -10,7 +10,7 @@ import { ChevronDownIcon, CommentIcon, PlusIcon, SparkleIcon } from '../componen
 import { StatusBadge } from '../components/StatusBadge'
 import { toast } from '../components/Toast'
 import { VoteButton } from '../components/VoteButton'
-import { postParam } from '../components/text'
+import { plainText, postParam } from '../components/text'
 import { useT } from '../i18n'
 import { buildUrl, useDocumentTitle } from '../router'
 import s from './roadmap.module.css'
@@ -136,6 +136,7 @@ function RoadmapBoard() {
                         </div>
                         <VoteButton post={p} showLabel={false} />
                       </div>
+                      {p.response && <ResponsePreview text={p.response} />}
                       {canMove && <MoveControl post={p} statuses={statuses} />}
                     </article>
                   ))
@@ -150,7 +151,45 @@ function RoadmapBoard() {
           ))}
         </div>
       )}
+
+      {data.declined && data.declined.length > 0 && (
+        <details className={s.declined}>
+          <summary className={s.declinedHead}>
+            <ChevronDownIcon size={13} className={s.declinedChevron} />
+            <span>{t('roadmap.notPlanned')}</span>
+            <span className={s.count}>{data.counts?.declined ?? data.declined.length}</span>
+          </summary>
+          <p className={`${s.declinedLead} small muted`}>{t('roadmap.notPlannedLead')}</p>
+          <ul className={s.declinedList}>
+            {data.declined.map((p) => (
+              <li key={p.id} className={s.declinedItem}>
+                <Link href={`/p/${postParam(p)}`} className={s.title}>
+                  {p.title}
+                </Link>
+                {p.response && <ResponsePreview text={p.response} />}
+              </li>
+            ))}
+          </ul>
+          {(data.counts?.declined ?? 0) > data.declined.length && (
+            <Link href={buildUrl('/', { statusKind: 'declined', sort: 'new' })} className={s.seeAll}>
+              {t('roadmap.allNotPlanned')}
+            </Link>
+          )}
+        </details>
+      )}
     </div>
+  )
+}
+
+/** The team's official response, clamped to a couple of lines on the card. */
+function ResponsePreview({ text }: { text: string }) {
+  const t = useT()
+  return (
+    <p className={s.response}>
+      <SparkleIcon size={12} className={s.responseIcon} />
+      <span className="visually-hidden">{t('roadmap.teamSays')} </span>
+      <span>{plainText(text)}</span>
+    </p>
   )
 }
 

@@ -8,7 +8,9 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"math/big"
 	"net/mail"
 	"net/url"
 	"strconv"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	mailer "wada-feedback/internal/mail"
+	"wada-feedback/internal/store"
 	"wada-feedback/internal/store/db"
 )
 
@@ -25,6 +28,8 @@ const (
 	SessionMaxAge     = 90 * 24 * time.Hour // absolute cap, even for active sessions
 	sessionRefreshAge = 24 * time.Hour      // extend the sliding session at most once a day
 	maxLinksPerEmail  = 3                   // per LoginTokenTTL window
+	loginCodeTries    = 5                   // wrong guesses before one code stops working
+	loginCodeDayTries = 20                  // wrong guesses per email per day, across codes
 	maxNameLen        = 50
 )
 
@@ -35,6 +40,21 @@ func newToken() string {
 		panic(err) // crypto/rand never fails on supported platforms
 	}
 	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// newLoginCode returns a uniformly random 6-digit code.
+func newLoginCode() string {
+	n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	if err != nil {
+		panic(err)
+	}
+	return fmt.Sprintf("%06d", n.Int64())
+}
+
+// codeHash binds a sign-in code to its login token, so equal codes on
+// different tokens hash differently.
+func (s *Service) codeHash(tokenHash, code string) string {
+	return s.hashToken("signin-code:" + tokenHash + ":" + code)
 }
 
 // hashToken stores only a keyed hash of tokens, never the raw value.
@@ -106,10 +126,16 @@ func (s *Service) RequestLink(ctx context.Context, rawEmail, redirect, locale st
 			return "", err
 		}
 	}
-	intent, token := newToken(), newToken()
+	intent, token, code := newToken(), newToken(), newLoginCode()
+	tokenHash := s.hashToken(token)
 	if err := s.store.CreateLoginToken(ctx, db.CreateLoginTokenParams{
-		TokenHash: s.hashToken(token), Email: email, ExpiresAt: now.Add(LoginTokenTTL).Unix(),
+		TokenHash: tokenHash, Email: email, ExpiresAt: now.Add(LoginTokenTTL).Unix(),
 		Lang: string(l), IntentHash: sql.NullString{String: s.hashToken(intent), Valid: true},
+	}); err != nil {
+		return "", err
+	}
+	if err := s.store.SetLoginCode(ctx, db.SetLoginCodeParams{
+		TokenHash: tokenHash, CodeHash: sql.NullString{String: s.codeHash(tokenHash, code), Valid: true},
 	}); err != nil {
 		return "", err
 	}
@@ -120,7 +146,7 @@ func (s *Service) RequestLink(ctx context.Context, rawEmail, redirect, locale st
 	// The token lives in the fragment, so it never reaches server/proxy logs,
 	// and mail scanners that do not run JS cannot burn the link.
 	link := s.opts.BaseURL + "/signin/check#" + q.Encode()
-	subject, body := signInEmail(l, s.SiteNameCtx(ctx), link)
+	subject, body := signInEmail(l, s.SiteNameCtx(ctx), link, code)
 	if err := s.mail.Send(ctx, mailer.Message{To: email, Subject: subject, Body: body}); err != nil {
 		return "", err
 	}
@@ -145,10 +171,45 @@ func (s *Service) VerifyLink(ctx context.Context, token, intent string) (session
 	if token == "" || intent == "" {
 		return "", nil, false, ErrInvalidLink
 	}
+	return s.signInWithToken(ctx, s.hashToken(token), intent)
+}
+
+// VerifyCode signs in with the 6-digit code from the sign-in email. Like the
+// link, it only works in the browser that asked for it (the intent cookie).
+func (s *Service) VerifyCode(ctx context.Context, rawEmail, code, intent string) (sessionToken string, user *User, isNew bool, err error) {
+	email, err := normalizeEmail(rawEmail)
+	code = strings.Join(strings.Fields(code), "")
+	if err != nil || intent == "" || len(code) != 6 {
+		return "", nil, false, ErrInvalidCode
+	}
+	for _, r := range code {
+		if r < '0' || r > '9' {
+			return "", nil, false, ErrInvalidCode
+		}
+	}
+	tokenHash, err := s.store.CheckLoginCode(ctx, email, s.hashToken(intent), s.Now().Unix(), store.CodeLimits{
+		PerCode: loginCodeTries, PerEmail: loginCodeDayTries, EmailWindow: int64(24 * time.Hour / time.Second),
+	}, func(tokenHash, stored string) bool {
+		return hmac.Equal([]byte(stored), []byte(s.codeHash(tokenHash, code)))
+	})
+	if errors.Is(err, store.ErrCodeLocked) {
+		return "", nil, false, ErrCodeLocked
+	}
+	if err != nil {
+		return "", nil, false, err
+	}
+	if tokenHash == "" {
+		return "", nil, false, ErrInvalidCode
+	}
+	return s.signInWithToken(ctx, tokenHash, intent)
+}
+
+// signInWithToken consumes a login token (by its hash) and starts a session.
+func (s *Service) signInWithToken(ctx context.Context, tokenHash, intent string) (sessionToken string, user *User, isNew bool, err error) {
 	now := s.Now()
 	err = s.store.Tx(ctx, func(q *db.Queries) error {
 		tok, err := q.UseLoginToken(ctx, db.UseLoginTokenParams{
-			TokenHash: s.hashToken(token), Now: nullInt(now.Unix()),
+			TokenHash: tokenHash, Now: nullInt(now.Unix()),
 			IntentHash: sql.NullString{String: s.hashToken(intent), Valid: true},
 		})
 		if isNoRows(err) {
@@ -335,6 +396,9 @@ func (s *Service) Cleanup(ctx context.Context) error {
 	if err := s.store.DeleteOldLoginTokens(ctx, now-int64(24*time.Hour/time.Second)); err != nil {
 		return err
 	}
+	if err := s.store.DeleteOldLoginCodeFailures(ctx, now-int64(24*time.Hour/time.Second)); err != nil {
+		return err
+	}
 	if err := s.cleanupOrphanAttachments(ctx); err != nil {
 		return err
 	}
@@ -366,7 +430,7 @@ func (s *Service) ListUsers(ctx context.Context, admin *User) ([]AdminUser, erro
 		out[i] = AdminUser{
 			ID:        r.ID,
 			Email:     r.Email,
-			Name:      displayName(r.Name),
+			Name:      r.Name, // admin-only list: the UI falls back to the email, not "Anonymous"
 			IsAdmin:   r.Role == "admin",
 			CreatedAt: unix(r.CreatedAt),
 		}

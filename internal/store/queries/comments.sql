@@ -27,3 +27,6 @@ WHERE u.notify_status = 1
 -- name: ImportComment :one
 INSERT INTO comments (post_id, author_id, body, created_at) VALUES (?, ?, ?, ?)
 RETURNING id;
+
+-- name: EditComment :exec
+UPDATE comments SET body = @body, edited_at = @edited_at WHERE id = @id;

@@ -1,30 +1,33 @@
 import { Link, useLocation } from 'wouter'
-import { useT } from '../i18n'
+import { useT, type MessageKey } from '../i18n'
 import s from './AdminTabs.module.css'
 
-/** The two real destinations in the admin area, shown on both pages. */
+const TABS: Array<{ href: string; label: MessageKey }> = [
+  { href: '/admin', label: 'triage.pageTitle' },
+  { href: '/admin/insights', label: 'insights.pageTitle' },
+  { href: '/admin/settings', label: 'adminConsole.pageTitle' },
+]
+
+/** The destinations in the admin area, shown on every admin page. */
 export function AdminTabs() {
   const t = useT()
   const [location] = useLocation()
-  const triage = location === '/admin'
-  const workspace = location === '/admin/settings'
 
   return (
     <nav className={s.tabs} aria-label={t('adminConsole.tabs')}>
-      <Link
-        href="/admin"
-        className={`${s.tab} ${triage ? s.active : ''}`}
-        aria-current={triage ? 'page' : undefined}
-      >
-        {t('triage.pageTitle')}
-      </Link>
-      <Link
-        href="/admin/settings"
-        className={`${s.tab} ${workspace ? s.active : ''}`}
-        aria-current={workspace ? 'page' : undefined}
-      >
-        {t('adminConsole.pageTitle')}
-      </Link>
+      {TABS.map((tab) => {
+        const active = location === tab.href
+        return (
+          <Link
+            key={tab.href}
+            href={tab.href}
+            className={`${s.tab} ${active ? s.active : ''}`}
+            aria-current={active ? 'page' : undefined}
+          >
+            {t(tab.label)}
+          </Link>
+        )
+      })}
     </nav>
   )
 }

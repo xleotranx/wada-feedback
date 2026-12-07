@@ -10,6 +10,10 @@ import { api, ApiError } from './client'
 import type { Lang } from '../i18n'
 import type {
   Activity,
+  ApiToken,
+  CreatedApiToken,
+  Deliveries,
+  Insights,
   AdminSettings,
   AdminUser,
   Attachment,
@@ -103,6 +107,11 @@ export const notificationsQuery = infiniteQueryOptions({
 export const activityQuery = queryOptions({
   queryKey: ['activity'],
   queryFn: () => api.get<Activity>('/me/activity'),
+})
+
+export const insightsQuery = queryOptions({
+  queryKey: ['admin', 'insights'],
+  queryFn: () => api.get<Insights>('/admin/insights'),
 })
 
 export const triageBucketQuery = (bucket: TriageBucketKey) =>
@@ -321,6 +330,26 @@ export function useCreateComment(postId: number) {
   })
 }
 
+export function useEditComment(postId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: string }) => api.patch<Comment>(`/comments/${id}`, { body }),
+    onSuccess: (next) => {
+      qc.setQueryData<InfiniteData<CommentPage>>(['comments', postId], (data) =>
+        data
+          ? {
+              ...data,
+              pages: data.pages.map((page) => ({
+                ...page,
+                comments: page.comments.map((c) => (c.id === next.id ? next : c)),
+              })),
+            }
+          : data,
+      )
+    },
+  })
+}
+
 export function useDeleteComment(postId: number) {
   const qc = useQueryClient()
   return useMutation({
@@ -425,6 +454,69 @@ export function useUpdateAdminSettings() {
         void qc.invalidateQueries({ queryKey: ['admin', 'settings'] })
       }
     },
+  })
+}
+
+export const deliveriesQuery = queryOptions({
+  queryKey: ['admin', 'deliveries'],
+  queryFn: () => api.get<Deliveries>('/admin/deliveries'),
+})
+
+export function useRetryMail() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<{ retried: number }>('/admin/deliveries/retry-mail'),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'deliveries'] }),
+  })
+}
+
+export function useSendDigestPreview() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<{ ok: boolean }>('/admin/digest/preview'),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'deliveries'] }),
+  })
+}
+
+/** Sign in with the 6-digit code from the email; returns where to go next. */
+export function useVerifyCode() {
+  return useMutation({
+    mutationFn: (input: { email: string; code: string; redirect: string }) =>
+      api.post<{ redirect: string }>('/auth/verify-code', input),
+  })
+}
+
+export function useSetLogo() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (file: File | null) =>
+      file ? api.upload<AdminSettings>('/admin/logo', file) : api.del<AdminSettings>('/admin/logo'),
+    onSuccess: (st) => {
+      qc.setQueryData(['admin', 'settings'], st)
+      qc.invalidateQueries({ queryKey: ['me'] })
+    },
+  })
+}
+
+export const apiTokensQuery = queryOptions({
+  queryKey: ['admin', 'api-tokens'],
+  queryFn: () => api.get<{ tokens: ApiToken[] }>('/admin/api-tokens'),
+})
+
+export function useCreateApiToken() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { name: string; scope: 'read' | 'write' }) =>
+      api.post<CreatedApiToken>('/admin/api-tokens', input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'api-tokens'] }),
+  })
+}
+
+export function useRevokeApiToken() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api.del<void>(`/admin/api-tokens/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'api-tokens'] }),
   })
 }
 
@@ -536,6 +628,21 @@ export function useSetUserRole() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin', 'users'] })
       qc.invalidateQueries({ queryKey: ['me'] })
+    },
+  })
+}
+
+/** Admin: move several ideas to one status; each is notified like a single save. */
+export function useBulkSetStatus() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { ids: number[]; status: string }) =>
+      api.post<{ updated: number[]; failed: number[]; notified: number }>('/admin/posts/bulk-status', body),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['admin', 'triage'] })
+      void qc.invalidateQueries({ queryKey: ['posts'] })
+      void qc.invalidateQueries({ queryKey: ['post'] })
+      void qc.invalidateQueries({ queryKey: ['roadmap'] })
     },
   })
 }

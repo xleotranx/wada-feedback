@@ -1,18 +1,19 @@
 import { useInfiniteQuery, useQuery, useSuspenseInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link, Redirect } from 'wouter'
-import { commentsQuery, meQuery, postQuery, triageBucketQuery } from '../api/queries'
-import type { Category, StatusDef } from '../api/types'
+import { commentsQuery, meQuery, postQuery, postsQuery, triageBucketQuery, useBulkSetStatus } from '../api/queries'
+import { DEFAULT_STATUSES, type Category, type Post, type StatusDef } from '../api/types'
 import { AdminActions } from '../components/AdminActions'
 import { AdminTabs } from '../components/AdminTabs'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
-import { ArrowLeftIcon, ChevronDownIcon, CommentIcon, SparkleIcon, TriangleUpIcon, XIcon } from '../components/Icons'
+import { ArrowLeftIcon, ChevronDownIcon, CommentIcon, SearchIcon, SparkleIcon, TriangleUpIcon, XIcon } from '../components/Icons'
 import { ImageGallery } from '../components/ImageGallery'
 import { Markdown } from '../components/Markdown'
 import { lockPageScroll } from '../components/scrollLock'
 import { StatusBadge } from '../components/StatusBadge'
+import { toast } from '../components/Toast'
 import { postParam, timeAgo } from '../components/text'
 import { useT } from '../i18n'
 import { buildUrl, useDocumentTitle, useSearchParams } from '../router'
@@ -92,9 +93,59 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
   const adminDirty = useRef(false)
   const closeRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLElement>(null)
-  const currentQuery = queries[bucket]
-  const currentPosts = currentQuery.data.pages.flatMap((page) => page.posts)
-  const currentCount = currentQuery.data.pages[0]?.count ?? 0
+  const [searchText, setSearchText] = useState('')
+  const [q, setQ] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setQ(searchText.trim()), 250)
+    return () => clearTimeout(timer)
+  }, [searchText])
+  // Searching covers every idea (the board's full-text search), not only the bucket.
+  const searchQuery = useInfiniteQuery({ ...postsQuery({ q, sort: 'new' }), enabled: q !== '' })
+  const searching = q !== ''
+  const searchPosts = searchQuery.data?.pages.flatMap((page) => page.posts) ?? []
+
+  const bucketQuery = queries[bucket]
+  const currentPosts: Post[] = searching ? searchPosts : bucketQuery.data.pages.flatMap((page) => page.posts)
+  const currentCount = searching ? searchPosts.length : (bucketQuery.data.pages[0]?.count ?? 0)
+  const currentQuery = searching ? searchQuery : bucketQuery
+
+  // Multi-select for bulk status changes. Ids that leave the list drop out.
+  const [selected, setSelected] = useState<Set<number>>(new Set())
+  const visibleIds = currentPosts.map((p) => p.id)
+  const selectedVisible = visibleIds.filter((id) => selected.has(id))
+  const allSelected = visibleIds.length > 0 && selectedVisible.length === visibleIds.length
+  function toggleSelected(id: number) {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+  function toggleAll() {
+    setSelected(allSelected ? new Set() : new Set(visibleIds))
+  }
+  const statusOptions = statuses.length ? statuses : DEFAULT_STATUSES
+  const [bulkStatus, setBulkStatus] = useState('')
+  const bulk = useBulkSetStatus()
+  function applyBulk(ids: number[], status: string) {
+    bulk.mutate(
+      { ids, status },
+      {
+        onSuccess: (res) => {
+          setSelected(new Set())
+          setBulkStatus('')
+          toast.info(
+            res.failed.length
+              ? t('triage.bulkPartial', { n: res.updated.length, failed: res.failed.length })
+              : t('triage.bulkDone', { n: res.updated.length, notified: res.notified }),
+          )
+        },
+        onError: (e) => toast.error(e.message),
+      },
+    )
+  }
+
   const total = counts.new + counts.needsReply + counts.stale + counts.ready
   const activeId = detailOpen ? selectedId : null
 
@@ -119,6 +170,9 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
 
   function chooseBucket(next: BucketKey) {
     if (!canDiscard()) return
+    setSelected(new Set())
+    setSearchText('')
+    setQ('')
     setBucket(next)
     setSelectedId(null)
     setDetailOpen(false)
@@ -172,6 +226,31 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
     setSelectedId(next)
     syncUrl(bucket, next)
   }
+
+  // Keyboard: j/k move through the list — the selection when the panel is
+  // open, the focused row otherwise. Never while typing.
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.key !== 'j' && e.key !== 'k') || e.metaKey || e.ctrlKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
+      const ids = currentPosts.map((p) => p.id)
+      if (ids.length === 0) return
+      const step = e.key === 'j' ? 1 : -1
+      e.preventDefault()
+      if (detailOpen && selectedId !== null) {
+        const next = ids[ids.indexOf(selectedId) + step]
+        if (next !== undefined) selectPost(next)
+        return
+      }
+      const rows = [...document.querySelectorAll<HTMLElement>('[data-post-id]')]
+      const at = rows.findIndex((el) => el === document.activeElement)
+      const next = rows[at === -1 ? (step > 0 ? 0 : rows.length - 1) : at + step]
+      next?.focus()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  })
 
   useEffect(() => {
     if (!detailOpen) return
@@ -246,19 +325,85 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
             ))}
           </div>
 
-          {currentCount > 0 && (
-            <div className={s.queueStatus}>
-              <span className="small muted">
-                {t('triage.showingLatest', { shown: currentPosts.length, total: currentCount })}
-              </span>
+          <div className={s.queueStatus}>
+            <span className="small muted" role="status">
+              {searching
+                ? searchQuery.isPending
+                  ? t('common.loading')
+                  : t('triage.searchResults', { n: currentPosts.length })
+                : currentCount > 0 && t('triage.showingLatest', { shown: currentPosts.length, total: currentCount })}
+            </span>
+            <label className={s.search}>
+              <SearchIcon size={14} />
+              <span className="visually-hidden">{t('triage.searchLabel')}</span>
+              <input
+                type="search"
+                value={searchText}
+                placeholder={t('triage.searchPlaceholder')}
+                onChange={(e) => setSearchText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape' && searchText) {
+                    e.stopPropagation()
+                    setSearchText('')
+                  }
+                }}
+              />
+            </label>
+          </div>
+
+          {selectedVisible.length > 0 && (
+            <div className={s.bulkBar} role="region" aria-label={t('triage.bulkRegion')}>
+              <span className={s.bulkCount}>{t('triage.selected', { n: selectedVisible.length })}</span>
+              <select
+                className={s.bulkSelect}
+                value={bulkStatus}
+                aria-label={t('triage.bulkStatus')}
+                onChange={(e) => setBulkStatus(e.target.value)}
+              >
+                <option value="">{t('triage.bulkChoose')}</option>
+                {statusOptions.map((st) => (
+                  <option key={st.slug} value={st.slug}>
+                    {st.name.trim() || t(`status.${st.kind}`)}
+                  </option>
+                ))}
+              </select>
+              <Button
+                type="button"
+                size="sm"
+                disabled={!bulkStatus}
+                loading={bulk.isPending}
+                onClick={() => {
+                  const target = statusOptions.find((st) => st.slug === bulkStatus)
+                  const name = target?.name.trim() || (target ? t(`status.${target.kind}`) : bulkStatus)
+                  if (typeof window.confirm === 'function' &&
+                    !window.confirm(t('triage.bulkConfirm', { n: selectedVisible.length, status: name }))) return
+                  applyBulk(selectedVisible, bulkStatus)
+                }}
+              >
+                {t('triage.bulkApply')}
+              </Button>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
+                {t('triage.bulkClear')}
+              </Button>
             </div>
           )}
 
           <section className={s.queue} aria-label={t(bucketLabel(bucket))}>
             {currentPosts.length === 0 ? (
-              <p className={`${s.empty} muted small`}>{t('triage.bucketEmpty')}</p>
+              <p className={`${s.empty} muted small`}>
+                {searching ? (searchQuery.isPending ? '' : t('triage.searchEmpty')) : t('triage.bucketEmpty')}
+              </p>
             ) : (
               <div className={s.list}>
+                <div className={s.rowWrap}>
+                <label className={s.check}>
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={toggleAll}
+                    aria-label={t('triage.selectAll')}
+                  />
+                </label>
                 <div className={s.listHead} aria-hidden="true">
                   <span>{t('triage.colIdea')}</span>
                   <span>{t('triage.colStatus')}</span>
@@ -267,9 +412,18 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
                   <span>{t('triage.colAge')}</span>
                   <span />
                 </div>
+                </div>
                 {currentPosts.map((p) => (
+                  <div key={p.id} className={s.rowWrap}>
+                  <label className={s.check}>
+                    <input
+                      type="checkbox"
+                      checked={selected.has(p.id)}
+                      onChange={() => toggleSelected(p.id)}
+                      aria-label={t('triage.selectIdea', { title: p.title })}
+                    />
+                  </label>
                   <button
-                    key={p.id}
                     type="button"
                     data-post-id={p.id}
                     className={`${s.row} ${p.id === activeId ? s.rowActive : ''}`}
@@ -295,8 +449,9 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
                     </span>
                     <ChevronDownIcon size={14} className={s.rowChevron} />
                   </button>
+                  </div>
                 ))}
-                {currentQuery.hasNextPage && currentCount > currentPosts.length && (
+                {currentQuery.hasNextPage && (searching || currentCount > currentPosts.length) && (
                   <div className={s.loadMoreRow}>
                     {currentQuery.isFetchNextPageError && (
                       <span className="error-text small" role="alert">
@@ -317,6 +472,7 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
               </div>
             )}
           </section>
+          <p className={`${s.keysHint} small muted`}>{t('triage.keysHint')}</p>
 
           {detailOpen && activeId && (
             <>

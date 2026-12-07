@@ -8,6 +8,18 @@ import (
 	"database/sql"
 )
 
+type ApiToken struct {
+	ID         int64
+	Name       string
+	TokenHash  string
+	Prefix     string
+	Scope      string
+	UserID     int64
+	CreatedAt  int64
+	LastUsedAt sql.NullInt64
+	RevokedAt  sql.NullInt64
+}
+
 type Attachment struct {
 	ID         int64
 	PostID     sql.NullInt64
@@ -36,16 +48,25 @@ type Comment struct {
 	AuthorID  int64
 	Body      string
 	CreatedAt int64
+	EditedAt  sql.NullInt64
+}
+
+type LoginCodeFailure struct {
+	Email       string
+	Failures    int64
+	WindowStart int64
 }
 
 type LoginToken struct {
-	TokenHash  string
-	Email      string
-	ExpiresAt  int64
-	UsedAt     sql.NullInt64
-	CreatedAt  int64
-	Lang       string
-	IntentHash sql.NullString
+	TokenHash    string
+	Email        string
+	ExpiresAt    int64
+	UsedAt       sql.NullInt64
+	CreatedAt    int64
+	Lang         string
+	IntentHash   sql.NullString
+	CodeHash     sql.NullString
+	CodeAttempts int64
 }
 
 type MailOutbox struct {

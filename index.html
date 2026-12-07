@@ -45,20 +45,23 @@ try {
   --accent-contrast: #ffffff;
   --accent-soft: #eef2ff;
   --accent-border: rgba(79, 70, 229, 0.28);
+  --glow: rgba(99, 102, 241, 0.16);
   --s-open: #4b5563;      --s-open-bg: #f3f4f6;
   --s-planned: #6d28d9;   --s-planned-bg: #f5f3ff;
   --s-progress: #b45309;  --s-progress-bg: #fef3c7;
   --s-done: #15803d;      --s-done-bg: #ecfdf5;
   --font: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --fs-xs: 0.75rem;
   --fs-sm: 0.84375rem;
   --fs-md: 0.9375rem;
   --fs-lg: 1.125rem;
+  --fs-xl: 1.5rem;
   --sp-1: 4px;  --sp-2: 8px;  --sp-3: 12px; --sp-4: 16px;
   --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px;
-  --sp-12: 48px; --sp-16: 64px;
+  --sp-12: 48px; --sp-16: 64px; --sp-20: 80px;
   --radius-xs: 4px; --radius-sm: 6px; --radius: 8px;
-  --radius-lg: 12px; --radius-pill: 999px;
+  --radius-lg: 12px; --radius-xl: 16px; --radius-pill: 999px;
   --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 2px 6px rgba(15, 23, 42, 0.04);
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.03);
@@ -66,7 +69,7 @@ try {
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --dur-fast: 120ms;
   --content: 740px;
-  --content-wide: 1020px;
+  --content-wide: 1080px;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
@@ -90,6 +93,7 @@ try {
   --accent-contrast: #0b0c14;
   --accent-soft: rgba(129, 140, 248, 0.14);
   --accent-border: rgba(129, 140, 248, 0.32);
+  --glow: rgba(129, 140, 248, 0.14);
   --s-open: #a1a9b8;      --s-open-bg: rgba(161, 169, 184, 0.12);
   --s-planned: #c4b5fd;   --s-planned-bg: rgba(167, 139, 250, 0.14);
   --s-progress: #fbbf24;  --s-progress-bg: rgba(251, 191, 36, 0.14);
@@ -122,6 +126,7 @@ try {
     --accent-contrast: #0b0c14;
     --accent-soft: rgba(129, 140, 248, 0.14);
     --accent-border: rgba(129, 140, 248, 0.32);
+    --glow: rgba(129, 140, 248, 0.14);
     --s-open: #a1a9b8;      --s-open-bg: rgba(161, 169, 184, 0.12);
     --s-planned: #c4b5fd;   --s-planned-bg: rgba(167, 139, 250, 0.14);
     --s-progress: #fbbf24;  --s-progress-bg: rgba(251, 191, 36, 0.14);
@@ -133,7 +138,9 @@ try {
   }
 }
 
+/* ---- Base ------------------------------------------------------------------ */
 *, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
 body {
   margin: 0;
   background: var(--bg);
@@ -145,46 +152,65 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-h1, h2, h3, p, pre { margin: 0; }
+h1, h2, h3, p, pre, ol, ul { margin: 0; }
+ol, ul { padding: 0; list-style: none; }
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 2px; }
 button, input { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+code {
+  font-family: var(--mono);
+  font-size: 0.85em;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 1px 5px;
+}
+.skip {
+  position: absolute;
+  left: var(--sp-4);
+  top: -48px;
+  z-index: 20;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--ink-contrast);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.skip:focus { top: var(--sp-2); }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
 
 .container { max-width: var(--content); margin-inline: auto; padding-inline: var(--sp-5); }
 .container.wide { max-width: var(--content-wide); }
-.muted { color: var(--muted); }
-.small { font-size: var(--fs-sm); }
 
-/* ---- Site header ------------------------------------------------------- */
-.sitehead {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  background: var(--header-bg);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--border);
-}
-.sitehead .inner {
-  max-width: var(--content-wide);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  padding-block: var(--sp-3);
-}
-.brand {
+/* ---- Buttons --------------------------------------------------------------- */
+.btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--sp-2);
-  font-weight: 600;
+  height: 42px;
+  padding: 0 var(--sp-5);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
   font-size: var(--fs-md);
-  letter-spacing: -0.01em;
-  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform 80ms var(--ease);
 }
-.brand:hover { text-decoration: none; }
-.head-actions { display: flex; align-items: center; gap: var(--sp-2); }
+.btn:hover { text-decoration: none; }
+.btn:active { transform: translateY(1px); }
+.btn-primary { background: var(--ink); color: var(--ink-contrast); }
+.btn-primary:hover { background: var(--ink-hover); }
+.btn-ghost { background: var(--surface-elevated); border-color: var(--border-control); color: var(--text); }
+.btn-ghost:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+.btn-sm { height: 32px; padding: 0 var(--sp-3); font-size: var(--fs-sm); font-weight: 550; }
 .iconbtn {
   display: inline-flex;
   align-items: center;
@@ -199,74 +225,156 @@ button, input { font: inherit; color: inherit; }
   transition: border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .iconbtn:hover { border-color: var(--border-strong); color: var(--text); }
-.ghbtn {
+
+/* ---- Site header ----------------------------------------------------------- */
+.sitehead {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--header-bg);
+  backdrop-filter: saturate(1.4) blur(10px);
+  -webkit-backdrop-filter: saturate(1.4) blur(10px);
+  border-bottom: 1px solid transparent;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+.sitehead.scrolled { border-bottom-color: var(--border); }
+.sitehead .inner {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  padding-block: var(--sp-3);
+}
+.brand {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  height: 32px;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius);
-  background: var(--surface-elevated);
+  font-weight: 650;
+  letter-spacing: -0.01em;
   color: var(--text);
-  font-size: var(--fs-sm);
+}
+.brand:hover { text-decoration: none; }
+.sitenav { display: flex; gap: var(--sp-1); font-size: var(--fs-sm); }
+.sitenav a {
+  padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-weight: 500;
+}
+.sitenav a:hover { color: var(--text); background: var(--surface); text-decoration: none; }
+.head-actions { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; }
+
+/* ---- Hero ------------------------------------------------------------------ */
+.hero {
+  position: relative;
+  padding-block: var(--sp-16) var(--sp-20);
+  text-align: center;
+  isolation: isolate;
+}
+.hero::before {
+  /* soft glow + faint grid behind the headline */
+  content: '';
+  position: absolute;
+  inset: -80px 0 auto;
+  height: 720px;
+  z-index: -1;
+  background:
+    radial-gradient(600px 300px at 50% 0%, var(--glow), transparent 70%),
+    linear-gradient(var(--border) 1px, transparent 1px) 0 0 / 40px 40px,
+    linear-gradient(90deg, var(--border) 1px, transparent 1px) 0 0 / 40px 40px;
+  -webkit-mask-image: radial-gradient(700px 420px at 50% 10%, #000 30%, transparent 75%);
+  mask-image: radial-gradient(700px 420px at 50% 10%, #000 30%, transparent 75%);
+  pointer-events: none;
+}
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-xs);
+  color: var(--muted);
+  font-size: var(--fs-xs);
   font-weight: 550;
 }
-.ghbtn:hover { border-color: var(--border-strong); text-decoration: none; }
-
-/* ---- Hero --------------------------------------------------------------- */
-.hero { padding-block: var(--sp-12) var(--sp-16); text-align: center; }
+.eyebrow b {
+  padding: 1px var(--sp-2);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
 .hero h1 {
-  font-size: clamp(1.75rem, 5vw, 2.5rem);
-  line-height: 1.15;
-  letter-spacing: -0.028em;
-  font-weight: 650;
+  margin-top: var(--sp-5);
+  font-size: clamp(2rem, 6vw, 3.25rem);
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+  font-weight: 700;
   text-wrap: balance;
 }
+.hero h1 .hl {
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 55%, var(--s-done)));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
 .hero .sub {
-  margin: var(--sp-4) auto 0;
-  max-width: 56ch;
+  margin: var(--sp-5) auto 0;
+  max-width: 54ch;
   color: var(--muted);
+  font-size: clamp(1rem, 2vw, 1.0625rem);
   text-wrap: pretty;
 }
 .cta-row {
   display: flex;
   justify-content: center;
   gap: var(--sp-3);
-  margin-top: var(--sp-6);
+  margin-top: var(--sp-8);
   flex-wrap: wrap;
 }
-.btn {
-  display: inline-flex;
+.facts {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-5);
+  margin-top: var(--sp-6);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.facts li { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.facts svg { color: var(--s-done); flex-shrink: 0; }
+
+/* ---- The demo: the product itself, playable -------------------------------- */
+.demo-wrap { position: relative; margin: var(--sp-12) auto 0; max-width: 700px; }
+.demo-hint {
+  display: flex;
+  justify-content: center;
   align-items: center;
   gap: var(--sp-2);
-  height: 40px;
-  padding: 0 var(--sp-4);
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  font-size: var(--fs-md);
-  font-weight: 600;
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+  margin-bottom: var(--sp-3);
+  color: var(--subtle);
+  font-size: var(--fs-xs);
+  font-weight: 550;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
-.btn-primary { background: var(--ink); color: var(--ink-contrast); }
-.btn-primary:hover { background: var(--ink-hover); text-decoration: none; }
-.btn-ghost {
-  background: var(--surface-elevated);
-  border-color: var(--border-control);
-  color: var(--text);
+.demo-hint .pulse {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--s-done);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--s-done) 60%, transparent);
+  animation: pulse 2s infinite;
 }
-.btn-ghost:hover { border-color: var(--border-strong); text-decoration: none; }
-
-/* ---- The demo: the product itself, playable ----------------------------- */
+@keyframes pulse {
+  70% { box-shadow: 0 0 0 8px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
 .demo {
-  margin: var(--sp-10) auto 0;
-  max-width: 660px;
   text-align: left;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   background: var(--surface-elevated);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-lg), 0 30px 80px -20px var(--glow);
   overflow: hidden;
 }
 .chrome {
@@ -294,6 +402,15 @@ button, input { font: inherit; color: inherit; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.reset {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--subtle);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.reset:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
 .apphead {
   display: flex;
   align-items: center;
@@ -301,14 +418,34 @@ button, input { font: inherit; color: inherit; }
   padding: var(--sp-3) var(--sp-5);
   border-bottom: 1px solid var(--border);
 }
-.appbrand { display: inline-flex; align-items: center; gap: var(--sp-2); font-weight: 600; font-size: var(--fs-md); }
-.appnav { display: flex; gap: var(--sp-2); margin-left: auto; font-size: var(--fs-sm); }
-.appnav span {
+.appbrand { display: inline-flex; align-items: center; gap: var(--sp-2); font-weight: 600; white-space: nowrap; }
+.appnav { display: flex; gap: var(--sp-1); margin-left: auto; font-size: var(--fs-sm); }
+.appnav button {
   padding: var(--sp-1) var(--sp-2);
+  border: none;
   border-radius: var(--radius-sm);
+  background: none;
   color: var(--muted);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
 }
-.appnav .active { color: var(--text); font-weight: 550; background: var(--surface); }
+.appnav button:hover { color: var(--text); }
+.appnav button[aria-selected='true'] { color: var(--text); font-weight: 550; background: var(--surface); }
+.appnav .badge {
+  display: inline-block;
+  min-width: 16px;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  vertical-align: 1px;
+}
 .appavatar {
   display: inline-flex;
   align-items: center;
@@ -322,6 +459,7 @@ button, input { font: inherit; color: inherit; }
   font-weight: 600;
   flex-shrink: 0;
 }
+.view[hidden] { display: none; }
 .boardbar {
   display: flex;
   align-items: center;
@@ -340,7 +478,8 @@ button, input { font: inherit; color: inherit; }
   font-weight: 550;
   cursor: pointer;
 }
-.tab.active { background: var(--surface-2); color: var(--text); }
+.tab:hover { color: var(--text); }
+.tab[aria-pressed='true'] { background: var(--surface-2); color: var(--text); }
 .search {
   display: inline-flex;
   align-items: center;
@@ -353,13 +492,15 @@ button, input { font: inherit; color: inherit; }
   border: 1px solid var(--border-control);
   border-radius: var(--radius);
   background: var(--surface-elevated);
+  transition: border-color var(--dur-fast) var(--ease);
 }
+.search:focus-within { border-color: var(--accent); }
 .search svg { color: var(--subtle); flex-shrink: 0; }
-.search input { border: none; outline: none; background: transparent; width: 100%; font-size: var(--fs-sm); }
+.search input { border: none; outline: none; background: transparent; width: 100%; min-width: 0; font-size: var(--fs-sm); }
 .search input::placeholder { color: var(--subtle); }
 
 /* Board rows — faithful to PostRow + VoteButton */
-.rows { min-height: 96px; }
+.rows { min-height: 96px; max-height: 420px; overflow-y: auto; overscroll-behavior: contain; }
 .row {
   display: flex;
   align-items: center;
@@ -368,17 +509,19 @@ button, input { font: inherit; color: inherit; }
   border-bottom: 1px solid var(--border);
   transition: background var(--dur-fast) var(--ease);
 }
+.row:last-child { border-bottom: none; }
 .row:hover { background: var(--surface-hover); }
+.row.fresh { animation: fresh 1.6s var(--ease); }
+@keyframes fresh { from { background: var(--accent-soft); } }
 .row .body { min-width: 0; flex: 1; }
 .row .title {
-  font-size: var(--fs-md);
   font-weight: 550;
   letter-spacing: -0.01em;
   line-height: 1.4;
   text-wrap: pretty;
   overflow-wrap: anywhere;
 }
-.row .meta {
+.meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -412,13 +555,12 @@ button, input { font: inherit; color: inherit; }
   font-weight: 600;
   flex-shrink: 0;
 }
-.avatar.admin { background: var(--accent-soft); color: var(--accent); }
+.avatar.you { background: var(--accent-soft); color: var(--accent); }
 .comments {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
   padding: var(--sp-1) var(--sp-2);
-  border-radius: var(--radius-sm);
   color: var(--muted);
   font-size: var(--fs-xs);
   font-weight: 500;
@@ -429,7 +571,6 @@ button, input { font: inherit; color: inherit; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0;
   width: var(--sp-12);
   min-width: var(--sp-12);
   min-height: var(--sp-12);
@@ -450,16 +591,14 @@ button, input { font: inherit; color: inherit; }
 }
 .vote:hover:not(:disabled) { background: var(--surface-2); border-color: var(--accent-border); color: var(--accent); }
 .vote:hover:not(:disabled) .arrow { color: var(--accent); transform: translateY(-1px); }
-.vote:active:not(:disabled) { transform: scale(0.96); background: var(--accent-soft); }
-.vote:disabled { cursor: default; color: var(--subtle); border-color: var(--border); background: var(--surface); }
-.vote .arrow { color: var(--muted); transition: color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
-.vote.voted {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent);
-  box-shadow: none;
-}
+.vote:active:not(:disabled) { transform: scale(0.94); background: var(--accent-soft); }
+.vote:disabled { cursor: not-allowed; color: var(--subtle); border-color: var(--border); background: var(--surface); }
+.vote .arrow { display: flex; color: var(--muted); transition: color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.vote.voted { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
 .vote.voted .arrow { color: var(--accent); }
+.vote .count { display: inline-block; }
+.vote .count.bump { animation: bump 260ms var(--ease); }
+@keyframes bump { 40% { transform: translateY(-3px) scale(1.15); } }
 
 /* Status pill — faithful to StatusBadge */
 .pill {
@@ -481,7 +620,7 @@ button, input { font: inherit; color: inherit; }
 .pill.in_progress { --c: var(--s-progress); --bg-c: var(--s-progress-bg); }
 .pill.done { --c: var(--s-done); --bg-c: var(--s-done-bg); }
 
-/* Official response that appears after you post */
+/* Official response, and the “team is typing” beat before it */
 .resp {
   margin-top: var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
@@ -491,8 +630,23 @@ button, input { font: inherit; color: inherit; }
   color: var(--text);
   font-size: var(--fs-xs);
   line-height: 1.5;
+  animation: rise 280ms var(--ease);
 }
 .resp b { color: var(--accent); }
+.typing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+  color: var(--subtle);
+  font-size: var(--fs-xs);
+}
+.typing i { display: inline-flex; gap: 3px; }
+.typing i span { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: blink 1.2s infinite; }
+.typing i span:nth-child(2) { animation-delay: 0.15s; }
+.typing i span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes blink { 0%, 60%, 100% { opacity: 0.25; } 30% { opacity: 1; } }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } }
 
 .composer {
   display: flex;
@@ -504,17 +658,20 @@ button, input { font: inherit; color: inherit; }
 }
 .composer input {
   flex: 1;
+  min-width: 0;
   height: 36px;
   padding: 0 var(--sp-3);
   border: 1px solid var(--border-control);
   border-radius: var(--radius);
   background: var(--surface-elevated);
   font-size: var(--fs-sm);
+  transition: border-color var(--dur-fast) var(--ease);
 }
+.composer input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .composer input::placeholder { color: var(--subtle); }
 .composer .send {
   height: 36px;
-  padding: 0 var(--sp-3);
+  padding: 0 var(--sp-4);
   border: none;
   border-radius: var(--radius);
   background: var(--ink);
@@ -522,51 +679,130 @@ button, input { font: inherit; color: inherit; }
   font-size: var(--fs-sm);
   font-weight: 600;
   cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
 }
 .composer .send:hover { background: var(--ink-hover); }
-.composer .kbd {
-  padding: 2px var(--sp-1);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-xs);
-  background: var(--surface-elevated);
-  color: var(--subtle);
-  font-size: var(--fs-xs);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
+.composer .send:disabled { opacity: 0.45; cursor: not-allowed; }
 .empty { padding: var(--sp-8) var(--sp-5); text-align: center; color: var(--subtle); font-size: var(--fs-sm); }
-.lifecycle {
+
+/* Roadmap view */
+.roadmap {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-5);
+  min-height: 300px;
+}
+.col { min-width: 0; }
+.col h4 {
   display: flex;
   align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--sp-1) var(--sp-2);
-  padding: var(--sp-3) var(--sp-5) var(--sp-4);
-  border-top: 1px solid var(--border);
+  justify-content: space-between;
+  margin: 0 0 var(--sp-2);
   font-size: var(--fs-xs);
-  color: var(--subtle);
-}
-.lifecycle .step { display: inline-flex; align-items: center; gap: var(--sp-1); }
-.lifecycle .arrow { color: var(--subtle); }
-.demo-caption {
-  margin-top: var(--sp-3);
-  text-align: center;
-  font-size: var(--fs-xs);
-  color: var(--subtle);
-}
-
-/* ---- Features ------------------------------------------------------------ */
-.section-title {
-  text-align: center;
-  font-size: var(--fs-lg);
-  letter-spacing: -0.015em;
   font-weight: 600;
 }
-.section-sub { margin: var(--sp-2) auto 0; max-width: 52ch; text-align: center; color: var(--muted); }
+.col h4 .n { color: var(--subtle); font-weight: 500; font-variant-numeric: tabular-nums; }
+.col ul { display: grid; gap: var(--sp-2); }
+.rcard {
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-xs);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.rcard .v { display: block; margin-top: var(--sp-1); color: var(--subtle); font-size: var(--fs-xs); }
+.col .none { color: var(--subtle); font-size: var(--fs-xs); padding: var(--sp-2) 0; }
+
+/* What's new view */
+.changelog { padding: var(--sp-2) var(--sp-5) var(--sp-4); min-height: 300px; }
+.entry { padding-block: var(--sp-4); border-bottom: 1px solid var(--border); }
+.entry:last-child { border-bottom: none; }
+.entry .when { color: var(--subtle); font-size: var(--fs-xs); }
+.entry h4 { margin: 2px 0 var(--sp-1); font-size: var(--fs-md); font-weight: 600; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.entry p { color: var(--muted); font-size: var(--fs-sm); }
+
+.demo-caption {
+  margin-top: var(--sp-4);
+  text-align: center;
+  font-size: var(--fs-sm);
+  color: var(--subtle);
+  text-wrap: balance;
+}
+
+/* ---- Sections -------------------------------------------------------------- */
+.section { padding-block: var(--sp-16); }
+.section + .section { border-top: 1px solid var(--border); }
+.kicker {
+  display: block;
+  text-align: center;
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.section-title {
+  margin-top: var(--sp-2);
+  text-align: center;
+  font-size: clamp(1.375rem, 3.5vw, 1.875rem);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  font-weight: 680;
+  text-wrap: balance;
+}
+.section-sub { margin: var(--sp-3) auto 0; max-width: 56ch; text-align: center; color: var(--muted); text-wrap: pretty; }
+
+/* How it works */
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sp-4);
+  margin-top: var(--sp-10);
+  counter-reset: step;
+}
+.step {
+  position: relative;
+  padding: var(--sp-6) var(--sp-5) var(--sp-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-card);
+}
+.step .num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--ink-contrast);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+.step h3 { margin-top: var(--sp-3); font-size: var(--fs-lg); font-weight: 620; letter-spacing: -0.015em; }
+.step p { margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); text-wrap: pretty; }
+.step .who { margin-top: var(--sp-4); display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 37px;
+  right: calc(-1 * var(--sp-4) - 1px);
+  width: var(--sp-4);
+  height: 1px;
+  background: var(--border-strong);
+}
+
+/* Features */
 .features {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: var(--sp-4);
-  padding-block: var(--sp-8) var(--sp-16);
+  margin-top: var(--sp-10);
 }
 .feat {
   padding: var(--sp-5);
@@ -574,7 +810,10 @@ button, input { font: inherit; color: inherit; }
   border-radius: var(--radius-lg);
   background: var(--surface-elevated);
   box-shadow: var(--shadow-card);
+  transition: border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
 }
+.feat:hover { border-color: var(--accent-border); transform: translateY(-2px); }
+.feat .fhead { display: flex; align-items: center; gap: var(--sp-3); }
 .feat .ficon {
   display: inline-flex;
   align-items: center;
@@ -584,62 +823,137 @@ button, input { font: inherit; color: inherit; }
   border-radius: var(--radius);
   background: var(--accent-soft);
   color: var(--accent);
-  margin-bottom: var(--sp-3);
+  flex-shrink: 0;
 }
-.feat h3 { font-size: var(--fs-md); font-weight: 600; letter-spacing: -0.01em; }
-.feat p { margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); text-wrap: pretty; }
+.feat h3 { font-size: var(--fs-md); font-weight: 620; letter-spacing: -0.01em; }
+.feat p { margin-top: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); text-wrap: pretty; }
 
-/* ---- Quick start ---------------------------------------------------------- */
-.start { padding-bottom: var(--sp-16); }
-.start-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--sp-4);
+.stack {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
   margin-top: var(--sp-8);
 }
-.card {
-  position: relative;
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-3);
   border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 550;
+}
+.chip.no { text-decoration: line-through; text-decoration-color: var(--subtle); color: var(--subtle); background: transparent; }
+
+/* Quick start */
+.qs {
+  max-width: 760px;
+  margin: var(--sp-10) auto 0;
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--surface-elevated);
   box-shadow: var(--shadow-card);
   overflow: hidden;
 }
-.card-head {
+.qs-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: var(--sp-3) var(--sp-4);
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
   border-bottom: 1px solid var(--border);
   background: var(--surface);
+}
+.qs-tabs { display: flex; gap: var(--sp-1); overflow-x: auto; }
+.qs-tabs button {
+  padding: var(--sp-1) var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
   font-size: var(--fs-sm);
   font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.qs-tabs button:hover { color: var(--text); }
+.qs-tabs button[aria-selected='true'] {
+  background: var(--surface-elevated);
+  border-color: var(--border);
+  color: var(--text);
+  box-shadow: var(--shadow-xs);
 }
 .copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-left: auto;
+  height: 28px;
+  padding: 0 var(--sp-2);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-sm);
   background: var(--surface-elevated);
   color: var(--muted);
   font-size: var(--fs-xs);
-  font-weight: 500;
-  padding: 2px var(--sp-2);
+  font-weight: 550;
   cursor: pointer;
+  flex-shrink: 0;
 }
 .copy:hover { color: var(--text); border-color: var(--border-strong); }
-.card pre {
-  padding: var(--sp-4);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: var(--fs-xs);
-  line-height: 1.7;
+.copy.ok { color: var(--s-done); border-color: color-mix(in srgb, var(--s-done) 40%, transparent); }
+.qs pre {
+  padding: var(--sp-5);
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  line-height: 1.75;
   overflow-x: auto;
   color: var(--text);
+  tab-size: 2;
 }
-.card .note {
-  padding: 0 var(--sp-4) var(--sp-4);
-  font-size: var(--fs-xs);
+.qs pre .c { color: var(--subtle); }
+.qs pre .p { color: var(--accent); user-select: none; }
+.qs .note {
+  padding: var(--sp-3) var(--sp-5);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
-.card .note a { color: var(--accent); }
+
+/* Closing CTA */
+.final {
+  margin-block: var(--sp-16);
+  padding: var(--sp-12) var(--sp-6);
+  border-radius: var(--radius-xl);
+  background: var(--ink);
+  color: var(--ink-contrast);
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.final::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(500px 220px at 50% 0%, color-mix(in srgb, var(--accent) 45%, transparent), transparent 70%);
+  opacity: 0.6;
+}
+.final h2 { font-size: clamp(1.375rem, 3.5vw, 2rem); letter-spacing: -0.025em; font-weight: 700; text-wrap: balance; }
+.final p { margin: var(--sp-3) auto 0; max-width: 48ch; opacity: 0.75; }
+.final .cta-row { margin-top: var(--sp-6); }
+.final .btn-primary { background: var(--ink-contrast); color: var(--ink); }
+.final .btn-primary:hover { background: color-mix(in srgb, var(--ink-contrast) 88%, var(--ink)); }
+.final .btn-ghost {
+  background: transparent;
+  color: var(--ink-contrast);
+  border-color: color-mix(in srgb, var(--ink-contrast) 30%, transparent);
+}
+.final .btn-ghost:hover { border-color: var(--ink-contrast); background: transparent; }
 
 /* ---- Footer ---------------------------------------------------------------- */
 footer {
@@ -649,204 +963,343 @@ footer {
   color: var(--muted);
 }
 footer .inner {
-  max-width: var(--content-wide);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
   flex-wrap: wrap;
 }
-footer .links { display: flex; gap: var(--sp-4); flex-wrap: wrap; }
+footer .links { display: flex; gap: var(--sp-5); flex-wrap: wrap; }
+footer .links a { color: var(--muted); }
+footer .links a:hover { color: var(--text); }
 
-@media (max-width: 760px) {
-  .features { grid-template-columns: 1fr 1fr; }
-  .start-grid { grid-template-columns: 1fr; }
+/* ---- Toast ----------------------------------------------------------------- */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: var(--sp-6);
+  z-index: 30;
+  transform: translate(-50%, 12px);
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--ink-contrast);
+  font-size: var(--fs-sm);
+  font-weight: 550;
+  box-shadow: var(--shadow-lg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms var(--ease), transform 180ms var(--ease);
 }
-@media (max-width: 560px) {
-  .hero { padding-block: var(--sp-10); }
-  .features { grid-template-columns: 1fr; }
-  .appnav { display: none; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---- Responsive ------------------------------------------------------------ */
+@media (max-width: 860px) {
+  .sitenav { display: none; }
+  .features { grid-template-columns: 1fr 1fr; }
+  .steps { grid-template-columns: 1fr; }
+  .step:not(:last-child)::after {
+    top: auto; bottom: calc(-1 * var(--sp-4) - 1px); right: auto; left: 37px;
+    width: 1px; height: var(--sp-4);
+  }
+}
+@media (max-width: 600px) {
+  .hero { padding-block: var(--sp-10) var(--sp-12); }
+  .cta-row .btn { flex: 1 1 100%; }
+  .gh-label { display: none; }
+  .features { grid-template-columns: 1fr; gap: var(--sp-3); }
+  .feat { padding: var(--sp-4); }
+  .feat p { margin-top: var(--sp-2); }
+  .apphead { gap: var(--sp-2); padding-inline: var(--sp-4); }
+  .appbrand .full { display: none; }
+  .appavatar { display: none; }
+  .boardbar { padding-inline: var(--sp-4); }
   .search { max-width: none; }
-  .row { align-items: flex-start; gap: var(--sp-2); padding: var(--sp-4); }
-  .boardbar, .composer, .apphead { padding-inline: var(--sp-4); }
-  .row { padding-inline: var(--sp-4); }
+  .row { align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); }
+  .comments { display: none; }
+  .composer { padding-inline: var(--sp-4); }
+  .roadmap { grid-template-columns: 1fr; padding-inline: var(--sp-4); }
+  .changelog { padding-inline: var(--sp-4); }
+  .chrome .url { max-width: none; }
+  .final { margin-inline: calc(-1 * var(--sp-2)); padding-inline: var(--sp-5); }
+  .section { padding-block: var(--sp-12); }
 }
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
-}
-html { scroll-behavior: smooth; }
-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.85em;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xs);
-  padding: 1px 5px;
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 </style>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 
-<header class="sitehead">
+<header class="sitehead" id="sitehead">
   <div class="inner container wide">
-    <a class="brand" href="https://github.com/xleotranx/wada-feedback" aria-label="wada-feedback on GitHub">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <a class="brand" href="#top" aria-label="wada-feedback, back to top">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <rect width="24" height="24" rx="6.5" fill="currentColor" />
         <path d="M7.75 13.75L12 9.25l4.25 4.5" stroke="var(--ink-contrast)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
       wada-feedback
     </a>
+    <nav class="sitenav" aria-label="Page sections">
+      <a href="#demo">Demo</a>
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#quickstart">Quick start</a>
+    </nav>
     <div class="head-actions">
       <button class="iconbtn" id="themeBtn" type="button" aria-label="Toggle dark mode" title="Toggle dark mode">
         <svg id="themeIcon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg>
       </button>
-      <a class="ghbtn" href="https://github.com/xleotranx/wada-feedback">
+      <a class="btn btn-ghost btn-sm" href="https://github.com/xleotranx/wada-feedback" aria-label="wada-feedback on GitHub">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
           <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
         </svg>
-        GitHub
+        <span class="gh-label">GitHub</span>
       </a>
     </div>
   </div>
 </header>
 
-<main>
-  <!-- Hero: one line that says what it is, then the product itself -->
-  <section class="hero container">
-    <h1>A feedback board your users will actually use.</h1>
+<main id="main">
+  <!-- ======================= Hero ======================= -->
+  <section class="hero container wide" id="top">
+    <span class="eyebrow"><b>Self-hosted</b> One Go binary · one SQLite file</span>
+    <h1>Hear what users want.<br /><span class="hl">Show them what shipped.</span></h1>
     <p class="sub">
-      wada-feedback is a self-hosted board where people share ideas, vote on others,
-      and follow them from <strong>open</strong> to <strong>shipped</strong> — no sign-up
-      forms, no passwords, just a one-time email link. One Go binary, one SQLite file.
+      A feedback board where people share ideas, vote, and follow them from open to done.
+      No sign-up forms or passwords: a one-time email link is all it takes.
     </p>
     <div class="cta-row">
       <a class="btn btn-primary" href="#quickstart">
-        Run it in 2 minutes
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.5v9M4.5 9 8 12.5 11.5 9"/></svg>
+        Get started
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg>
       </a>
-      <a class="btn btn-ghost" href="https://github.com/xleotranx/wada-feedback">Star &amp; read the code</a>
+      <a class="btn btn-ghost" href="#demo">Try the live demo</a>
     </div>
+    <ul class="facts" aria-label="Highlights">
+      <li><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>Passwordless sign-in</li>
+      <li><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>Roadmap &amp; changelog built in</li>
+      <li><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>No Redis, no queue</li>
+      <li><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>English &amp; Vietnamese</li>
+    </ul>
 
-    <!-- The surprise: the board itself, live. Vote, search, sort, post an idea —
-         and the "team" answers. Client-side only; your votes persist locally. -->
-    <div class="demo" role="group" aria-label="Interactive demo of the feedback board">
-      <div class="chrome" aria-hidden="true">
-        <span class="dots"><i></i><i></i><i></i></span>
-        <span class="url">feedback.acme.example.com</span>
-      </div>
-      <div class="apphead">
-        <span class="appbrand">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <rect width="24" height="24" rx="6.5" fill="currentColor" />
-            <path d="M7.75 13.75L12 9.25l4.25 4.5" stroke="var(--ink-contrast)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          Acme Feedback
-        </span>
-        <span class="appnav" aria-hidden="true">
-          <span class="active">Board</span>
-          <span>Roadmap</span>
-          <span>What's new</span>
-        </span>
-        <span class="appavatar" aria-hidden="true">MB</span>
-      </div>
-      <div class="boardbar">
-        <div class="tabs" role="group" aria-label="Sort ideas">
-          <button class="tab active" id="tabTop" type="button" aria-pressed="true">Top</button>
-          <button class="tab" id="tabNew" type="button" aria-pressed="false">New</button>
+    <!-- The board itself, live. Vote, search, sort, post an idea — and the
+         "team" answers. Client-side only; your votes persist locally. -->
+    <div class="demo-wrap" id="demo">
+      <p class="demo-hint"><span class="pulse" aria-hidden="true"></span>Interactive: vote, search, post an idea</p>
+      <div class="demo" role="region" aria-label="Interactive demo of the feedback board">
+        <div class="chrome">
+          <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="url" aria-hidden="true">feedback.acme.example.com</span>
+          <button class="reset" id="resetDemo" type="button">Reset demo</button>
         </div>
-        <label class="search">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-            <circle cx="7.25" cy="7.25" r="4.5"/><path d="m10.75 10.75 2.75 2.75"/>
-          </svg>
-          <input id="q" type="search" placeholder="Search ideas…" aria-label="Search ideas" />
-        </label>
+        <div class="apphead">
+          <span class="appbrand">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <rect width="24" height="24" rx="6.5" fill="currentColor" />
+              <path d="M7.75 13.75L12 9.25l4.25 4.5" stroke="var(--ink-contrast)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>Acme<span class="full"> Feedback</span></span>
+          </span>
+          <div class="appnav" role="tablist" aria-label="Demo pages">
+            <button role="tab" id="nav-board" aria-controls="view-board" aria-selected="true" data-view="board">Board</button>
+            <button role="tab" id="nav-roadmap" aria-controls="view-roadmap" aria-selected="false" tabindex="-1" data-view="roadmap">Roadmap</button>
+            <button role="tab" id="nav-changelog" aria-controls="view-changelog" aria-selected="false" tabindex="-1" data-view="changelog">What’s new<span class="badge" id="newBadge" hidden></span></button>
+          </div>
+          <span class="appavatar" aria-hidden="true">YO</span>
+        </div>
+
+        <div class="view" id="view-board" role="tabpanel" aria-labelledby="nav-board">
+          <div class="boardbar">
+            <div class="tabs" role="group" aria-label="Sort ideas">
+              <button class="tab" id="tabTop" type="button" aria-pressed="true">Top</button>
+              <button class="tab" id="tabNew" type="button" aria-pressed="false">New</button>
+            </div>
+            <label class="search">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                <circle cx="7.25" cy="7.25" r="4.5"/><path d="m10.75 10.75 2.75 2.75"/>
+              </svg>
+              <input id="q" type="search" placeholder="Search ideas…" aria-label="Search ideas" />
+            </label>
+          </div>
+          <div class="rows" id="rows" aria-live="polite"></div>
+          <form class="composer" id="composer">
+            <input id="ideaInput" type="text" maxlength="120" placeholder="Share an idea — try it…" aria-label="Share an idea" autocomplete="off" />
+            <button class="send" id="sendBtn" type="submit" disabled>Post idea</button>
+          </form>
+        </div>
+
+        <div class="view" id="view-roadmap" role="tabpanel" aria-labelledby="nav-roadmap" hidden>
+          <div class="roadmap" id="roadmap"></div>
+        </div>
+
+        <div class="view" id="view-changelog" role="tabpanel" aria-labelledby="nav-changelog" hidden>
+          <div class="changelog" id="changelog"></div>
+        </div>
       </div>
-      <div class="rows" id="rows"></div>
-      <form class="composer" id="composer">
-        <input id="ideaInput" type="text" maxlength="120" placeholder="Share an idea… (try it)" aria-label="Share an idea" autocomplete="off" />
-        <button class="send" type="submit">Post</button>
-        <span class="kbd" aria-hidden="true">↵</span>
-      </form>
-      <div class="lifecycle" aria-hidden="true">
-        <span class="step">Open</span><span class="arrow">→</span>
-        <span class="step">Planned</span><span class="arrow">→</span>
-        <span class="step">In progress</span><span class="arrow">→</span>
-        <span class="step">Done</span>
-        <span>· shipped ideas land in “What’s new”</span>
-      </div>
+      <p class="demo-caption">
+        The real UI, running in your browser. Shipped ideas stop taking votes, just as they do in production.
+      </p>
     </div>
-    <p class="demo-caption">
-      This demo is the real UI, running in your browser — vote, sort, search, post an idea
-      and watch the team respond. Shipped ideas stop accepting votes, just like in production.
-    </p>
   </section>
 
-  <!-- Features -->
-  <section class="container wide" aria-label="Features">
-    <h2 class="section-title">Everything a feedback loop needs, nothing it doesn’t</h2>
-    <p class="section-sub">No Redis, no queue, no external services. The whole app is one Go binary with the React SPA embedded, backed by a single SQLite file.</p>
+  <!-- ======================= How it works ======================= -->
+  <section class="section container wide" id="how" aria-labelledby="how-title">
+    <span class="kicker">How it works</span>
+    <h2 class="section-title" id="how-title">From “wouldn’t it be nice” to “it’s live”</h2>
+    <p class="section-sub">One loop, visible to everyone: users see their idea move, and your team sees what matters most.</p>
+    <ol class="steps">
+      <li class="step">
+        <span class="num" aria-hidden="true">1</span>
+        <h3>Share</h3>
+        <p>Anyone writes an idea first and verifies by email at the end. Similar ideas show up while they type, so duplicates stay down.</p>
+        <div class="who"><span class="pill open">Open</span></div>
+      </li>
+      <li class="step">
+        <span class="num" aria-hidden="true">2</span>
+        <h3>Vote &amp; triage</h3>
+        <p>Members vote, comment and follow. Your triage queue puts new, unanswered and stale ideas in one place, and one save updates everyone.</p>
+        <div class="who"><span class="pill planned">Planned</span><span class="pill in_progress">In progress</span></div>
+      </li>
+      <li class="step">
+        <span class="num" aria-hidden="true">3</span>
+        <h3>Ship &amp; announce</h3>
+        <p>Mark it done and your official response becomes a “What’s new” entry. The author and every voter get the news by email.</p>
+        <div class="who"><span class="pill done">Done</span></div>
+      </li>
+    </ol>
+  </section>
+
+  <!-- ======================= Features ======================= -->
+  <section class="section container wide" id="features" aria-labelledby="features-title">
+    <span class="kicker">Features</span>
+    <h2 class="section-title" id="features-title">Everything the loop needs, nothing it doesn’t</h2>
+    <p class="section-sub">The whole app is one Go binary with the React UI embedded, backed by a single SQLite file.</p>
     <div class="features">
       <article class="feat">
-        <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="10" height="6" rx="1.5"/><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"/></svg></span>
-        <h3>Passwordless sign-in</h3>
-        <p>Visitors get a one-time magic link by email — no passwords, no OAuth setup. The token travels in the URL fragment, so it never reaches server logs.</p>
+        <div class="fhead">
+          <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="10" height="6" rx="1.5"/><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"/></svg></span>
+          <h3>Passwordless sign-in</h3>
+        </div>
+        <p>A one-time magic link by email, with no passwords and no OAuth setup. The token travels in the URL fragment, so it never reaches server logs.</p>
       </article>
       <article class="feat">
-        <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4l4.5 6.5h-9z" fill="currentColor"/></svg></span>
-        <h3>Votes &amp; discussion</h3>
-        <p>One vote per member with optimistic UI, plus flat Markdown comments with screenshot attachments. Closed ideas stop accepting votes.</p>
+        <div class="fhead">
+          <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4l4.5 6.5h-9z" fill="currentColor"/></svg></span>
+          <h3>Votes &amp; discussion</h3>
+        </div>
+        <p>One vote per member, Markdown comments with screenshots, and follow-without-voting. Updates land in an in-app inbox.</p>
       </article>
       <article class="feat">
-        <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6h12M6.5 6v7.5"/></svg></span>
-        <h3>Roadmap &amp; changelog</h3>
-        <p>Planned / In progress / Done columns, then shipped ideas become public “What’s new” entries with the official response attached.</p>
+        <div class="fhead">
+          <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6h12M6.5 6v7.5"/></svg></span>
+          <h3>Roadmap &amp; changelog</h3>
+        </div>
+        <p>Planned, In progress and Done columns. Shipped ideas become public “What’s new” entries with the official response attached.</p>
       </article>
       <article class="feat">
-        <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3h11v7H8l-3 2.5V10H2.5z"/></svg></span>
-        <h3>Admin triage queue</h3>
-        <p>New ideas, needs-reply, stale planned work, ready-to-announce — one save sets the status, emails the author and voters, and can publish the release note.</p>
+        <div class="fhead">
+          <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3h11v7H8l-3 2.5V10H2.5z"/></svg></span>
+          <h3>Admin triage queue</h3>
+        </div>
+        <p>Merge duplicates, post on behalf of a customer, and set the status, response and release note in a single save.</p>
       </article>
       <article class="feat">
-        <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5.5 5.5-3 2.5 3 2.5M10.5 5.5l3 2.5-3 2.5"/></svg></span>
-        <h3>Embed anywhere</h3>
-        <p>One <code>&lt;script&gt;</code> tag adds a feedback button and modal to any site — docs, marketing, intranet — guarded by CSP <code>frame-ancestors</code>.</p>
+        <div class="fhead">
+          <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5.5 5.5-3 2.5 3 2.5M10.5 5.5l3 2.5-3 2.5"/></svg></span>
+          <h3>Embed anywhere</h3>
+        </div>
+        <p>One <code>&lt;script&gt;</code> tag adds a feedback button to your docs, app or intranet, limited to the origins you allow.</p>
       </article>
       <article class="feat">
-        <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5 13.5 5v6L8 13.5 2.5 11V5z"/><path d="M2.5 5 8 7.75 13.5 5M8 7.75V13.5"/></svg></span>
-        <h3>One binary, one file</h3>
-        <p>Go + embedded React SPA + SQLite with full-text search. Distroless Docker image, one volume, CSV import brings your existing ideas along.</p>
+        <div class="fhead">
+          <span class="ficon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5v3M8 11.5v3M3.5 8h-2M14.5 8h-2"/><circle cx="8" cy="8" r="3.5"/></svg></span>
+          <h3>Webhooks &amp; email</h3>
+        </div>
+        <p>HMAC-signed webhooks for Slack, Discord, Teams or n8n. Email goes through a durable queue that retries after SMTP outages.</p>
       </article>
+    </div>
+    <div class="stack" aria-label="What it runs on, and what it does not need">
+      <span class="chip">Go</span>
+      <span class="chip">SQLite + FTS5</span>
+      <span class="chip">React</span>
+      <span class="chip">Distroless Docker</span>
+      <span class="chip">CSV import</span>
+      <span class="chip no">Redis</span>
+      <span class="chip no">Message queue</span>
+      <span class="chip no">Third-party auth</span>
     </div>
   </section>
 
-  <!-- Quick start -->
-  <section class="start container wide" id="quickstart" aria-label="Quick start">
-    <h2 class="section-title">Run it in two minutes</h2>
-    <p class="section-sub">Everything is configured with environment variables — there is no config file.</p>
-    <div class="start-grid">
-      <div class="card">
-        <div class="card-head"><span>From source</span><button class="copy" data-copy="git clone https://github.com/xleotranx/wada-feedback
-cd wada-feedback
-make dev" type="button">Copy</button></div>
-        <pre>git clone https://github.com/xleotranx/wada-feedback
-cd wada-feedback
-make dev</pre>
-        <p class="note">Needs Go 1.27+ and Node 26+. Open <code>http://localhost:5173</code> — sign-in links print to the terminal when no SMTP is configured.</p>
+  <!-- ======================= Quick start ======================= -->
+  <section class="section container wide" id="quickstart" aria-labelledby="qs-title">
+    <span class="kicker">Quick start</span>
+    <h2 class="section-title" id="qs-title">Up and running in two minutes</h2>
+    <p class="section-sub">Configuration is environment variables only. There is no config file.</p>
+
+    <div class="qs">
+      <div class="qs-bar">
+        <div class="qs-tabs" role="tablist" aria-label="Install method">
+          <button role="tab" id="qt-src" aria-controls="qp-src" aria-selected="true">Local dev</button>
+          <button role="tab" id="qt-docker" aria-controls="qp-docker" aria-selected="false" tabindex="-1">Docker</button>
+          <button role="tab" id="qt-embed" aria-controls="qp-embed" aria-selected="false" tabindex="-1">Embed widget</button>
+        </div>
+        <button class="copy" id="copyBtn" type="button">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>
+          <span>Copy</span>
+        </button>
       </div>
-      <div class="card">
-        <div class="card-head"><span>Docker</span><button class="copy" data-copy="docker run -p 8080:8080 -v wada-feedback-data:/data \
+
+      <div role="tabpanel" id="qp-src" aria-labelledby="qt-src">
+<pre data-copy="git clone https://github.com/xleotranx/wada-feedback
+cd wada-feedback
+(cd web &amp;&amp; npm ci)
+make seed
+make dev"><span class="c"># Go 1.27+ and Node 26+</span>
+<span class="p">$ </span>git clone https://github.com/xleotranx/wada-feedback
+<span class="p">$ </span>cd wada-feedback
+<span class="p">$ </span>(cd web &amp;&amp; npm ci)
+<span class="p">$ </span>make seed   <span class="c"># optional demo ideas</span>
+<span class="p">$ </span>make dev</pre>
+        <p class="note">Open <code>http://localhost:5173</code>. Without SMTP, sign-in links print to the terminal.</p>
+      </div>
+
+      <div role="tabpanel" id="qp-docker" aria-labelledby="qt-docker" hidden>
+<pre data-copy="DOCKER_BUILDKIT=1 docker build -t wada-feedback .
+docker run --rm -p 8080:8080 -v wada-feedback-data:/data \
   -e BASE_URL=https://feedback.example.com \
   -e SESSION_SECRET=&quot;$(openssl rand -hex 32)&quot; \
   -e SMTP_URL='smtp://user:pass@smtp.example.com:587?from=Feedback%20&lt;hello@example.com&gt;' \
   -e ADMIN_EMAIL=you@example.com \
-  wada-feedback" type="button">Copy</button></div>
-        <pre>docker run -p 8080:8080 -v wada-feedback-data:/data \
-  -e BASE_URL=https://feedback.example.com \
-  -e SESSION_SECRET="$(openssl rand -hex 32)" \
-  -e SMTP_URL='smtp://…' \
-  -e ADMIN_EMAIL=you@example.com \
-  wada-feedback</pre>
-        <p class="note">Multi-stage build to a distroless image; mount a volume at <code>/data</code>. Full SMTP and secret requirements in the <a href="https://github.com/xleotranx/wada-feedback#configuration">README</a>.</p>
+  wada-feedback"><span class="c"># from a clone of the repo</span>
+<span class="p">$ </span>DOCKER_BUILDKIT=1 docker build -t wada-feedback .
+<span class="p">$ </span>docker run --rm -p 8080:8080 -v wada-feedback-data:/data \
+    -e BASE_URL=https://feedback.example.com \
+    -e SESSION_SECRET="$(openssl rand -hex 32)" \
+    -e SMTP_URL='smtp://user:pass@smtp.example.com:587?from=…' \
+    -e ADMIN_EMAIL=you@example.com \
+    wada-feedback</pre>
+        <p class="note">Data lives in the <code>/data</code> volume. Running several teams? See the <a href="https://github.com/xleotranx/wada-feedback/blob/main/deploy/README.md">deploy guide</a>.</p>
+      </div>
+
+      <div role="tabpanel" id="qp-embed" aria-labelledby="qt-embed" hidden>
+<pre data-copy="&lt;script src=&quot;https://feedback.example.com/widget.js&quot; defer&gt;&lt;/script&gt;"><span class="c">&lt;!-- anywhere in your site's HTML --&gt;</span>
+&lt;script src="https://feedback.example.com/widget.js" defer&gt;&lt;/script&gt;</pre>
+        <p class="note">Add your site’s origin under <strong>Admin → Settings → Embed</strong>. Visitors sign in through a popup, without leaving your page.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= Closing CTA ======================= -->
+  <section class="container wide">
+    <div class="final">
+      <h2>Your users already have ideas. Give them a place to put them.</h2>
+      <p>Free to self-host. One binary on your server, your data in one file.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#quickstart">Get started</a>
+        <a class="btn btn-ghost" href="https://github.com/xleotranx/wada-feedback">View on GitHub</a>
       </div>
     </div>
   </section>
@@ -854,244 +1307,395 @@ make dev</pre>
 
 <footer>
   <div class="inner container wide">
-    <span>wada-feedback — self-hosted feedback board</span>
-    <span class="links">
+    <span>wada-feedback · a self-hosted feedback board</span>
+    <nav class="links" aria-label="Project links">
       <a href="https://github.com/xleotranx/wada-feedback">GitHub</a>
       <a href="https://github.com/xleotranx/wada-feedback#readme">README</a>
+      <a href="https://github.com/xleotranx/wada-feedback#configuration">Configuration</a>
       <a href="https://github.com/xleotranx/wada-feedback/blob/main/deploy/README.md">Deploy guide</a>
-    </span>
+    </nav>
   </div>
 </footer>
 
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
 <script>
-/* ---- Copy buttons on the quick-start cards ---------------------------------- */
-Array.prototype.forEach.call(document.querySelectorAll('.copy'), function (b) {
-  b.addEventListener('click', function () {
-    var done = function () {
-      b.textContent = 'Copied'
-      setTimeout(function () { b.textContent = 'Copy' }, 1500)
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(b.dataset.copy).then(done, function () {})
-    } else if (document.execCommand) {
-      // clipboard API is unavailable on insecure origins; select-to-copy fallback
-      var ta = document.createElement('textarea')
-      ta.value = b.dataset.copy
-      document.body.appendChild(ta)
-      ta.select()
-      document.execCommand('copy')
-      ta.remove()
-      done()
-    }
+/* ---- Small helpers ------------------------------------------------------------ */
+var toastTimer
+function toast(msg) {
+  var t = document.getElementById('toast')
+  t.textContent = msg
+  t.classList.add('show')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(function () { t.classList.remove('show') }, 2200)
+}
+
+/* Accessible tabs: click + arrow keys / Home / End, roving tabindex. */
+function tabs(list, onSelect) {
+  var btns = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]'))
+  function select(b, focus) {
+    btns.forEach(function (x) {
+      var on = x === b
+      x.setAttribute('aria-selected', String(on))
+      x.tabIndex = on ? 0 : -1
+      var panel = document.getElementById(x.getAttribute('aria-controls'))
+      if (panel) panel.hidden = !on
+    })
+    if (focus) b.focus()
+    if (onSelect) onSelect(b)
+  }
+  btns.forEach(function (b, i) {
+    b.type = 'button'
+    b.addEventListener('click', function () { select(b) })
+    b.addEventListener('keydown', function (e) {
+      var j = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? btns.length - 1 : null
+      if (j === null) return
+      e.preventDefault()
+      select(btns[(j + btns.length) % btns.length], true)
+    })
   })
-})
+  return { select: select, btns: btns }
+}
+
+/* ---- Header: border once scrolled ------------------------------------------- */
+;(function () {
+  var h = document.getElementById('sitehead')
+  function on() { h.classList.toggle('scrolled', window.scrollY > 4) }
+  window.addEventListener('scroll', on, { passive: true })
+  on()
+})()
 
 /* ---- Theme toggle (mirrors the app: header toggle remembered in localStorage) */
 ;(function () {
+  var root = document.documentElement
   var icon = document.getElementById('themeIcon')
+  var btn = document.getElementById('themeBtn')
   var SUN = '<circle cx="8" cy="8" r="3.25"/><path d="M8 1.5v1.75M8 12.75v1.75M1.5 8h1.75M12.75 8h1.75M3.4 3.4l1.24 1.24M11.36 11.36l1.24 1.24M12.6 3.4l-1.24 1.24M4.64 11.36l-1.24 1.24"/>'
   var MOON = '<path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7Z" fill="currentColor" stroke="none"/>'
-  function systemDark() {
-    return Boolean(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches)
+  function isDark() {
+    return root.dataset.theme === 'dark' ||
+      (!root.dataset.theme && Boolean(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches))
   }
   function draw() {
-    icon.innerHTML = (document.documentElement.dataset.theme === 'dark' ||
-      (!document.documentElement.dataset.theme && systemDark())) ? SUN : MOON
+    var d = isDark()
+    icon.innerHTML = d ? SUN : MOON
+    btn.setAttribute('aria-label', d ? 'Switch to light mode' : 'Switch to dark mode')
+    btn.title = btn.getAttribute('aria-label')
   }
   draw()
-  document.getElementById('themeBtn').addEventListener('click', function () {
-    var dark = document.documentElement.dataset.theme === 'dark' ||
-      (!document.documentElement.dataset.theme && systemDark())
-    document.documentElement.dataset.theme = dark ? 'light' : 'dark'
-    try { localStorage.setItem('theme', document.documentElement.dataset.theme) } catch (e) {}
+  btn.addEventListener('click', function () {
+    root.dataset.theme = isDark() ? 'light' : 'dark'
+    try { localStorage.setItem('theme', root.dataset.theme) } catch (e) {}
     draw()
   })
   if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw)
 })()
 
+/* ---- Quick start: tabs + copy the active snippet ---------------------------- */
+;(function () {
+  var list = document.querySelector('.qs-tabs')
+  var copyBtn = document.getElementById('copyBtn')
+  var label = copyBtn.querySelector('span')
+  var t = tabs(list, function () { label.textContent = 'Copy'; copyBtn.classList.remove('ok') })
+  function activeText() {
+    var b = t.btns.filter(function (x) { return x.getAttribute('aria-selected') === 'true' })[0]
+    return document.getElementById(b.getAttribute('aria-controls')).querySelector('pre').dataset.copy
+  }
+  copyBtn.addEventListener('click', function () {
+    var text = activeText()
+    function done() {
+      label.textContent = 'Copied'
+      copyBtn.classList.add('ok')
+      toast('Copied to clipboard')
+      setTimeout(function () { label.textContent = 'Copy'; copyBtn.classList.remove('ok') }, 1600)
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback)
+    } else fallback()
+    function fallback() {
+      // clipboard API is unavailable on insecure origins; select-to-copy fallback
+      var ta = document.createElement('textarea')
+      ta.value = text
+      ta.setAttribute('readonly', '')
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      try { document.execCommand('copy'); done() } catch (e) { toast('Select the text to copy it') }
+      ta.remove()
+    }
+  })
+})()
+
 /* ---- The playable board demo ------------------------------------------------ */
 /* State lives in localStorage so your votes and ideas survive a reload. */
 ;(function () {
-  var KEY = 'wfdemo.v1'
+  var KEY = 'wfdemo.v2'
   var NAMES = { open: 'Open', planned: 'Planned', in_progress: 'In progress', done: 'Done' }
   var CLOSED = { done: true, declined: true }
+  var REPLY = 'Great idea — it’s on the list for the next sprint. Follow it for updates.'
 
-  var seed = [
-    { id: 1, title: 'Bulk CSV export for monthly reports', topic: 'Import & export', author: 'Ravi', admin: false, age: '2w ago', comments: 3, status: 'done', votes: 41, voted: false },
-    { id: 2, title: 'Slack ping when an idea I voted for ships', topic: 'Integrations', author: 'Jonas', admin: false, age: '1w ago', comments: 2, status: 'planned', votes: 18, voted: false },
-    { id: 3, title: 'Keyboard shortcuts: j/k to move, / to search', topic: 'Product', author: 'Priya', admin: false, age: '5d ago', comments: 6, status: 'in_progress', votes: 24, voted: false },
-    { id: 4, title: 'Let me attach a screenshot to my idea', topic: 'Board', author: 'Amara', admin: false, age: '2d ago', comments: 1, status: 'open', votes: 9, voted: false },
-    { id: 5, title: 'Move several ideas between topics at once', topic: 'Admin', author: 'Felix', admin: false, age: '1d ago', comments: 0, status: 'open', votes: 5, voted: false },
-  ]
+  function seed() {
+    return [
+      { id: 1, title: 'Bulk CSV export for monthly reports', topic: 'Import & export', author: 'Ravi', age: '2w ago', comments: 3, status: 'done', votes: 41, voted: false, resp: 'Shipped! Use Board → Export to download any filtered view as CSV.', shipped: 'Nov 28' },
+      { id: 2, title: 'Slack ping when an idea I voted for ships', topic: 'Integrations', author: 'Jonas', age: '1w ago', comments: 2, status: 'planned', votes: 18, voted: false },
+      { id: 3, title: 'Keyboard shortcuts: j/k to move, / to search', topic: 'Product', author: 'Priya', age: '5d ago', comments: 6, status: 'in_progress', votes: 24, voted: false },
+      { id: 4, title: 'Let me attach a screenshot to my idea', topic: 'Board', author: 'Amara', age: '2d ago', comments: 1, status: 'open', votes: 9, voted: false },
+      { id: 5, title: 'Move several ideas between topics at once', topic: 'Admin', author: 'Felix', age: '1d ago', comments: 0, status: 'open', votes: 5, voted: false },
+      { id: 6, title: 'Dark mode that follows my system setting', topic: 'Product', author: 'Mai', age: '3w ago', comments: 4, status: 'done', votes: 14, voted: false, resp: 'Live now — the board follows your OS theme, and the header toggle overrides it.', shipped: 'Nov 14' },
+    ]
+  }
 
-  var state = { v: 1, seq: 5, sort: 'top', q: '', ideas: seed }
+  var state = { v: 2, seq: 6, sort: 'top', q: '', ideas: seed() }
   try {
     var saved = JSON.parse(localStorage.getItem(KEY))
-    if (saved && saved.v === 1 && Array.isArray(saved.ideas)) {
+    if (saved && saved.v === 2 && Array.isArray(saved.ideas)) {
       // Keep votes and posted ideas; the sort tab always starts on Top.
       state.ideas = saved.ideas
       state.seq = saved.seq || state.seq
     }
   } catch (e) { /* fresh start */ }
 
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)) } catch (e) {} }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify({ v: 2, seq: state.seq, ideas: state.ideas })) } catch (e) {}
+  }
 
   var rows = document.getElementById('rows')
   var q = document.getElementById('q')
+  var input = document.getElementById('ideaInput')
+  var sendBtn = document.getElementById('sendBtn')
 
-  function esc(name) {
+  function initials(name) {
     var parts = name.trim().split(/[\s._-]+/).filter(Boolean)
     return parts.length >= 2 ? (parts[0][0] + parts[1][0]).toUpperCase() : name.trim().slice(0, 2).toUpperCase()
   }
 
+  /* Every user-derived string goes through textContent, never innerHTML. */
+  function node(tag, cls, text) {
+    var n = document.createElement(tag)
+    if (cls) n.className = cls
+    if (text != null) n.textContent = text
+    return n
+  }
+  function svg(markup, cls) {
+    var n = node('span', cls)
+    n.innerHTML = markup // static icon markup only
+    return n
+  }
+  var ARROW = '<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4l4.5 6.5h-9z" fill="currentColor"/></svg>'
+  var BUBBLE = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.75A1.75 1.75 0 0 1 4.75 3h6.5A1.75 1.75 0 0 1 13 4.75v4.5A1.75 1.75 0 0 1 11.25 11H6.5L3.5 13.5V11h1.25A1.75 1.75 0 0 1 3 9.25v-4.5Z"/></svg>'
+
   function visible() {
     var list = state.ideas.filter(function (p) {
-      return !state.q || (p.title + ' ' + p.topic).toLowerCase().includes(state.q)
+      return !state.q || (p.title + ' ' + p.topic).toLowerCase().indexOf(state.q) !== -1
     })
-    if (state.sort === 'top') list = list.slice().sort(function (a, b) { return b.votes - a.votes })
-    else list = list.slice().sort(function (a, b) { return b.id - a.id })
-    return list
-  }
-
-  function el(html, cls, tag) {
-    var n = document.createElement(tag || 'span')
-    if (cls) n.className = cls
-    n.innerHTML = html
-    return n
-  }
-
-  /* User-derived strings go through textContent, never innerHTML. */
-  function tnode(text, cls, tag) {
-    var n = document.createElement(tag || 'span')
-    if (cls) n.className = cls
-    n.textContent = text
-    return n
+    return list.slice().sort(state.sort === 'top'
+      ? function (a, b) { return b.votes - a.votes || b.id - a.id }
+      : function (a, b) { return b.id - a.id })
   }
 
   function renderRow(p) {
-    var row = document.createElement('article')
-    row.className = 'row'
+    var row = node('article', 'row')
     row.dataset.id = p.id
 
-    var vote = document.createElement('button')
+    var vote = node('button', 'vote' + (p.voted ? ' voted' : ''))
     vote.type = 'button'
-    vote.className = 'vote' + (p.voted ? ' voted' : '')
     vote.disabled = Boolean(CLOSED[p.status])
     vote.setAttribute('aria-pressed', String(Boolean(p.voted)))
-    vote.setAttribute('aria-label', (p.voted ? 'Remove vote from' : 'Vote for') + ' "' + p.title + '", ' + p.votes + ' votes')
-    var count = el(String(p.votes), 'count', 'span')
-    count.setAttribute('aria-live', 'polite')
-    var arrow = el('', 'arrow', 'span')
-    arrow.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4l4.5 6.5h-9z" fill="currentColor"/></svg>'
-    vote.appendChild(arrow)
-    vote.appendChild(count)
-    if (CLOSED[p.status]) vote.title = 'This idea is shipped — voting is closed'
-    vote.addEventListener('click', function () { toggleVote(p, row) })
+    vote.setAttribute('aria-label', (CLOSED[p.status] ? 'Voting closed for' : p.voted ? 'Remove vote from' : 'Vote for') + ' “' + p.title + '”, ' + p.votes + ' votes')
+    if (CLOSED[p.status]) vote.title = 'Shipped — voting is closed'
+    vote.appendChild(svg(ARROW, 'arrow'))
+    vote.appendChild(node('span', 'count', String(p.votes)))
+    vote.addEventListener('click', function () { toggleVote(p) })
     row.appendChild(vote)
 
-    var body = el('', 'body', 'div')
-    body.appendChild(tnode(p.title, 'title', 'div'))
-    var meta = el('', 'meta', 'div')
-    meta.appendChild(el(NAMES[p.status] || 'Open', 'pill ' + p.status))
-    meta.appendChild(tnode(p.topic, 'category'))
-    var byline = el('', 'byline', 'span')
-    byline.appendChild(tnode(esc(p.author), 'avatar' + (p.admin ? ' admin' : '')))
-    byline.appendChild(tnode(p.author))
-    byline.appendChild(el('·', 'dot'))
-    byline.appendChild(tnode(p.age))
-    meta.appendChild(byline)
+    var body = node('div', 'body')
+    body.appendChild(node('div', 'title', p.title))
+    var meta = node('div', 'meta')
+    meta.appendChild(node('span', 'pill ' + p.status, NAMES[p.status] || 'Open'))
+    meta.appendChild(node('span', 'category', p.topic))
+    var by = node('span', 'byline')
+    by.appendChild(node('span', 'avatar' + (p.author === 'You' ? ' you' : ''), initials(p.author)))
+    by.appendChild(node('span', null, p.author))
+    by.appendChild(node('span', 'dot', '·'))
+    by.appendChild(node('span', null, p.age))
+    meta.appendChild(by)
     body.appendChild(meta)
-    if (p.resp) {
-      var r = el('', 'resp', 'div')
-      r.setAttribute('role', 'status')
-      r.innerHTML = '<b>Official response</b> — ' + p.resp
+    if (p.typing) {
+      var t = node('div', 'typing')
+      t.innerHTML = '<i aria-hidden="true"><span></span><span></span><span></span></i>' // static markup
+      t.appendChild(node('span', null, 'Acme team is writing a response…'))
+      body.appendChild(t)
+    } else if (p.resp && p.author === 'You') {
+      var r = node('div', 'resp')
+      r.appendChild(node('b', null, 'Official response'))
+      r.appendChild(document.createTextNode(' — ' + p.resp))
       body.appendChild(r)
     }
     row.appendChild(body)
 
     if (p.comments > 0) {
-      var c = el('', 'comments', 'span')
-      c.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.75A1.75 1.75 0 0 1 4.75 3h6.5A1.75 1.75 0 0 1 13 4.75v4.5A1.75 1.75 0 0 1 11.25 11H6.5L3.5 13.5V11h1.25A1.75 1.75 0 0 1 3 9.25v-4.5Z"/></svg>' + p.comments
+      var c = svg(BUBBLE, 'comments')
+      c.appendChild(document.createTextNode(String(p.comments)))
       c.setAttribute('aria-label', p.comments + ' comments')
       row.appendChild(c)
     }
     return row
   }
 
-  function render() {
+  function renderBoard() {
     rows.textContent = ''
     var list = visible()
     if (!list.length) {
-      var e = el('', 'empty', 'div')
-      e.textContent = 'No ideas match “' + state.q + '” — post it below.'
+      var e = node('div', 'empty', 'No ideas match “' + state.q + '”. ')
+      var a = node('button', 'reset', 'Post it as a new idea')
+      a.type = 'button'
+      a.style.color = 'var(--accent)'
+      a.addEventListener('click', function () { input.value = q.value.trim(); syncSend(); input.focus() })
+      e.appendChild(a)
       rows.appendChild(e)
       return
     }
     list.forEach(function (p) { rows.appendChild(renderRow(p)) })
   }
 
-  /* Update one row in place so keyboard focus survives a click. */
-  function patchRow(p) {
-    var fresh = renderRow(p)
-    var old = rows.querySelector('[data-id="' + p.id + '"]')
-    if (old) rows.replaceChild(fresh, old)
+  function renderRoadmap() {
+    var root = document.getElementById('roadmap')
+    root.textContent = ''
+    ;['planned', 'in_progress', 'done'].forEach(function (s) {
+      var items = state.ideas.filter(function (p) { return p.status === s })
+        .sort(function (a, b) { return b.votes - a.votes })
+      var col = node('section', 'col')
+      var h = node('h4')
+      h.appendChild(node('span', 'pill ' + s, NAMES[s]))
+      h.appendChild(node('span', 'n', String(items.length)))
+      col.appendChild(h)
+      var ul = node('ul')
+      if (!items.length) ul.appendChild(node('li', 'none', 'Nothing here yet'))
+      items.forEach(function (p) {
+        var li = node('li', 'rcard', p.title)
+        li.appendChild(node('span', 'v', '▲ ' + p.votes + ' · ' + p.topic))
+        ul.appendChild(li)
+      })
+      col.appendChild(ul)
+      root.appendChild(col)
+    })
   }
 
-  function toggleVote(p, row) {
+  function renderChangelog() {
+    var root = document.getElementById('changelog')
+    root.textContent = ''
+    state.ideas.filter(function (p) { return p.status === 'done' && p.resp })
+      .sort(function (a, b) { return b.id - a.id })
+      .forEach(function (p) {
+        var e = node('article', 'entry')
+        e.appendChild(node('div', 'when', (p.shipped || 'Today') + ' · ' + p.topic))
+        e.appendChild(node('h4', null, p.title))
+        e.appendChild(node('p', null, p.resp))
+        root.appendChild(e)
+      })
+  }
+
+  function renderAll() { renderBoard(); renderRoadmap(); renderChangelog() }
+
+  /* Update one row in place so keyboard focus survives a click. */
+  function patchRow(p, opts) {
+    var old = rows.querySelector('[data-id="' + p.id + '"]')
+    if (!old) return
+    var hadFocus = old.contains(document.activeElement)
+    var fresh = renderRow(p)
+    rows.replaceChild(fresh, old)
+    if (hadFocus) fresh.querySelector('.vote').focus()
+    if (opts && opts.bump) fresh.querySelector('.count').classList.add('bump')
+    renderRoadmap()
+    renderChangelog()
+  }
+
+  function toggleVote(p) {
+    if (CLOSED[p.status]) return
     p.voted = !p.voted
     p.votes += p.voted ? 1 : -1
     save()
-    patchRow(p)
+    patchRow(p, { bump: p.voted })
   }
 
-  document.getElementById('tabTop').addEventListener('click', function () { setSort('top') })
-  document.getElementById('tabNew').addEventListener('click', function () { setSort('new') })
+  /* App nav: Board / Roadmap / What's new */
+  var badge = document.getElementById('newBadge')
+  tabs(document.querySelector('.appnav'), function (b) {
+    if (b.dataset.view === 'changelog') badge.hidden = true
+  })
+
+  /* Sort + search */
+  var tabTop = document.getElementById('tabTop')
+  var tabNew = document.getElementById('tabNew')
   function setSort(s) {
     state.sort = s
-    document.getElementById('tabTop').className = 'tab' + (s === 'top' ? ' active' : '')
-    document.getElementById('tabNew').className = 'tab' + (s === 'new' ? ' active' : '')
-    document.getElementById('tabTop').setAttribute('aria-pressed', String(s === 'top'))
-    document.getElementById('tabNew').setAttribute('aria-pressed', String(s === 'new'))
-    render()
+    tabTop.setAttribute('aria-pressed', String(s === 'top'))
+    tabNew.setAttribute('aria-pressed', String(s === 'new'))
+    renderBoard()
   }
+  tabTop.addEventListener('click', function () { setSort('top') })
+  tabNew.addEventListener('click', function () { setSort('new') })
+  q.addEventListener('input', function () { state.q = q.value.trim().toLowerCase(); renderBoard() })
 
-  q.addEventListener('input', function () { state.q = q.value.trim().toLowerCase(); render() })
+  /* Composer */
+  function syncSend() { sendBtn.disabled = !input.value.trim() }
+  input.addEventListener('input', syncSend)
 
-  /* Posting an idea: you get a receipt, then the “admin” responds and the
-     status flips to Planned — the whole product loop, no backend. */
+  /* Posting: receipt toast → the team "types" → official response + Planned.
+     The whole product loop, with no backend. */
   document.getElementById('composer').addEventListener('submit', function (ev) {
     ev.preventDefault()
-    var input = document.getElementById('ideaInput')
     var title = input.value.trim()
     if (!title) return
-    var p = { id: ++state.seq, title: title, topic: 'Your ideas', author: 'You', admin: false, age: 'just now', comments: 0, status: 'open', votes: 1, voted: true, resp: null }
+    var p = { id: ++state.seq, title: title, topic: 'Your ideas', author: 'You', age: 'just now', comments: 0, status: 'open', votes: 1, voted: true, resp: null }
     state.ideas.push(p)
     input.value = ''
+    syncSend()
     state.q = ''
     q.value = ''
-    if (state.sort !== 'new') setSort('new')
     save()
-    render()
+    setSort('new')
+    var row = rows.querySelector('[data-id="' + p.id + '"]')
+    if (row) { row.classList.add('fresh'); rows.scrollTop = 0 }
+    toast('Idea posted — you’ll get an email when it moves')
     input.focus()
+    setTimeout(function () { p.typing = true; patchRow(p) }, 700)
     setTimeout(function () {
+      p.typing = false
       p.status = 'planned'
-      p.resp = 'Great catch — this is on the list for the next sprint. Watch this idea for updates.'
-      p.age = 'just now'
+      p.resp = REPLY
       save()
       patchRow(p)
     }, 2600)
   })
 
-  /* Ideas that were still “waiting for the team” when you left get their
-     response on load, so persisted state never stalls mid-loop. */
+  /* Ideas still "waiting for the team" when you left get their response on
+     load, so persisted state never stalls mid-loop. */
   state.ideas.forEach(function (p) {
+    delete p.typing
     if (p.status === 'open' && p.author === 'You' && !p.resp) {
       p.status = 'planned'
-      p.resp = 'Great catch — this is on the list for the next sprint. Watch this idea for updates.'
+      p.resp = REPLY
     }
   })
 
-  render()
+  document.getElementById('resetDemo').addEventListener('click', function () {
+    try { localStorage.removeItem(KEY) } catch (e) {}
+    state.ideas = seed()
+    state.seq = 6
+    state.q = ''
+    q.value = ''
+    input.value = ''
+    syncSend()
+    setSort('top')
+    renderAll()
+    toast('Demo reset')
+  })
+
+  badge.textContent = String(state.ideas.filter(function (p) { return p.status === 'done' && p.resp }).length)
+  badge.hidden = false
+  renderAll()
 })()
 </script>
 </body>

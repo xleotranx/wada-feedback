@@ -1,7 +1,7 @@
-import { useSuspenseQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { Suspense } from 'react'
 import { Link } from 'wouter'
-import { changelogQuery } from '../api/queries'
+import { changelogQuery, meQuery, triageBucketQuery } from '../api/queries'
 import { buttonClass } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
 import { SparkleIcon } from '../components/Icons'
@@ -34,24 +34,29 @@ function ChangelogFeed() {
   const t = useT()
   const { data } = useSuspenseQuery(changelogQuery)
   const posts = data.posts
+  const { data: me } = useQuery(meQuery)
 
   if (posts.length === 0) {
     return (
-      <EmptyState
-        icon={<SparkleIcon size={18} />}
-        title={t('changelog.emptyTitle')}
-        body={t('changelog.emptyBody')}
-        action={
-          <Link href="/" className={buttonClass('secondary')}>
-            {t('common.allIdeas')}
-          </Link>
-        }
-      />
+      <>
+        {me?.user?.isAdmin && <ReadyToAnnounce />}
+        <EmptyState
+          icon={<SparkleIcon size={18} />}
+          title={t('changelog.emptyTitle')}
+          body={t('changelog.emptyBody')}
+          action={
+            <Link href="/roadmap" className={buttonClass('secondary')}>
+              {t('changelog.seeRoadmap')}
+            </Link>
+          }
+        />
+      </>
     )
   }
 
   return (
     <div className={s.list}>
+      {me?.user?.isAdmin && <ReadyToAnnounce />}
       {posts.map((p) => (
         <article key={p.id} className={s.entry}>
           {(p.changelogPublishedAt || p.category) && (
@@ -109,5 +114,20 @@ function ChangelogSkeleton() {
         </div>
       ))}
     </div>
+  )
+}
+
+/** Admins only: shipped ideas that still need a release note, so an empty or
+    stale page explains itself and links straight to the work. */
+function ReadyToAnnounce() {
+  const t = useT()
+  const { data } = useInfiniteQuery(triageBucketQuery('ready'))
+  const count = data?.pages[0]?.count ?? 0
+  if (!count) return null
+  return (
+    <p className={s.adminNote} role="status">
+      {t('changelog.readyCount', { n: count })}{' '}
+      <Link href={buildUrl('/admin', { bucket: 'ready' })}>{t('changelog.readyLink')}</Link>
+    </p>
   )
 }

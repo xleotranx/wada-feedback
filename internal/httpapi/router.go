@@ -63,6 +63,8 @@ func NewRouter(o Options) http.Handler {
 	r.Get("/healthz", h.Health)
 	r.Head("/healthz", h.Health)
 	r.Get("/widget.js", h.WidgetJS)
+	r.Get("/robots.txt", h.RobotsTxt)
+	r.Get("/sitemap.xml", h.Sitemap)
 	r.Head("/widget.js", h.WidgetJS)
 
 	r.Route("/api", func(r chi.Router) {
@@ -74,6 +76,7 @@ func NewRouter(o Options) http.Handler {
 			r.Use(h.RequireMember)
 			r.Use(requireFetchHeader)
 			r.With(limit(20, time.Minute)).Post("/attachments", h.UploadAttachment)
+			r.With(h.RequireAdmin, limit(20, time.Minute)).Post("/admin/logo", h.UploadLogo)
 		})
 
 		r.Group(func(r chi.Router) {
@@ -82,8 +85,10 @@ func NewRouter(o Options) http.Handler {
 			r.Get("/me", h.Me)
 			r.With(limit(5, time.Minute)).Post("/auth/magic-link", h.RequestLink)
 			r.Post("/auth/verify", h.VerifyLink)
+			r.With(limit(10, time.Minute)).Post("/auth/verify-code", h.VerifyCode)
 			r.Post("/auth/logout", h.Logout)
 			r.Post("/unsubscribe", h.Unsubscribe)
+			r.Get("/site/logo", h.SiteLogo)
 
 			r.Group(func(r chi.Router) {
 				r.Use(h.RequireReadAccess)
@@ -113,6 +118,7 @@ func NewRouter(o Options) http.Handler {
 				r.Post("/posts/{id}/vote", h.ToggleVote)
 				r.Post("/posts/{id}/follow", h.ToggleFollow)
 				r.Post("/posts/{id}/comments", h.CreateComment)
+				r.Patch("/comments/{id}", h.EditComment) // own, within 15 minutes
 				r.Delete("/comments/{id}", h.DeleteComment)
 				r.Delete("/attachments/{id}", h.DeleteAttachment)
 			})
@@ -123,9 +129,18 @@ func NewRouter(o Options) http.Handler {
 				r.Put("/posts/{id}/changelog", h.SetChangelog) // {published}
 				r.Post("/posts/{id}/merge", h.MergePost)       // {targetId}
 				r.Get("/admin/triage", h.Triage)
+				r.Get("/admin/insights", h.Insights)
+				r.Post("/admin/posts/bulk-status", h.BulkSetStatus) // {ids, status}
 				r.Get("/admin/settings", h.GetAdminSettings)
 				r.Put("/admin/settings", h.UpdateAdminSettings)
 				r.Post("/admin/webhook/test", h.TestWebhook)
+				r.Get("/admin/deliveries", h.Deliveries)
+				r.Delete("/admin/logo", h.RemoveLogo)
+				r.Get("/admin/api-tokens", h.ListAPITokens)
+				r.Post("/admin/api-tokens", h.CreateAPIToken)
+				r.Delete("/admin/api-tokens/{id}", h.RevokeAPIToken)
+				r.Post("/admin/deliveries/retry-mail", h.RetryMail)
+				r.Post("/admin/digest/preview", h.SendDigestPreview)
 				r.Post("/admin/categories", h.CreateCategory)
 				r.Patch("/admin/categories/{id}", h.UpdateCategory)
 				r.Delete("/admin/categories/{id}", h.DeleteCategory)
@@ -134,6 +149,7 @@ func NewRouter(o Options) http.Handler {
 				r.Delete("/admin/statuses/{slug}", h.DeleteStatus)
 				r.Post("/admin/import/preview", h.PreviewImport)
 				r.Post("/admin/import", h.RunImport)
+				r.Get("/admin/export", h.ExportCSV)
 				r.Get("/admin/users", h.ListUsers)
 				r.Patch("/admin/users/{id}/role", h.SetUserRole)
 			})
@@ -145,7 +161,9 @@ func NewRouter(o Options) http.Handler {
 	})
 
 	if o.Static != nil {
-		r.With(middleware.Compress(5)).Handle("/*", SPAHandler(o.Static))
+		r.With(middleware.Compress(5)).Handle("/*", SPAHandler(o.Static, func(r *http.Request) service.PageMeta {
+			return o.Service.PageMetaFor(r.Context(), r.URL.Path)
+		}))
 	}
 	return r
 }
