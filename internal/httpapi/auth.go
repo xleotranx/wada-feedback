@@ -129,9 +129,42 @@ func (h *Handler) VerifyLink(w http.ResponseWriter, r *http.Request) {
 		h.error(w, r, err)
 		return
 	}
+	h.finishSignIn(w, token, user, isNew, in.Redirect)
+}
+
+// VerifyCode signs in with the 6-digit code from the email, in the browser
+// that requested it (the same intent cookie the link needs).
+func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Email    string `json:"email"`
+		Code     string `json:"code"`
+		Redirect string `json:"redirect"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.error(w, r, err)
+		return
+	}
+	c, err := r.Cookie(loginIntentCookie)
+	if err != nil {
+		h.error(w, r, service.ErrInvalidCode)
+		return
+	}
+	token, user, isNew, err := h.svc.VerifyCode(r.Context(), in.Email, in.Code, c.Value)
+	if err != nil {
+		var se *service.Error
+		if !errors.As(err, &se) {
+			h.log.Error("verify code", "err", err)
+		}
+		h.error(w, r, err)
+		return
+	}
+	h.finishSignIn(w, token, user, isNew, in.Redirect)
+}
+
+func (h *Handler) finishSignIn(w http.ResponseWriter, token string, user *service.User, isNew bool, rawRedirect string) {
 	h.setSessionCookie(w, token)
 	h.clearLoginIntentCookie(w)
-	redirect := service.SafeRedirect(in.Redirect)
+	redirect := service.SafeRedirect(rawRedirect)
 	if isNew || user.Name == "" {
 		// Ask for an optional display name once.
 		redirect = "/welcome?redirect=" + url.QueryEscape(redirect)

@@ -456,6 +456,14 @@ export function useSendDigestPreview() {
   })
 }
 
+/** Sign in with the 6-digit code from the email; returns where to go next. */
+export function useVerifyCode() {
+  return useMutation({
+    mutationFn: (input: { email: string; code: string; redirect: string }) =>
+      api.post<{ redirect: string }>('/auth/verify-code', input),
+  })
+}
+
 export function useTestWebhook() {
   return useMutation({
     mutationFn: () => api.post<{ ok: boolean }>('/admin/webhook/test'),

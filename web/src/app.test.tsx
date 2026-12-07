@@ -200,7 +200,12 @@ describe('check inbox', () => {
       '',
       '/signin/check?email=lan%40example.com&redirect=%2Fp%2F42-dark-mode&intent=comment',
     )
-    render(<CheckInbox />)
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CheckInbox />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByLabelText('Or enter the 6-digit code from the email')).toBeTruthy()
     const link = screen.getByRole('link', { name: 'Use a different email' })
     const params = new URLSearchParams(link.getAttribute('href')?.split('?')[1] ?? '')
     expect(params.get('email')).toBe('lan@example.com')

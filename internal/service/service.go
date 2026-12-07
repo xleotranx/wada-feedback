@@ -149,6 +149,8 @@ var (
 	ErrPostClosed         = newErr(KindConflict, "post_closed", "This idea is closed, so voting and comments are locked.")
 	ErrNotEditable        = newErr(KindForbidden, "post_not_editable", "Ideas can only be changed by their author while they're open.")
 	ErrInvalidLink        = newErr(KindInvalid, "invalid_link", "This sign-in link is invalid or has expired. Please request a new one.")
+	ErrInvalidCode        = newErr(KindInvalid, "invalid_code", "That code is wrong or has expired. Check the latest email, or use the link in it.")
+	ErrCodeLocked         = newErr(KindRateLimited, "code_locked", "Too many wrong codes. Use the link in the email instead.")
 	ErrInvalidUnsub       = newErr(KindInvalid, "invalid_unsubscribe", "This unsubscribe link is not valid.")
 	ErrTooManyPosts       = newErr(KindRateLimited, "too_many_posts", "You've shared a lot of ideas recently. Please try again later.")
 )

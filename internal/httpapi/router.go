@@ -84,6 +84,7 @@ func NewRouter(o Options) http.Handler {
 			r.Get("/me", h.Me)
 			r.With(limit(5, time.Minute)).Post("/auth/magic-link", h.RequestLink)
 			r.Post("/auth/verify", h.VerifyLink)
+			r.With(limit(10, time.Minute)).Post("/auth/verify-code", h.VerifyCode)
 			r.Post("/auth/logout", h.Logout)
 			r.Post("/unsubscribe", h.Unsubscribe)
 

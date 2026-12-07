@@ -39,13 +39,21 @@ type Comment struct {
 }
 
 type LoginToken struct {
-	TokenHash  string
-	Email      string
-	ExpiresAt  int64
-	UsedAt     sql.NullInt64
-	CreatedAt  int64
-	Lang       string
-	IntentHash sql.NullString
+	TokenHash    string
+	Email        string
+	ExpiresAt    int64
+	UsedAt       sql.NullInt64
+	CreatedAt    int64
+	Lang         string
+	IntentHash   sql.NullString
+	CodeHash     sql.NullString
+	CodeAttempts int64
+}
+
+type LoginCodeFailure struct {
+	Email       string
+	Failures    int64
+	WindowStart int64
 }
 
 type MailOutbox struct {
