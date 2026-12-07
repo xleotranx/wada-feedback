@@ -753,7 +753,10 @@ describe('AdminPage', () => {
         if (url === '/api/admin/settings') {
           if (init?.method === 'PUT') {
             savedSettings = JSON.parse(String(init.body)) as Record<string, unknown>
+            // Like the server: a partial update returns the whole settings object.
             return json({
+              siteName: 'Acme', heroLead: '', webhookUrl: '', notifyAdminsNewPost: true, privateBoard: false,
+              allowedDomains: '', embedOrigins: '', weeklyDigest: false, accentColor: '', logoUrl: '',
               ...savedSettings,
               heroTitle: String(savedSettings.heroTitle ?? '').trim(),
               webhookSecretSet: false,
@@ -772,6 +775,9 @@ describe('AdminPage', () => {
             privateBoard: false,
             allowedDomains: '',
             embedOrigins: '',
+            weeklyDigest: false,
+            accentColor: '',
+            logoUrl: '',
             plan: 'free',
             adminLimit: 3,
             upgradeUrl: 'https://example.test/upgrade',
@@ -801,7 +807,7 @@ describe('AdminPage', () => {
 
     const scope = within(view.container)
     const headingInput = await scope.findByLabelText('Board heading')
-    const saveButton = scope.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement
+    const saveButton = scope.getByRole('button', { name: 'Save Branding' }) as HTMLButtonElement
     expect(saveButton.disabled).toBe(true)
     expect(scope.getByText('Free plan')).toBeTruthy()
     expect(scope.getByText(/3 of 3 admin seats used/)).toBeTruthy()
@@ -812,10 +818,13 @@ describe('AdminPage', () => {
     expect(scope.getByText('All admin seats are used. Upgrade to add more.')).toBeTruthy()
     fireEvent.change(headingInput, { target: { value: ' Clinic Feedback ' } })
     expect(saveButton.disabled).toBe(false)
-    expect(scope.getByText('You have unsaved workspace changes.')).toBeTruthy()
+    expect(scope.getByText('Unsaved changes in this section.')).toBeTruthy()
+    // Only the edited card's fields are sent.
     fireEvent.click(saveButton)
     await waitFor(() => expect((savedSettings as { heroTitle?: string })?.heroTitle).toBe(' Clinic Feedback '))
-    await waitFor(() => expect(scope.queryByText('You have unsaved workspace changes.')).toBeNull())
+    expect(savedSettings).not.toHaveProperty('privateBoard')
+    expect(savedSettings).not.toHaveProperty('webhookUrl')
+    await waitFor(() => expect(scope.queryByText('Unsaved changes in this section.')).toBeNull())
     expect(scope.getByText(/widget\.js/)).toBeTruthy()
   })
 

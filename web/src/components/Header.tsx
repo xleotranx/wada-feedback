@@ -75,7 +75,11 @@ export function Header() {
     <header className={s.header}>
       <div className={`container ${s.inner}`}>
         <Link href="/" className={s.brand}>
-          <BrandMark size={20} className={s.brandMark} />
+          {me?.site?.logoUrl ? (
+            <img src={me.site.logoUrl} alt="" className={s.logo} />
+          ) : (
+            <BrandMark size={20} className={s.brandMark} />
+          )}
           <span>{me?.siteName || 'Feedback'}</span>
         </Link>
         <nav className={s.nav} aria-label={t('header.mainNav')}>

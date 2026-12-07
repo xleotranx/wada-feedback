@@ -1,8 +1,9 @@
-import { QueryErrorResetBoundary, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { QueryErrorResetBoundary, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { Component, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import { Link, Redirect, Route, Switch, useLocation } from 'wouter'
 import { ApiError } from './api/client'
 import { meQuery } from './api/queries'
+import { applyBrand } from './brand'
 import { saveEmbedToken } from './embedAuth'
 import { Button, buttonClass } from './components/Button'
 import { EmptyState } from './components/EmptyState'
@@ -113,8 +114,17 @@ export function App() {
       </main>
       <ToastHost />
       {!isEmbed && <PendingVote />}
+      <BrandStyle />
     </>
   )
+}
+
+/** Applies the workspace accent colour from settings to the theme tokens. */
+function BrandStyle() {
+  const { data: me } = useQuery(meQuery)
+  const accent = me?.site?.accentColor
+  useEffect(() => applyBrand(accent), [accent])
+  return null
 }
 
 function PrivateGate({ children }: { children: ReactNode }) {

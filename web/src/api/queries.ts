@@ -484,6 +484,18 @@ export function useVerifyCode() {
   })
 }
 
+export function useSetLogo() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (file: File | null) =>
+      file ? api.upload<AdminSettings>('/admin/logo', file) : api.del<AdminSettings>('/admin/logo'),
+    onSuccess: (st) => {
+      qc.setQueryData(['admin', 'settings'], st)
+      qc.invalidateQueries({ queryKey: ['me'] })
+    },
+  })
+}
+
 export function useTestWebhook() {
   return useMutation({
     mutationFn: () => api.post<{ ok: boolean }>('/admin/webhook/test'),

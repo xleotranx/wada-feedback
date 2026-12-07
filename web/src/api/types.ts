@@ -171,6 +171,9 @@ export interface PublicSite {
   heroTitle?: string
   heroLead?: string
   privateBoard: boolean
+  /** Workspace accent, #rrggbb; absent means the built-in indigo. */
+  accentColor?: string
+  logoUrl?: string
   categories: Category[]
   statuses?: StatusDef[]
 }
@@ -197,6 +200,8 @@ export interface AdminSettings {
   upgradeUrl?: string
   mailFailed: number
   weeklyDigest: boolean
+  accentColor: string
+  logoUrl: string
 }
 
 export interface MailAttempt {

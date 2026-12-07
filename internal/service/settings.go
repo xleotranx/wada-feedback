@@ -30,6 +30,8 @@ type PublicSite struct {
 	HeroTitle    string      `json:"heroTitle,omitempty"`
 	HeroLead     string      `json:"heroLead,omitempty"`
 	PrivateBoard bool        `json:"privateBoard"`
+	AccentColor  string      `json:"accentColor,omitempty"`
+	LogoURL      string      `json:"logoUrl,omitempty"`
 	Categories   []Category  `json:"categories"`
 	Statuses     []StatusDef `json:"statuses"`
 }
@@ -50,6 +52,8 @@ type AdminSettings struct {
 	UpgradeURL          string `json:"upgradeUrl,omitempty"`
 	MailFailed          int64  `json:"mailFailed"`
 	WeeklyDigest        bool   `json:"weeklyDigest"`
+	AccentColor         string `json:"accentColor"`
+	LogoURL             string `json:"logoUrl"`
 }
 
 type UpdateSettingsInput struct {
@@ -63,6 +67,7 @@ type UpdateSettingsInput struct {
 	AllowedDomains      *string `json:"allowedDomains"`
 	EmbedOrigins        *string `json:"embedOrigins"`
 	WeeklyDigest        *bool   `json:"weeklyDigest"`
+	AccentColor         *string `json:"accentColor"`
 	Version             string  `json:"version"`
 }
 
@@ -172,6 +177,8 @@ func (s *Service) GetPublicSite(ctx context.Context, viewer *User) (*PublicSite,
 		HeroTitle:    m[settingHeroTitle],
 		HeroLead:     m[settingHeroLead],
 		PrivateBoard: priv,
+		AccentColor:  m[settingAccentColor],
+		LogoURL:      s.logoURL(m),
 		Categories:   cats,
 		Statuses:     statuses,
 	}, nil
@@ -219,6 +226,8 @@ func (s *Service) GetAdminSettings(ctx context.Context, admin *User) (*AdminSett
 		UpgradeURL:          s.opts.UpgradeURL,
 		MailFailed:          mailFailed,
 		WeeklyDigest:        m[settingWeeklyDigest] == "1",
+		AccentColor:         m[settingAccentColor],
+		LogoURL:             s.logoURL(m),
 	}, nil
 }
 
@@ -271,6 +280,13 @@ func (s *Service) UpdateAdminSettings(ctx context.Context, admin *User, in Updat
 		} else {
 			updates[settingPrivateBoard] = "0"
 		}
+	}
+	if in.AccentColor != nil {
+		v, err := normalizeAccent(*in.AccentColor)
+		if err != nil {
+			return nil, err
+		}
+		updates[settingAccentColor] = v
 	}
 	if in.WeeklyDigest != nil {
 		if *in.WeeklyDigest {

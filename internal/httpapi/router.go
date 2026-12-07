@@ -76,6 +76,7 @@ func NewRouter(o Options) http.Handler {
 			r.Use(h.RequireMember)
 			r.Use(requireFetchHeader)
 			r.With(limit(20, time.Minute)).Post("/attachments", h.UploadAttachment)
+			r.With(h.RequireAdmin, limit(20, time.Minute)).Post("/admin/logo", h.UploadLogo)
 		})
 
 		r.Group(func(r chi.Router) {
@@ -87,6 +88,7 @@ func NewRouter(o Options) http.Handler {
 			r.With(limit(10, time.Minute)).Post("/auth/verify-code", h.VerifyCode)
 			r.Post("/auth/logout", h.Logout)
 			r.Post("/unsubscribe", h.Unsubscribe)
+			r.Get("/site/logo", h.SiteLogo)
 
 			r.Group(func(r chi.Router) {
 				r.Use(h.RequireReadAccess)
@@ -133,6 +135,7 @@ func NewRouter(o Options) http.Handler {
 				r.Put("/admin/settings", h.UpdateAdminSettings)
 				r.Post("/admin/webhook/test", h.TestWebhook)
 				r.Get("/admin/deliveries", h.Deliveries)
+				r.Delete("/admin/logo", h.RemoveLogo)
 				r.Post("/admin/deliveries/retry-mail", h.RetryMail)
 				r.Post("/admin/digest/preview", h.SendDigestPreview)
 				r.Post("/admin/categories", h.CreateCategory)

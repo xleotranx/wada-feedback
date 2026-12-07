@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"io"
 	"net/http"
 	"time"
 
@@ -282,4 +283,55 @@ func (h *Handler) SendDigestPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (h *Handler) UploadLogo(w http.ResponseWriter, r *http.Request) {
+	const limit = 2 << 20
+	r.Body = http.MaxBytesReader(w, r.Body, limit+(64<<10))
+	if err := r.ParseMultipartForm(limit); err != nil {
+		writeError(w, http.StatusBadRequest, "file_too_large", "Logos must be under 2 MB.")
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	f, _, err := r.FormFile("file")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_image", "Please choose an image file to upload.")
+		return
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		h.serverError(w, r, err)
+		return
+	}
+	st, err := h.svc.SetLogo(r.Context(), currentUser(r), raw)
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (h *Handler) RemoveLogo(w http.ResponseWriter, r *http.Request) {
+	st, err := h.svc.RemoveLogo(r.Context(), currentUser(r))
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+// SiteLogo serves the workspace logo. URLs carry a version, so a short cache is plenty.
+func (h *Handler) SiteLogo(w http.ResponseWriter, r *http.Request) {
+	b := h.svc.Logo(r.Context())
+	if b == nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = w.Write(b)
 }

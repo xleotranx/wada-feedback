@@ -390,3 +390,13 @@
     min-height: 40px;
   }
 }
+
+/* An uploaded workspace logo replaces the default mark, next to the name. */
+.logo {
+  display: block;
+  flex-shrink: 0;
+  height: 24px;
+  width: auto;
+  max-width: 120px;
+  object-fit: contain;
+}
