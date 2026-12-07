@@ -8,6 +8,7 @@ import {
   postQuery,
   useCreateComment,
   useDeleteComment,
+  useEditComment,
   useDeletePost,
   useSetChangelogPublished,
   useToggleFollow,
@@ -84,6 +85,7 @@ export function PostDetail() {
   const delPost = useDeletePost()
   const createComment = useCreateComment(post.id)
   const delComment = useDeleteComment(post.id)
+  const editComment = useEditComment(post.id)
   const follow = useToggleFollow(post.id)
 
   function submitComment() {
@@ -269,6 +271,8 @@ export function PostDetail() {
             key={c.id}
             comment={c}
             canDelete={Boolean(user && (user.id === c.author.id || user.isAdmin))}
+            isOwn={Boolean(user && user.id === c.author.id)}
+            onEdit={(body) => editComment.mutateAsync({ id: c.id, body })}
             onDelete={() =>
               delComment.mutate(c.id, {
                 onError: (err) => toast.error(err.message),

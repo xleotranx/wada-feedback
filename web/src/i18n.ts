@@ -131,6 +131,11 @@ const en = {
   'comment.delete': 'Delete',
   'comment.cancel': 'Cancel',
   'comment.yesDelete': 'Yes, delete',
+  'comment.edit': "Edit",
+  'comment.editAria': "Edit comment",
+  'comment.save': "Save",
+  'comment.edited': "(edited)",
+  'error.comment_edit_closed': "Comments can only be edited for 15 minutes after posting.",
   'toast.dismiss': 'Dismiss message',
 
   'new.pageTitle': 'Share an idea',
@@ -724,6 +729,11 @@ const vi: Record<MessageKey, string> = {
   'comment.delete': 'Xoá',
   'comment.cancel': 'Huỷ',
   'comment.yesDelete': 'Xoá',
+  'comment.edit': "Sửa",
+  'comment.editAria': "Sửa bình luận",
+  'comment.save': "Lưu",
+  'comment.edited': "(đã sửa)",
+  'error.comment_edit_closed': "Bình luận chỉ sửa được trong 15 phút sau khi đăng.",
   'toast.dismiss': 'Đóng thông báo',
 
   'new.pageTitle': 'Chia sẻ ý tưởng',

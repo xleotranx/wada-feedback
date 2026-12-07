@@ -142,7 +142,11 @@ export interface Comment {
   author: Author
   attachments?: Attachment[]
   createdAt: string
+  editedAt?: string
 }
+
+/** Authors may fix their own comment for this long after posting (the server enforces it). */
+export const COMMENT_EDIT_WINDOW_MS = 15 * 60 * 1000
 
 export interface CommentPage {
   comments: Comment[]

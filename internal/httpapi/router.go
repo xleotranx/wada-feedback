@@ -116,6 +116,7 @@ func NewRouter(o Options) http.Handler {
 				r.Post("/posts/{id}/vote", h.ToggleVote)
 				r.Post("/posts/{id}/follow", h.ToggleFollow)
 				r.Post("/posts/{id}/comments", h.CreateComment)
+				r.Patch("/comments/{id}", h.EditComment) // own, within 15 minutes
 				r.Delete("/comments/{id}", h.DeleteComment)
 				r.Delete("/attachments/{id}", h.DeleteAttachment)
 			})

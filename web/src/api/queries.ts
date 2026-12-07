@@ -328,6 +328,26 @@ export function useCreateComment(postId: number) {
   })
 }
 
+export function useEditComment(postId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: string }) => api.patch<Comment>(`/comments/${id}`, { body }),
+    onSuccess: (next) => {
+      qc.setQueryData<InfiniteData<CommentPage>>(['comments', postId], (data) =>
+        data
+          ? {
+              ...data,
+              pages: data.pages.map((page) => ({
+                ...page,
+                comments: page.comments.map((c) => (c.id === next.id ? next : c)),
+              })),
+            }
+          : data,
+      )
+    },
+  })
+}
+
 export function useDeleteComment(postId: number) {
   const qc = useQueryClient()
   return useMutation({
