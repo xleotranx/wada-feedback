@@ -1,67 +1,9 @@
-.group {
-  display: inline-flex;
-  padding: var(--sp-1);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-.option {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 26px;
-  padding: 0 var(--sp-3);
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--muted);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.option:hover {
-  color: var(--text);
-}
-
-.active {
-  background: var(--surface-elevated);
-  color: var(--text);
-  font-weight: 600;
-  box-shadow: var(--shadow-xs);
-}
-
-/* In the header the picker is two quiet labels, not a second segmented control. */
-.compact {
-  align-items: center;
-  gap: var(--sp-1);
-  padding: 0;
-  background: transparent;
-  border-color: transparent;
-}
-
-.compact .option {
-  min-height: 30px;
-  padding: 0 var(--sp-1);
-  font-size: var(--fs-xs);
-  letter-spacing: 0.02em;
-}
-
-.compact .option:hover {
-  color: var(--text);
-  background: var(--surface-2);
-}
-
-.compact .active {
-  background: transparent;
-  box-shadow: none;
-}
-
-.divider {
-  color: var(--subtle);
-  font-size: var(--fs-xs);
-  line-height: 1;
-  user-select: none;
-}
+.group { display: inline-flex; padding: var(--sp-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.option { display: inline-flex; align-items: center; justify-content: center; min-height: 26px; padding: 0 var(--sp-3); border: none; border-radius: var(--radius-sm); background: transparent; font-size: var(--fs-sm); font-weight: 500; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.option:hover { color: var(--text); }
+.active { background: var(--surface-elevated); color: var(--text); font-weight: 600; box-shadow: var(--shadow-xs); }
+.compact { align-items: center; gap: var(--sp-1); padding: 0; background: transparent; border-color: transparent; }
+.compact .option { min-height: 30px; padding: 0 var(--sp-1); font-size: var(--fs-xs); letter-spacing: 0.02em; }
+.compact .option:hover { color: var(--text); background: var(--surface-2); }
+.compact .active { background: transparent; box-shadow: none; }
+.divider { color: var(--subtle); font-size: var(--fs-xs); line-height: 1; user-select: none; }

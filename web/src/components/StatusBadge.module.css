@@ -1,45 +1,7 @@
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: 0 var(--sp-2);
-  border-radius: var(--radius-pill);
-  background: var(--bg-c);
-  color: var(--c);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 18%, transparent);
-  font-size: var(--fs-xs);
-  font-weight: 550;
-  line-height: var(--lh-body);
-  letter-spacing: -0.005em;
-  white-space: nowrap;
-}
-
-.badge::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  flex-shrink: 0;
-}
-
-.open {
-  --c: var(--s-open);
-  --bg-c: var(--s-open-bg);
-}
-.planned {
-  --c: var(--s-planned);
-  --bg-c: var(--s-planned-bg);
-}
-.in_progress {
-  --c: var(--s-progress);
-  --bg-c: var(--s-progress-bg);
-}
-.done {
-  --c: var(--s-done);
-  --bg-c: var(--s-done-bg);
-}
-.declined {
-  --c: var(--s-declined);
-  --bg-c: var(--s-declined-bg);
-}
+.badge { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); border-radius: var(--radius-pill); background: var(--bg-c); color: var(--c); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 18%, transparent); font-size: var(--fs-xs); font-weight: 550; line-height: var(--lh-body); letter-spacing: -0.005em; white-space: nowrap; }
+.badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+.open { --c: var(--s-open); --bg-c: var(--s-open-bg); }
+.planned { --c: var(--s-planned); --bg-c: var(--s-planned-bg); }
+.in_progress { --c: var(--s-progress); --bg-c: var(--s-progress-bg); }
+.done { --c: var(--s-done); --bg-c: var(--s-done-bg); }
+.declined { --c: var(--s-declined); --bg-c: var(--s-declined-bg); }

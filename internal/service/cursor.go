@@ -12,15 +12,8 @@ import (
 	"strings"
 )
 
-// Top-sort paging carries the ids already shown. The next page is the current
-// top page among the *unseen* posts: a row cannot repeat, and a row that moves
-// up or down between requests is still considered. The set is sorted, delta
-// varint encoded, and base64url encoded; only large sets are compressed, so a
-// normal first page does not allocate a compression window.
 const (
-	seenCursorPrefix = "v2."
-	// Stay below SQLite's default 32766 bound parameters; the cursor is also
-	// bounded before it can grow into a URL that proxies reject.
+	seenCursorPrefix     = "v2."
 	maxSeenCursorIDs     = 30000
 	maxSeenCursorRaw     = maxSeenCursorIDs * binary.MaxVarintLen64
 	cursorRaw            = byte(0)
@@ -36,7 +29,6 @@ func encodeSeenCursor(ids []int64) (string, error) {
 	if len(sorted) > maxSeenCursorIDs {
 		return "", errBadCursor
 	}
-
 	var raw []byte
 	var prev uint64
 	for _, id := range sorted {
@@ -52,7 +44,6 @@ func encodeSeenCursor(ids []int64) (string, error) {
 		raw = append(raw, buf[:n]...)
 		prev = next
 	}
-
 	payload := make([]byte, 0, len(raw)+1)
 	if len(raw) >= cursorCompressAtSize {
 		var compressed bytes.Buffer
@@ -63,17 +54,13 @@ func encodeSeenCursor(ids []int64) (string, error) {
 		if err := zw.Close(); err != nil {
 			return "", err
 		}
-		payload = append(payload, cursorCompressed)
-		payload = append(payload, compressed.Bytes()...)
+		payload = append(append(payload, cursorCompressed), compressed.Bytes()...)
 	} else {
-		payload = append(payload, cursorRaw)
-		payload = append(payload, raw...)
+		payload = append(append(payload, cursorRaw), raw...)
 	}
 	return seenCursorPrefix + base64.RawURLEncoding.EncodeToString(payload), nil
 }
 
-// decodeSeenCursor returns ok=false when the string is not a v2 cursor, so the
-// caller can still parse cursors issued before this format existed.
 func decodeSeenCursor(s string) (ids []int64, ok bool, err error) {
 	if !strings.HasPrefix(s, seenCursorPrefix) {
 		return nil, false, nil
@@ -95,14 +82,12 @@ func decodeSeenCursor(s string) (ids []int64, ok bool, err error) {
 			return nil, true, errBadCursor
 		}
 		defer zr.Close()
-		raw, err = io.ReadAll(io.LimitReader(zr, maxSeenCursorRaw+1))
-		if err != nil || len(raw) > maxSeenCursorRaw {
+		if raw, err = io.ReadAll(io.LimitReader(zr, maxSeenCursorRaw+1)); err != nil || len(raw) > maxSeenCursorRaw {
 			return nil, true, errBadCursor
 		}
 	default:
 		return nil, true, errBadCursor
 	}
-
 	var prev uint64
 	for len(raw) > 0 {
 		delta, n := binary.Uvarint(raw)

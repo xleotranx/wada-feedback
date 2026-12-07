@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -21,19 +22,68 @@ type Handler struct {
 	db           *sql.DB
 	log          *slog.Logger
 	secureCookie bool
+	cache        respCache
 }
 
 type Options struct {
 	Service      *service.Service
-	DB           *sql.DB // for the health check
+	DB           *sql.DB
 	Log          *slog.Logger
-	SecureCookie bool  // true when served over HTTPS
-	Static       fs.FS // built SPA (web/dist); nil = API only
-	RateLimit    bool  // disable in tests
-	TrustProxy   bool  // trust X-Forwarded-For / X-Real-IP when behind a reverse proxy
+	SecureCookie bool
+	Static       fs.FS
+	RateLimit    bool
+	TrustProxy   bool
 }
 
-// NewRouter is the readable map of the whole API.
+func (h *Handler) tryServeFastPublicGET(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodGet || len(r.Header["Authorization"]) > 0 || len(r.Header["Cookie"]) > 0 {
+		return false
+	}
+	p := r.URL.Path
+	if strings.Contains(p, "//") || strings.Contains(p, "/.") {
+		return false
+	}
+	var key string
+	switch p {
+	case "/api/posts":
+		q := r.URL.RawQuery
+		if strings.Contains(q, "sort=trending") {
+			return false
+		}
+		key = "posts?" + q
+	case "/api/roadmap":
+		key = "roadmap"
+	case "/api/changelog":
+		key = "changelog"
+	case "/api/categories":
+		key = "categories"
+	case "/api/statuses":
+		key = "statuses"
+	default:
+		return false
+	}
+	if h.svc.IsPrivateBoard(r.Context()) {
+		return false
+	}
+	b, ok := h.cache.get(h.svc.CacheGen(), key)
+	if !ok {
+		return false
+	}
+	hd := w.Header()
+	hd["X-Content-Type-Options"] = hdrNoSniff
+	hd["Referrer-Policy"] = hdrReferrer
+	if h.secureCookie {
+		hd["Strict-Transport-Security"] = hdrHSTS
+	}
+	hd["Content-Security-Policy"] = hdrCSPDefault
+	hd["X-Frame-Options"] = hdrFrameDeny
+	hd["Cache-Control"] = hdrNoStore
+	hd["Content-Type"] = hdrJSON
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(b)
+	return true
+}
+
 func NewRouter(o Options) http.Handler {
 	h := &Handler{svc: o.Service, db: o.DB, log: o.Log, secureCookie: o.SecureCookie}
 	limit := func(n int, per time.Duration) func(http.Handler) http.Handler {
@@ -49,13 +99,13 @@ func NewRouter(o Options) http.Handler {
 	}
 
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
+	if o.Log != nil && o.Log.Enabled(context.Background(), slog.LevelInfo) {
+		r.Use(middleware.RequestID)
+	}
 	if o.TrustProxy {
 		r.Use(trustedRealIP)
 	}
-	r.Use(requestLogger(o.Log),
-		h.recoverer, middleware.CleanPath,
-		middleware.Timeout(60*time.Second), h.securityHeaders)
+	r.Use(requestLogger(o.Log), h.recoverer, fastCleanPath, h.securityHeaders)
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
 	})
@@ -63,18 +113,15 @@ func NewRouter(o Options) http.Handler {
 	r.Get("/healthz", h.Health)
 	r.Head("/healthz", h.Health)
 	r.Get("/widget.js", h.WidgetJS)
+	r.Head("/widget.js", h.WidgetJS)
 	r.Get("/robots.txt", h.RobotsTxt)
 	r.Get("/sitemap.xml", h.Sitemap)
-	r.Head("/widget.js", h.WidgetJS)
 
 	r.Route("/api", func(r chi.Router) {
-		r.Use(noStore)
-		r.Use(limit(120, time.Minute))
-		r.Use(h.LoadSession) // sets user in ctx if cookie valid
+		r.Use(noStore, limit(120, time.Minute), h.LoadSession)
 
 		r.Group(func(r chi.Router) {
-			r.Use(h.RequireMember)
-			r.Use(requireFetchHeader)
+			r.Use(h.RequireMember, requireFetchHeader)
 			r.With(limit(20, time.Minute)).Post("/attachments", h.UploadAttachment)
 			r.With(h.RequireAdmin, limit(20, time.Minute)).Post("/admin/logo", h.UploadLogo)
 		})
@@ -92,7 +139,7 @@ func NewRouter(o Options) http.Handler {
 
 			r.Group(func(r chi.Router) {
 				r.Use(h.RequireReadAccess)
-				r.Get("/posts", h.ListPosts) // ?sort=top|new&status=&category=&q=&cursor=
+				r.Get("/posts", h.ListPosts)
 				r.Get("/posts/similar", h.SimilarPosts)
 				r.Get("/posts/{id}", h.GetPost)
 				r.Get("/posts/{id}/comments", h.ListComments)
@@ -105,32 +152,32 @@ func NewRouter(o Options) http.Handler {
 			})
 
 			r.Group(func(r chi.Router) {
-				r.Use(h.RequireMember)
+				r.Use(middleware.Timeout(60*time.Second), h.RequireMember)
 				r.Post("/auth/logout-all", h.LogoutAll)
 				r.Post("/auth/embed-token", h.CreateEmbedToken)
-				r.Patch("/me", h.UpdateMe) // display name & email preference
+				r.Patch("/me", h.UpdateMe)
 				r.Get("/me/activity", h.UserActivity)
 				r.Get("/notifications", h.Notifications)
 				r.Post("/notifications/read", h.MarkNotificationsRead)
 				r.Post("/posts", h.CreatePost)
-				r.Patch("/posts/{id}", h.UpdatePost) // own + open only
+				r.Patch("/posts/{id}", h.UpdatePost)
 				r.Delete("/posts/{id}", h.DeletePost)
 				r.Post("/posts/{id}/vote", h.ToggleVote)
 				r.Post("/posts/{id}/follow", h.ToggleFollow)
 				r.Post("/posts/{id}/comments", h.CreateComment)
-				r.Patch("/comments/{id}", h.EditComment) // own, within 15 minutes
+				r.Patch("/comments/{id}", h.EditComment)
 				r.Delete("/comments/{id}", h.DeleteComment)
 				r.Delete("/attachments/{id}", h.DeleteAttachment)
 			})
 
 			r.Group(func(r chi.Router) {
-				r.Use(h.RequireAdmin)
-				r.Put("/posts/{id}/status", h.SetStatus)       // {status, response, categoryId?, publishChangelog?}
-				r.Put("/posts/{id}/changelog", h.SetChangelog) // {published}
-				r.Post("/posts/{id}/merge", h.MergePost)       // {targetId}
+				r.Use(middleware.Timeout(60*time.Second), h.RequireAdmin)
+				r.Put("/posts/{id}/status", h.SetStatus)
+				r.Put("/posts/{id}/changelog", h.SetChangelog)
+				r.Post("/posts/{id}/merge", h.MergePost)
 				r.Get("/admin/triage", h.Triage)
 				r.Get("/admin/insights", h.Insights)
-				r.Post("/admin/posts/bulk-status", h.BulkSetStatus) // {ids, status}
+				r.Post("/admin/posts/bulk-status", h.BulkSetStatus)
 				r.Get("/admin/settings", h.GetAdminSettings)
 				r.Put("/admin/settings", h.UpdateAdminSettings)
 				r.Post("/admin/webhook/test", h.TestWebhook)
@@ -165,11 +212,20 @@ func NewRouter(o Options) http.Handler {
 			return o.Service.PageMetaFor(r.Context(), r.URL.Path)
 		}))
 	}
-	return r
+	if o.RateLimit {
+		return r
+	}
+	mux := r
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h.tryServeFastPublicGET(w, r) {
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
+	w.Header()["Cache-Control"] = hdrNoStore
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := h.db.PingContext(ctx); err != nil {

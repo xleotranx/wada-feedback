@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -16,9 +17,18 @@ import (
 )
 
 const (
-	sessionCookie       = "session"        // dev over plain HTTP
-	secureSessionCookie = "__Host-session" // prod: no Domain, Path=/, Secure
+	sessionCookie       = "session"
+	secureSessionCookie = "__Host-session"
 	loginIntentCookie   = "login_intent"
+)
+
+var (
+	hdrNoStore    = []string{"no-store"}
+	hdrNoSniff    = []string{"nosniff"}
+	hdrReferrer   = []string{"strict-origin-when-cross-origin"}
+	hdrHSTS       = []string{"max-age=31536000; includeSubDomains"}
+	hdrFrameDeny  = []string{"DENY"}
+	hdrCSPDefault = []string{"default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"}
 )
 
 func (h *Handler) sessionCookieName() string {
@@ -30,7 +40,6 @@ func (h *Handler) sessionCookieName() string {
 
 type ctxKey struct{}
 
-// bearerToken returns the Authorization: Bearer value, if any.
 func bearerToken(r *http.Request) string {
 	const prefix = "bearer "
 	h := r.Header.Get("Authorization")
@@ -40,43 +49,45 @@ func bearerToken(r *http.Request) string {
 	return strings.TrimSpace(h[len(prefix):])
 }
 
-// currentUser returns the signed-in user, or nil for visitors.
-func currentUser(r *http.Request) *service.User {
-	u, _ := r.Context().Value(ctxKey{}).(*service.User)
-	return u
+func currentUser(r *http.Request) *service.User { u, _ := r.Context().Value(ctxKey{}).(*service.User); return u }
+func withUser(r *http.Request, u *service.User) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), ctxKey{}, u))
 }
 
-// LoadSession puts the user in the request context if the session cookie or a
-// bearer token is valid. The widget iframe cannot receive the SameSite=Lax
-// cookie, so it authenticates with a bearer token minted in a top-level popup.
 func (h *Handler) LoadSession(next http.Handler) http.Handler {
+	cookieName := h.sessionCookieName()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if token := bearerToken(r); service.IsAPIToken(token) {
-			// API tokens are for the data API, not for managing sign-in.
-			if strings.HasPrefix(r.URL.Path, "/api/auth/") {
-				h.error(w, r, service.ErrForbidden)
+		if len(r.Header["Authorization"]) > 0 {
+			if token := bearerToken(r); service.IsAPIToken(token) {
+				if strings.HasPrefix(r.URL.Path, "/api/auth/") {
+					h.error(w, r, service.ErrForbidden)
+					return
+				}
+				u, err := h.svc.APITokenUser(r.Context(), token, r.Method)
+				if err != nil {
+					h.error(w, r, err)
+					return
+				}
+				next.ServeHTTP(w, withUser(r, u))
+				return
+			} else if token != "" {
+				u, err := h.svc.EmbedSessionUser(r.Context(), token)
+				if err != nil {
+					h.serverError(w, r, err)
+					return
+				}
+				if u != nil {
+					r = withUser(r, u)
+				}
+				next.ServeHTTP(w, r)
 				return
 			}
-			u, err := h.svc.APITokenUser(r.Context(), token, r.Method)
-			if err != nil {
-				h.error(w, r, err)
-				return
-			}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, u)))
-			return
-		} else if token != "" {
-			u, err := h.svc.EmbedSessionUser(r.Context(), token)
-			if err != nil {
-				h.serverError(w, r, err)
-				return
-			}
-			if u != nil {
-				r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, u))
-			}
+		}
+		if len(r.Header["Cookie"]) == 0 {
 			next.ServeHTTP(w, r)
 			return
 		}
-		c, err := r.Cookie(h.sessionCookieName())
+		c, err := r.Cookie(cookieName)
 		if err != nil || c.Value == "" {
 			next.ServeHTTP(w, r)
 			return
@@ -87,21 +98,17 @@ func (h *Handler) LoadSession(next http.Handler) http.Handler {
 			return
 		}
 		if u == nil {
-			h.clearSessionCookie(w) // expired or revoked
-		} else if refreshed {
-			h.setSessionCookie(w, c.Value)
-		}
-		if u != nil {
-			r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, u))
+			h.clearSessionCookie(w)
+		} else {
+			if refreshed {
+				h.setSessionCookie(w, c.Value)
+			}
+			r = withUser(r, u)
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-// trustedRealIP replaces the TCP peer address with the client IP reported by a
-// reverse proxy. Only the rightmost X-Forwarded-For entry is trusted: that is the
-// hop appended by the proxy, so a client-supplied prefix cannot pick its own
-// rate-limit bucket. X-Real-IP is the fallback for proxies that only set it.
 func trustedRealIP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ip := forwardedClientIP(r); ip != "" {
@@ -117,7 +124,7 @@ func forwardedClientIP(r *http.Request) string {
 		if net.ParseIP(ip) != nil {
 			return ip
 		}
-		return "" // fail closed rather than falling back to a less trusted header
+		return ""
 	}
 	if ip := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(ip) != nil {
 		return ip
@@ -160,39 +167,14 @@ func (h *Handler) RequireAdmin(next http.Handler) http.Handler {
 	})
 }
 
-func (h *Handler) setSessionCookie(w http.ResponseWriter, token string) {
-	http.SetCookie(w, &http.Cookie{
-		Name: h.sessionCookieName(), Value: token, Path: "/",
-		MaxAge:   int(service.SessionTTL / time.Second),
-		HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode,
-	})
+func (h *Handler) setCookie(w http.ResponseWriter, name, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: maxAge, HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode})
 }
+func (h *Handler) setSessionCookie(w http.ResponseWriter, token string)    { h.setCookie(w, h.sessionCookieName(), token, int(service.SessionTTL/time.Second)) }
+func (h *Handler) clearSessionCookie(w http.ResponseWriter)               { h.setCookie(w, h.sessionCookieName(), "", -1) }
+func (h *Handler) setLoginIntentCookie(w http.ResponseWriter, i string)   { h.setCookie(w, loginIntentCookie, i, int(service.LoginTokenTTL/time.Second)) }
+func (h *Handler) clearLoginIntentCookie(w http.ResponseWriter)           { h.setCookie(w, loginIntentCookie, "", -1) }
 
-func (h *Handler) clearSessionCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
-		Name: h.sessionCookieName(), Value: "", Path: "/", MaxAge: -1,
-		HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode,
-	})
-}
-
-func (h *Handler) setLoginIntentCookie(w http.ResponseWriter, intent string) {
-	http.SetCookie(w, &http.Cookie{
-		Name: loginIntentCookie, Value: intent, Path: "/",
-		MaxAge:   int(service.LoginTokenTTL / time.Second),
-		HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode,
-	})
-}
-
-func (h *Handler) clearLoginIntentCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
-		Name: loginIntentCookie, Value: "", Path: "/", MaxAge: -1,
-		HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode,
-	})
-}
-
-// requireJSON is the CSRF guard: every state-changing request must declare
-// Content-Type: application/json, which plain cross-site HTML forms cannot send.
-// Combined with SameSite=Lax cookies and no CORS, cross-site requests can't forge mutations.
 func requireJSON(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -200,8 +182,7 @@ func requireJSON(next http.Handler) http.Handler {
 		default:
 			mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 			if mt != "application/json" {
-				writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type",
-					"Requests must use Content-Type: application/json.")
+				writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Requests must use Content-Type: application/json.")
 				return
 			}
 		}
@@ -209,13 +190,10 @@ func requireJSON(next http.Handler) http.Handler {
 	})
 }
 
-// requireFetchHeader is the CSRF guard for multipart uploads, which cannot declare
-// Content-Type: application/json. Plain cross-site HTML forms cannot set custom headers.
 func requireFetchHeader(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Requested-With") != "fetch" {
-			writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type",
-				"Upload requests must include X-Requested-With: fetch.")
+			writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Upload requests must include X-Requested-With: fetch.")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -224,7 +202,20 @@ func requireFetchHeader(next http.Handler) http.Handler {
 
 func noStore(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
+		w.Header()["Cache-Control"] = hdrNoStore
+		next.ServeHTTP(w, r)
+	})
+}
+
+func fastCleanPath(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p := r.URL.Path; strings.Contains(p, "//") || strings.Contains(p, "/.") {
+			c := path.Clean(p)
+			if strings.HasSuffix(p, "/") && len(c) > 1 {
+				c += "/"
+			}
+			r.URL.Path = c
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -232,34 +223,28 @@ func noStore(next http.Handler) http.Handler {
 func (h *Handler) securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hd := w.Header()
-		frameAncestors := "'none'"
+		hd["X-Content-Type-Options"], hd["Referrer-Policy"] = hdrNoSniff, hdrReferrer
+		if h.secureCookie {
+			hd["Strict-Transport-Security"] = hdrHSTS
+		}
 		allowEmbed := false
-		if r.URL.Path == "/embed" || strings.HasPrefix(r.URL.Path, "/embed/") {
+		if p := r.URL.Path; p == "/embed" || strings.HasPrefix(p, "/embed/") {
 			if origins := h.svc.EmbedOrigins(r.Context()); origins != "" {
 				allowEmbed = true
-				if origins == "*" {
-					frameAncestors = "*"
-				} else {
-					frameAncestors = "'self' " + origins
+				fa := "*"
+				if origins != "*" {
+					fa = "'self' " + origins
 				}
+				hd.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors "+fa)
 			}
 		}
-		hd.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; "+
-			"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors "+frameAncestors)
-		hd.Set("X-Content-Type-Options", "nosniff")
-		hd.Set("Referrer-Policy", "strict-origin-when-cross-origin")
-		if h.secureCookie {
-			hd.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-		}
 		if !allowEmbed {
-			hd.Set("X-Frame-Options", "DENY")
+			hd["Content-Security-Policy"], hd["X-Frame-Options"] = hdrCSPDefault, hdrFrameDeny
 		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-// recoverer keeps a panic from killing the process and still answers API
-// clients with the shared JSON envelope.
 func (h *Handler) recoverer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
@@ -272,15 +257,17 @@ func (h *Handler) recoverer(next http.Handler) http.Handler {
 	})
 }
 
-// requestLogger logs one structured line per request with slog.
 func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !log.Enabled(r.Context(), slog.LevelInfo) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			start := time.Now()
 			next.ServeHTTP(ww, r)
-			log.Info("request",
-				"method", r.Method, "path", r.URL.Path, "status", ww.Status(),
+			log.Info("request", "method", r.Method, "path", r.URL.Path, "status", ww.Status(),
 				"bytes", ww.BytesWritten(), "dur", time.Since(start).Round(time.Microsecond),
 				"ip", r.RemoteAddr, "req_id", middleware.GetReqID(r.Context()))
 		})

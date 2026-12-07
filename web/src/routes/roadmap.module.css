@@ -1,322 +1,49 @@
-.grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-6);
-  align-items: start;
-}
-
-/* Columns are labelled groups, not panels: the head's hairline does the
-   dividing, and the cards are the only raised surfaces on the page. */
-.col {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  min-width: 0;
-}
-
-.colHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-bottom: var(--sp-2);
-  border-bottom: 1px solid var(--border);
-}
-
-.count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: var(--sp-5);
-  height: var(--sp-5);
-  padding: 0 var(--sp-1);
-  border-radius: var(--radius-pill);
-  background: var(--surface-2);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.colBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-}
-
-.card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-xs);
-  transition:
-    border-color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease);
-}
-
-.card:hover {
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-sm);
-}
-
-.cardTop {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--sp-3);
-}
-
-.cardMain {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  min-width: 0;
-  flex: 1;
-}
-
-/* Same size as a board row: one idea reads the same on both pages. */
-.title {
-  color: var(--text);
-  font-size: var(--fs-md);
-  font-weight: 550;
-  letter-spacing: -0.01em;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-  transition: color var(--dur-fast) var(--ease);
-}
-
-.title:hover {
-  color: var(--accent);
-  text-decoration: none;
-}
-
-.cardMeta {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex-wrap: wrap;
-}
-
-.comments {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  font-size: var(--fs-xs);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.empty {
-  padding: var(--sp-4) 0;
-  color: var(--muted);
-}
-
-/* The full list behind a column lives on the board: no silent truncation. */
-.seeAll {
-  align-self: flex-start;
-  padding: var(--sp-1) 0;
-  font-size: var(--fs-xs);
-  color: var(--muted);
-  transition: color var(--dur-fast) var(--ease);
-}
-
-.seeAll:hover {
-  color: var(--text);
-  text-decoration: none;
-}
-
-/* Admin-only control: a real button, revealed on hover or keyboard focus so
-   the public card keeps its reading order. */
-.move {
-  display: block;
-}
-
-.summary {
-  list-style: none;
-  width: fit-content;
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease);
-}
-
-.summary::-webkit-details-marker {
-  display: none;
-}
-
-.card:hover .summary,
-.card:focus-within .summary,
-.move[open] .summary {
-  opacity: 1;
-}
-
-.summaryChevron {
-  color: var(--muted);
-  transition: transform var(--dur-fast) var(--ease);
-}
-
-.move[open] .summaryChevron {
-  transform: rotate(180deg);
-}
-
-/* The panel opens inside the card instead of floating: it covers nothing at
-   any column or width, and it never detaches from the button that opened it. */
-.panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  margin-top: var(--sp-2);
-  padding: var(--sp-3);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-.move:not([open]) .panel {
-  display: none;
-}
-
-.moveLabel,
-.moveNote,
-.confirmText {
-  margin: 0;
-  font-size: var(--fs-xs);
-  line-height: var(--lh-body);
-  color: var(--muted);
-}
-
-.moveNote,
-.confirmText {
-  color: var(--subtle);
-}
-
-.confirm {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-}
-
-.moveTargets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-}
-
-.skeletonCols {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--sp-6);
-}
-
-.skeletonCol {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-}
-
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-6); align-items: start; }
+.col { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.colHead { display: flex; align-items: center; justify-content: space-between; padding-bottom: var(--sp-2); border-bottom: 1px solid var(--border); }
+.count { display: inline-flex; align-items: center; justify-content: center; min-width: var(--sp-5); height: var(--sp-5); padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: var(--surface-2); font-size: var(--fs-xs); font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.colBody { display: flex; flex-direction: column; gap: var(--sp-2); }
+.card { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); background: var(--surface-elevated); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-xs); transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
+.cardTop { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
+.cardMain { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; flex: 1; }
+.title { color: var(--text); font-size: var(--fs-md); font-weight: 550; letter-spacing: -0.01em; line-height: 1.4; overflow-wrap: anywhere; transition: color var(--dur-fast) var(--ease); }
+.title:hover { color: var(--accent); text-decoration: none; }
+.cardMeta { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.comments { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+.empty { padding: var(--sp-4) 0; color: var(--muted); }
+.seeAll { align-self: flex-start; padding: var(--sp-1) 0; font-size: var(--fs-xs); color: var(--muted); transition: color var(--dur-fast) var(--ease); }
+.seeAll:hover { color: var(--text); text-decoration: none; }
+.move { display: block; }
+.summary { list-style: none; width: fit-content; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.summary::-webkit-details-marker { display: none; }
+.card:hover .summary, .card:focus-within .summary, .move[open] .summary { opacity: 1; }
+.summaryChevron { color: var(--muted); transition: transform var(--dur-fast) var(--ease); }
+.move[open] .summaryChevron { transform: rotate(180deg); }
+.panel { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); padding: var(--sp-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.move:not([open]) .panel { display: none; }
+.moveLabel, .moveNote, .confirmText { margin: 0; font-size: var(--fs-xs); line-height: var(--lh-body); color: var(--muted); }
+.moveNote, .confirmText { color: var(--subtle); }
+.confirm { display: flex; flex-direction: column; gap: var(--sp-2); }
+.moveTargets { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.skeletonCols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-6); }
+.skeletonCol { display: flex; flex-direction: column; gap: var(--sp-3); }
 @media (max-width: 800px) {
-  .grid,
-  .skeletonCols {
-    grid-template-columns: 1fr;
-    gap: var(--sp-5);
-  }
-
-  /* Touch: the admin control is always visible and comfortably tappable. */
-  .card .move .summary {
-    opacity: 1;
-    min-height: 44px;
-  }
-
-  .panel .moveTargets button {
-    min-height: 44px;
-  }
+  .grid, .skeletonCols { grid-template-columns: 1fr; gap: var(--sp-5); }
+  .card .move .summary { opacity: 1; min-height: 44px; }
+  .panel .moveTargets button { min-height: 44px; }
 }
-
 @media (hover: none) {
-  .card .move .summary {
-    opacity: 1;
-  }
+  .card .move .summary { opacity: 1; }
 }
-
-/* The team's answer, right on the card: plan, ETA or reason. */
-.response {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-  margin: 0;
-  padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3);
-  border-left: 2px solid var(--accent-border);
-  background: var(--accent-soft);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  color: var(--text);
-  font-size: var(--fs-xs);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.responseIcon {
-  display: inline;
-  margin-right: var(--sp-1);
-  vertical-align: -1px;
-  color: var(--accent);
-}
-
-/* Declined ideas: collapsed by default, but never silently gone. */
-.declined {
-  margin-top: var(--sp-8);
-  border-top: 1px solid var(--border);
-  padding-top: var(--sp-4);
-}
-
-.declinedHead {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  list-style: none;
-  cursor: pointer;
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-}
-
-.declinedHead::-webkit-details-marker {
-  display: none;
-}
-
-.declinedHead:hover {
-  color: var(--text);
-}
-
-.declinedChevron {
-  transform: rotate(-90deg);
-  transition: transform var(--dur-fast) var(--ease);
-}
-
-.declined[open] .declinedChevron {
-  transform: none;
-}
-
-.declinedLead {
-  margin: var(--sp-2) 0 var(--sp-3);
-}
-
-.declinedList {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: var(--sp-3);
-  margin: 0 0 var(--sp-3);
-  padding: 0;
-  list-style: none;
-}
-
-.declinedItem {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-elevated);
-}
+.response { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-left: 2px solid var(--accent-border); background: var(--accent-soft); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; color: var(--text); font-size: var(--fs-xs); line-height: 1.5; overflow-wrap: anywhere; }
+.responseIcon { display: inline; margin-right: var(--sp-1); vertical-align: -1px; color: var(--accent); }
+.declined { margin-top: var(--sp-8); border-top: 1px solid var(--border); padding-top: var(--sp-4); }
+.declinedHead { display: inline-flex; align-items: center; gap: var(--sp-2); list-style: none; cursor: pointer; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
+.declinedHead::-webkit-details-marker { display: none; }
+.declinedHead:hover { color: var(--text); }
+.declinedChevron { transform: rotate(-90deg); transition: transform var(--dur-fast) var(--ease); }
+.declined[open] .declinedChevron { transform: none; }
+.declinedLead { margin: var(--sp-2) 0 var(--sp-3); }
+.declinedList { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--sp-3); margin: 0 0 var(--sp-3); padding: 0; list-style: none; }
+.declinedItem { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-elevated); }

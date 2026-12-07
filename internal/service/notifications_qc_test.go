@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"wada-feedback/internal/store"
-	"wada-feedback/internal/store/db"
 )
 
 // One malformed notification row must not stop the rest of the audience from
@@ -48,7 +47,7 @@ func TestCreateStatusNotificationsContinuesAfterOneFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	svc.createStatusNotifications(ctx, &User{ID: 999}, 10, db.Status{Slug: "planned", Kind: "planned"})
+	svc.createStatusNotifications(ctx, &User{ID: 999}, 10, store.Status{Slug: "planned", Kind: "planned"})
 
 	for _, id := range ids[1:] {
 		n, err := st.CountUnreadNotifications(ctx, id)

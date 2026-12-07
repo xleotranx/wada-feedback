@@ -17,18 +17,8 @@ import (
 	"time"
 )
 
-type Message struct {
-	To      string
-	Subject string
-	Body    string
-}
-
-// Mailer is the only interface in the app: it lets tests and dev swap delivery.
-type Mailer interface {
-	Send(ctx context.Context, m Message) error
-}
-
-// Console prints emails to the log. Used in dev and when SMTP_URL is empty.
+type Message struct{ To, Subject, Body string }
+type Mailer interface{ Send(ctx context.Context, m Message) error }
 type Console struct{ Log *slog.Logger }
 
 func (c Console) Send(_ context.Context, m Message) error {
@@ -37,34 +27,23 @@ func (c Console) Send(_ context.Context, m Message) error {
 	return nil
 }
 
-// SMTP sends through an SMTP server described by a URL. smtp:// requires
-// STARTTLS; smtps:// uses implicit TLS (port 465). ?tls=off allows plaintext
-// only for a trusted local relay.
-//
-//	smtp://user:pass@smtp.example.com:587?from=Acme%20Feedback%20<hello@acme.com>
 type SMTP struct {
-	addr           string
-	host           string
-	auth           smtp.Auth
-	from           string
-	implicitTLS    bool
-	allowPlaintext bool
+	addr, host, from            string
+	auth                        smtp.Auth
+	implicitTLS, allowPlaintext bool
 }
 
 func NewSMTP(rawURL string) (*SMTP, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		// url.Parse echoes the raw URL, including any password, so do not wrap it.
 		return nil, errors.New("parse SMTP_URL: invalid URL")
 	}
-	host := u.Hostname()
+	host, port, from := u.Hostname(), u.Port(), u.Query().Get("from")
 	if host == "" {
 		return nil, errors.New("SMTP_URL needs a host")
 	}
-	port := u.Port()
-	from := u.Query().Get("from")
 	if from == "" {
-		return nil, fmt.Errorf("SMTP_URL needs a ?from= address")
+		return nil, errors.New("SMTP_URL needs a ?from= address")
 	}
 	if _, err := mail.ParseAddress(from); err != nil {
 		return nil, fmt.Errorf("SMTP_URL from: %w", err)
@@ -97,9 +76,6 @@ func NewSMTP(rawURL string) (*SMTP, error) {
 	if u.User != nil {
 		pass, _ := u.User.Password()
 		if s.implicitTLS {
-			// net/smtp's PlainAuth checks an internal TLS flag that is only set
-			// by StartTLS, so it refuses auth on an already-TLS connection.
-			// This auth is used only on the implicit-TLS path.
 			s.auth = &implicitTLSPlainAuth{host: host, username: u.User.Username(), password: pass}
 		} else {
 			s.auth = smtp.PlainAuth("", u.User.Username(), pass, host)
@@ -108,11 +84,7 @@ func NewSMTP(rawURL string) (*SMTP, error) {
 	return s, nil
 }
 
-type implicitTLSPlainAuth struct {
-	host     string
-	username string
-	password string
-}
+type implicitTLSPlainAuth struct{ host, username, password string }
 
 func (a *implicitTLSPlainAuth) Start(server *smtp.ServerInfo) (string, []byte, error) {
 	if server.Name != a.host {
@@ -120,17 +92,13 @@ func (a *implicitTLSPlainAuth) Start(server *smtp.ServerInfo) (string, []byte, e
 	}
 	return "PLAIN", []byte("\x00" + a.username + "\x00" + a.password), nil
 }
-
 func (a *implicitTLSPlainAuth) Next(_ []byte, more bool) ([]byte, error) {
 	if more {
 		return nil, errors.New("unexpected server challenge")
 	}
 	return nil, nil
 }
-
-func (s *SMTP) tlsConfig() *tls.Config {
-	return &tls.Config{ServerName: s.host, MinVersion: tls.VersionTLS12}
-}
+func (s *SMTP) tlsConfig() *tls.Config { return &tls.Config{ServerName: s.host, MinVersion: tls.VersionTLS12} }
 
 func (s *SMTP) Send(ctx context.Context, m Message) error {
 	from, err := mail.ParseAddress(s.from)
@@ -141,13 +109,10 @@ func (s *SMTP) Send(ctx context.Context, m Message) error {
 	if err != nil {
 		return fmt.Errorf("parse recipient: %w", err)
 	}
-	data := formatMessage(from, to, m)
-
 	var d net.Dialer
 	var conn net.Conn
 	if s.implicitTLS {
-		td := &tls.Dialer{NetDialer: &d, Config: s.tlsConfig()}
-		conn, err = td.DialContext(ctx, "tcp", s.addr)
+		conn, err = (&tls.Dialer{NetDialer: &d, Config: s.tlsConfig()}).DialContext(ctx, "tcp", s.addr)
 	} else {
 		conn, err = d.DialContext(ctx, "tcp", s.addr)
 	}
@@ -163,7 +128,6 @@ func (s *SMTP) Send(ctx context.Context, m Message) error {
 		return err
 	}
 	defer c.Close()
-
 	if !s.implicitTLS {
 		ok, _ := c.Extension("STARTTLS")
 		if !ok && !s.allowPlaintext {
@@ -190,7 +154,7 @@ func (s *SMTP) Send(ctx context.Context, m Message) error {
 	if err != nil {
 		return err
 	}
-	if _, err := w.Write([]byte(data)); err != nil {
+	if _, err := w.Write([]byte(formatMessage(from, to, m))); err != nil {
 		return err
 	}
 	if err := w.Close(); err != nil {
@@ -199,18 +163,11 @@ func (s *SMTP) Send(ctx context.Context, m Message) error {
 	return c.Quit()
 }
 
-// formatMessage builds the RFC 5322 message. Address.String and
-// mime.QEncoding handle non-ASCII display names and subjects; every header
-// value is still stripped of CR/LF so a caller can never inject headers.
 func formatMessage(from, to *mail.Address, m Message) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "From: %s\r\n", addressHeader(from))
-	fmt.Fprintf(&b, "To: %s\r\n", addressHeader(to))
-	fmt.Fprintf(&b, "Subject: %s\r\n", mime.QEncoding.Encode("UTF-8", sanitizeHeader(m.Subject)))
-	fmt.Fprintf(&b, "Date: %s\r\n", time.Now().Format(time.RFC1123Z))
-	b.WriteString("MIME-Version: 1.0\r\n" +
-		"Content-Type: text/plain; charset=UTF-8\r\n" +
-		"Content-Transfer-Encoding: quoted-printable\r\n\r\n")
+	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\n",
+		addressHeader(from), addressHeader(to), mime.QEncoding.Encode("UTF-8", sanitizeHeader(m.Subject)), time.Now().Format(time.RFC1123Z))
+	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
 	b.WriteString(quotedPrintableBody(m.Body))
 	return b.String()
 }
@@ -222,11 +179,8 @@ func addressHeader(a *mail.Address) string {
 	return sanitizeHeader(a.String())
 }
 
-// quotedPrintableBody keeps the message 7-bit safe and under SMTP's line
-// length limit, and strips bare CR so it cannot be used for SMTP smuggling.
 func quotedPrintableBody(body string) string {
-	body = strings.ReplaceAll(body, "\r\n", "\n")
-	body = strings.ReplaceAll(body, "\r", "")
+	body = strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\r", "")
 	var b strings.Builder
 	w := quotedprintable.NewWriter(&b)
 	_, _ = w.Write([]byte(body))
@@ -234,6 +188,4 @@ func quotedPrintableBody(body string) string {
 	return b.String()
 }
 
-func sanitizeHeader(s string) string {
-	return strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
-}
+func sanitizeHeader(s string) string { return strings.NewReplacer("\r", " ", "\n", " ").Replace(s) }

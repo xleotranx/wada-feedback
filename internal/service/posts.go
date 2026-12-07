@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,20 +13,24 @@ import (
 
 	mailer "wada-feedback/internal/mail"
 	"wada-feedback/internal/store"
-	"wada-feedback/internal/store/db"
 	"wada-feedback/internal/webhook"
 )
 
 const (
-	pageSize         = 20
-	trendingWindow   = 14 * 24 * time.Hour // "trending" counts votes from the last two weeks
-	minTitleLen      = 5
-	maxTitleLen      = 120
-	maxBodyLen       = 5000
-	maxPostsPerHour  = 10
-	roadmapLimit     = 50
-	roadmapDoneLimit = 8 // the changelog column stays short; the board holds the rest
-	activityLimit    = 50
+	pageSize          = 20
+	trendingWindow    = 14 * 24 * time.Hour
+	minTitleLen       = 5
+	maxTitleLen       = 120
+	maxBodyLen        = 5000
+	maxPostsPerHour   = 10
+	roadmapLimit      = 50
+	roadmapDoneLimit  = 8
+	activityLimit     = 50
+	changelogLimit    = 50
+	maxCommentLen     = 2000
+	CommentEditWindow = 15 * time.Minute
+	commentsPageSize  = 50
+	notifPageSize     = 50
 )
 
 type PostRef struct {
@@ -35,41 +40,36 @@ type PostRef struct {
 }
 
 type Post struct {
-	ID          int64        `json:"id"`
-	Slug        string       `json:"slug"`
-	Title       string       `json:"title"`
-	Body        string       `json:"body,omitempty"`
-	Status      Status       `json:"status"`
-	StatusName  string       `json:"statusName,omitempty"`
-	StatusKind  StatusKind   `json:"statusKind"`
-	Category    *Category    `json:"category,omitempty"`
-	MergedInto  *PostRef     `json:"mergedInto,omitempty"`
-	Response    string       `json:"response,omitempty"`
-	ResponseBy  string       `json:"responseBy,omitempty"`
-	Votes       int64        `json:"votes"`
-	Comments    int64        `json:"comments"`
-	Voted       bool         `json:"voted"`
-	Following   bool         `json:"following"`
-	Author      Author       `json:"author"`
-	Attachments []Attachment `json:"attachments,omitempty"`
-	CreatedAt   time.Time    `json:"createdAt"`
-	UpdatedAt   time.Time    `json:"updatedAt,omitzero"`
-	// Set when an admin publishes this shipped idea on the public changelog.
-	ChangelogPublishedAt *time.Time `json:"changelogPublishedAt,omitempty"`
+	ID                   int64        `json:"id"`
+	Slug                 string       `json:"slug"`
+	Title                string       `json:"title"`
+	Body                 string       `json:"body,omitempty"`
+	Status               Status       `json:"status"`
+	StatusName           string       `json:"statusName,omitempty"`
+	StatusKind           StatusKind   `json:"statusKind"`
+	Category             *Category    `json:"category,omitempty"`
+	MergedInto           *PostRef     `json:"mergedInto,omitempty"`
+	Response             string       `json:"response,omitempty"`
+	ResponseBy           string       `json:"responseBy,omitempty"`
+	Votes                int64        `json:"votes"`
+	Comments             int64        `json:"comments"`
+	Voted                bool         `json:"voted"`
+	Following            bool         `json:"following"`
+	Author               Author       `json:"author"`
+	Attachments          []Attachment `json:"attachments,omitempty"`
+	CreatedAt            time.Time    `json:"createdAt"`
+	UpdatedAt            time.Time    `json:"updatedAt,omitzero"`
+	ChangelogPublishedAt *time.Time   `json:"changelogPublishedAt,omitempty"`
 }
 
 type CreatePostInput struct {
-	Title           string
-	Body            string
-	CategoryID      *int64
-	AttachmentIDs   []int64
-	OnBehalfOfEmail string
-	OnBehalfOfName  string
+	Title, Body, OnBehalfOfEmail, OnBehalfOfName string
+	CategoryID                                   *int64
+	AttachmentIDs                                []int64
 }
 
 type UpdatePostInput struct {
-	Title         string
-	Body          string
+	Title, Body   string
 	CategoryID    *int64
 	CategorySet   bool
 	AttachmentIDs *[]int64
@@ -81,13 +81,8 @@ type PostPage struct {
 }
 
 type ListInput struct {
-	Sort       string // top | new | trending
-	Mine       bool   // only ideas the viewer wrote or voted for
-	Status     string // named status slug, "" = all
-	StatusKind string // behavior stage (planned, done…), "" = all
-	Category   string // slug, "" = all
-	Query      string
-	Cursor     string
+	Sort, Status, StatusKind, Category, Query, Cursor string
+	Mine                                              bool
 }
 
 func viewerID(u *User) int64 {
@@ -99,131 +94,153 @@ func viewerID(u *User) int64 {
 
 func nullInt(v int64) sql.NullInt64 { return sql.NullInt64{Int64: v, Valid: true} }
 
-func nullString(v string) sql.NullString { return sql.NullString{String: v, Valid: true} }
+func optCat(id sql.NullInt64, slug, name string) *Category {
+	if id.Valid && slug != "" {
+		return &Category{ID: id.Int64, Slug: slug, Name: name}
+	}
+	return nil
+}
 
 func fromSummary(p store.PostSummary) Post {
-	var cat *Category
-	if p.CategoryID.Valid && p.CategorySlug != "" {
-		cat = &Category{ID: p.CategoryID.Int64, Slug: p.CategorySlug, Name: p.CategoryName}
-	}
 	return Post{
-		ID: p.ID, Slug: Slug(p.Title), Title: p.Title, Status: Status(p.StatusKey),
-		StatusName: p.StatusName, StatusKind: StatusKind(p.StatusKind),
-		Category: cat,
-		Votes:    p.VoteCount, Comments: p.CommentCount, Voted: p.Voted,
-		Author:    Author{Name: displayName(p.AuthorName)},
-		CreatedAt: unix(p.CreatedAt),
-		UpdatedAt: unix(p.UpdatedAt),
+		ID: p.ID, Slug: Slug(p.Title), Title: p.Title, Status: Status(p.StatusKey), StatusName: p.StatusName,
+		StatusKind: StatusKind(p.StatusKind), Category: optCat(p.CategoryID, p.CategorySlug, p.CategoryName),
+		Response: p.Response, Votes: p.VoteCount, Comments: p.CommentCount, Voted: p.Voted,
+		Author: Author{Name: displayName(p.AuthorName)}, CreatedAt: unix(p.CreatedAt), UpdatedAt: unix(p.UpdatedAt),
 	}
 }
 
-func fromSummaries(ps []store.PostSummary) []Post {
-	out := make([]Post, len(ps))
-	for i, p := range ps {
-		out[i] = fromSummary(p)
+func fromSummaries(ps []store.PostSummary) []Post { return mapSlice(ps, fromSummary) }
+
+func loadPostMeta(ctx context.Context, q *store.Queries, id int64) (store.PostMeta, error) {
+	m, err := q.GetPostMeta(ctx, id)
+	return m, orNotFound(err, ErrPostNotFound)
+}
+
+func detailToPost(r store.PostDetail, atts []store.Attachment, full bool) Post {
+	p := Post{
+		ID: r.ID, Slug: Slug(r.Title), Title: r.Title, Body: r.Body,
+		Status: Status(r.StatusKey), StatusName: r.StatusName, StatusKind: StatusKind(r.Status),
+		Category: optCat(r.CategoryID, r.CategorySlug, r.CategoryName), Response: r.Response,
+		Votes: r.VoteCount, Comments: r.CommentCount, Voted: r.Voted, Following: r.IsFollowing,
+		Author: Author{ID: r.AuthorID, Name: displayName(r.AuthorName)}, Attachments: toAttachments(atts), CreatedAt: unix(r.CreatedAt),
 	}
-	return out
+	if full {
+		p.UpdatedAt = unix(r.UpdatedAt)
+		if r.MergedIntoID.Valid && r.MergedIntoTitle != "" {
+			p.MergedInto = &PostRef{ID: r.MergedIntoID.Int64, Slug: Slug(r.MergedIntoTitle), Title: r.MergedIntoTitle}
+		}
+		if r.Response != "" {
+			p.ResponseBy = r.ResponseByName
+		}
+	}
+	if r.ChangelogPublishedAt.Valid {
+		t := unix(r.ChangelogPublishedAt.Int64)
+		p.ChangelogPublishedAt = &t
+	}
+	return p
+}
+
+func (s *Service) adminPostTx(ctx context.Context, admin *User, id int64, fn func(*store.Queries, store.PostMeta) error) (*Post, error) {
+	if err := s.adminTx(ctx, admin, func(q *store.Queries) error {
+		meta, err := loadPostMeta(ctx, q, id)
+		if err != nil {
+			return err
+		}
+		return fn(q, meta)
+	}); err != nil {
+		return nil, err
+	}
+	return s.GetPost(ctx, admin, id)
 }
 
 func (s *Service) ListPosts(ctx context.Context, viewer *User, in ListInput) (*PostPage, error) {
-	p := store.ListParams{Sort: "top", CategorySlug: strings.TrimSpace(in.Category), Query: in.Query, Limit: pageSize + 1, ViewerID: viewerID(viewer)}
-	switch in.Sort {
-	case "new", "trending":
+	p := store.ListParams{
+		Sort: "top", CategorySlug: strings.TrimSpace(in.Category),
+		Query: in.Query, Limit: pageSize + 1, ViewerID: viewerID(viewer),
+	}
+	if in.Sort == "new" || in.Sort == "trending" {
 		p.Sort = in.Sort
 	}
+	var trendBucket int64
 	if p.Sort == "trending" {
-		p.TrendingSince = s.Now().Add(-trendingWindow).Unix()
+		now := s.Now()
+		trendBucket, p.TrendingSince = now.Unix(), now.Add(-trendingWindow).Unix()
 	}
 	if in.Mine {
 		if viewer == nil {
-			return &PostPage{Posts: []Post{}}, nil // nothing is "mine" before signing in
+			return &PostPage{Posts: []Post{}}, nil
 		}
 		p.Mine = true
 	}
-	if in.Status != "" {
-		if _, err := s.store.GetStatus(ctx, in.Status); isNoRows(err) {
-			return nil, invalid("invalid_status", "Unknown status.")
-		} else if err != nil {
-			return nil, err
-		}
-		p.StatusKeys = []string{in.Status}
-	}
-	if in.StatusKind != "" {
-		kind := StatusKind(in.StatusKind)
-		if !kind.Valid() {
-			return nil, invalid("invalid_status", "Unknown status.")
-		}
-		p.StatusKinds = []string{string(kind)}
-	}
-	var seen []int64
-	legacyTop := false
-	if in.Cursor != "" {
-		ids, isSeenCursor, err := decodeSeenCursor(in.Cursor)
-		if isSeenCursor {
-			// Seen-id cursors only make sense for the top sort; letting one
-			// through for new would ignore ExcludeIDs and repeat page one.
-			if err != nil || p.Sort == "new" {
-				return nil, invalid("invalid_cursor", "Invalid page cursor.")
+	key := fmt.Sprintf("lp:%d:%s:%v:%s:%s:%s:%s:%s:%d",
+		p.ViewerID, p.Sort, p.Mine, in.Status, in.StatusKind, p.CategorySlug, p.Query, in.Cursor, trendBucket)
+	return cachedGetIf(s, key, func() (*PostPage, bool, error) {
+		if in.Status != "" {
+			if _, err := s.store.GetStatus(ctx, in.Status); err != nil {
+				return nil, false, orNotFound(err, invalid("invalid_status", "Unknown status."))
 			}
-			seen = ids
-			p.ExcludeIDs = ids
-		} else if p.Sort == "new" {
-			created, id, ok := strings.Cut(in.Cursor, ":")
-			c, cerr := strconv.ParseInt(created, 10, 64)
-			n, ierr := strconv.ParseInt(id, 10, 64)
-			if !ok || cerr != nil || ierr != nil || c < 0 || n <= 0 {
-				return nil, invalid("invalid_cursor", "Invalid page cursor.")
-			}
-			p.AfterCreatedAt, p.AfterID = c, n
-		} else if p.Sort == "trending" {
-			return nil, invalid("invalid_cursor", "Invalid page cursor.")
-		} else {
-			// Cursor from before the seen-id format.
-			votes, id, ok := strings.Cut(in.Cursor, ":")
-			v, verr := strconv.ParseInt(votes, 10, 64)
-			top, ierr := strconv.ParseInt(id, 10, 64)
-			if !ok || verr != nil || ierr != nil || v < 0 || top <= 0 {
-				return nil, invalid("invalid_cursor", "Invalid page cursor.")
-			}
-			p.AfterVotes, p.AfterID = v, top
-			legacyTop = true
+			p.StatusKeys = []string{in.Status}
 		}
-	}
-	rows, err := s.store.ListPosts(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	page := &PostPage{}
-	if len(rows) > pageSize {
-		rows = rows[:pageSize]
-		if p.Sort == "new" {
+		if in.StatusKind != "" {
+			kind := StatusKind(in.StatusKind)
+			if !kind.Valid() {
+				return nil, false, invalid("invalid_status", "Unknown status.")
+			}
+			p.StatusKinds = []string{string(kind)}
+		}
+		var seen []int64
+		legacyTop := false
+		if in.Cursor != "" {
+			ids, isSeen, err := decodeSeenCursor(in.Cursor)
+			if isSeen {
+				if err != nil || p.Sort == "new" {
+					return nil, false, invalid("invalid_cursor", "Invalid page cursor.")
+				}
+				seen, p.ExcludeIDs = ids, ids
+			} else if p.Sort == "trending" {
+				return nil, false, invalid("invalid_cursor", "Invalid page cursor.")
+			} else {
+				a, b, ok := strings.Cut(in.Cursor, ":")
+				av, aerr := strconv.ParseInt(a, 10, 64)
+				bv, berr := strconv.ParseInt(b, 10, 64)
+				if !ok || aerr != nil || berr != nil || av < 0 || bv <= 0 {
+					return nil, false, invalid("invalid_cursor", "Invalid page cursor.")
+				}
+				if p.Sort == "new" {
+					p.AfterCreatedAt, p.AfterID = av, bv
+				} else {
+					p.AfterVotes, p.AfterID, legacyTop = av, bv, true
+				}
+			}
+		}
+		rows, err := s.store.ListPosts(ctx, p)
+		if err != nil {
+			return nil, false, err
+		}
+		page := &PostPage{}
+		if len(rows) > pageSize {
+			rows = rows[:pageSize]
 			last := rows[len(rows)-1]
-			page.NextCursor = fmt.Sprintf("%d:%d", last.CreatedAt, last.ID)
-		} else if legacyTop {
-			// Stay on the old keyset cursor for this client. Switching to the
-			// seen-id format here would forget the pages before the cursor and
-			// let page one reappear on the following request.
-			last := rows[len(rows)-1]
-			page.NextCursor = fmt.Sprintf("%d:%d", last.VoteCount, last.ID)
-		} else {
-			// The next page is the current top among posts not yet shown, so
-			// vote changes cannot repeat a row or hide one behind the cursor.
-			for _, row := range rows {
-				seen = append(seen, row.ID)
+			switch {
+			case p.Sort == "new":
+				page.NextCursor = fmt.Sprintf("%d:%d", last.CreatedAt, last.ID)
+			case legacyTop:
+				page.NextCursor = fmt.Sprintf("%d:%d", last.VoteCount, last.ID)
+			default:
+				for _, row := range rows {
+					seen = append(seen, row.ID)
+				}
+				next, err := encodeSeenCursor(seen)
+				if err != nil && !errors.Is(err, errBadCursor) {
+					return nil, false, err
+				}
+				page.NextCursor = next
 			}
-			next, err := encodeSeenCursor(seen)
-			if errors.Is(err, errBadCursor) {
-				// Too many pages for one stateless cursor; stop rather than
-				// hand the client a token we cannot bind or read back.
-				next = ""
-			} else if err != nil {
-				return nil, err
-			}
-			page.NextCursor = next
 		}
-	}
-	page.Posts = fromSummaries(rows)
-	return page, nil
+		page.Posts = fromSummaries(rows)
+		return page, !legacyTop, nil
+	})
 }
 
 func (s *Service) SimilarPosts(ctx context.Context, viewer *User, q string) ([]Post, error) {
@@ -238,138 +255,71 @@ func (s *Service) SimilarPosts(ctx context.Context, viewer *User, q string) ([]P
 }
 
 func (s *Service) GetPost(ctx context.Context, viewer *User, id int64) (*Post, error) {
-	r, err := s.store.GetPost(ctx, db.GetPostParams{ViewerID: viewerID(viewer), ID: id})
-	if isNoRows(err) {
-		return nil, ErrPostNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	atts, err := s.store.ListPostAttachments(ctx, nullInt(id))
-	if err != nil {
-		return nil, err
-	}
-	var cat *Category
-	if r.CategoryID.Valid && r.CategorySlug != "" {
-		cat = &Category{ID: r.CategoryID.Int64, Slug: r.CategorySlug, Name: r.CategoryName}
-	}
-	var mergedInto *PostRef
-	if r.MergedIntoID.Valid && r.MergedIntoTitle != "" {
-		mergedInto = &PostRef{ID: r.MergedIntoID.Int64, Slug: Slug(r.MergedIntoTitle), Title: r.MergedIntoTitle}
-	}
-	statusKey := r.Status
-	if r.StatusKey.Valid {
-		statusKey = r.StatusKey.String
-	}
-	p := &Post{
-		ID: r.ID, Slug: Slug(r.Title), Title: r.Title, Body: r.Body,
-		Status: Status(statusKey), StatusName: r.StatusName, StatusKind: StatusKind(r.Status),
-		Category:   cat,
-		MergedInto: mergedInto,
-		Response:   r.Response, Votes: r.VoteCount, Comments: r.CommentCount, Voted: r.Voted, Following: r.IsFollowing,
-		Author:      Author{ID: r.AuthorID, Name: displayName(r.AuthorName)},
-		Attachments: toAttachments(atts),
-		CreatedAt:   unix(r.CreatedAt),
-	}
-	if r.Response != "" {
-		p.ResponseBy = r.ResponseByName
-	}
-	p.UpdatedAt = unix(r.UpdatedAt)
-	if r.ChangelogPublishedAt.Valid {
-		t := unix(r.ChangelogPublishedAt.Int64)
-		p.ChangelogPublishedAt = &t
-	}
-	return p, nil
+	vid := viewerID(viewer)
+	return cachedGet(s, fmt.Sprintf("post:%d:%d", vid, id), func() (*Post, error) {
+		r, err := s.store.GetPost(ctx, vid, id)
+		if err != nil {
+			return nil, orNotFound(err, ErrPostNotFound)
+		}
+		atts, err := s.store.ListPostAttachments(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		p := detailToPost(r, atts, true)
+		return &p, nil
+	})
 }
-
-const changelogLimit = 50
 
 type ChangelogPage struct {
 	Posts   []Post `json:"posts"`
 	HasMore bool   `json:"hasMore"`
 }
 
-// Changelog lists shipped ideas an admin chose to publish, newest first.
 func (s *Service) Changelog(ctx context.Context) (*ChangelogPage, error) {
-	rows, err := s.store.ListChangelog(ctx, changelogLimit+1)
-	if err != nil {
-		return nil, err
-	}
-	hasMore := len(rows) > changelogLimit
-	if hasMore {
-		rows = rows[:changelogLimit]
-	}
-	out := make([]Post, 0, len(rows))
-	for _, r := range rows {
-		var cat *Category
-		if r.CategoryID.Valid && r.CategorySlug != "" {
-			cat = &Category{ID: r.CategoryID.Int64, Slug: r.CategorySlug, Name: r.CategoryName}
-		}
-		statusKey := r.Status
-		if r.StatusKey.Valid {
-			statusKey = r.StatusKey.String
-		}
-		p := Post{
-			ID: r.ID, Slug: Slug(r.Title), Title: r.Title,
-			Status: Status(statusKey), StatusName: r.StatusName, StatusKind: StatusKind(r.Status),
-			Category: cat, Response: r.Response, Votes: r.VoteCount, Comments: r.CommentCount,
-			Author:    Author{ID: r.AuthorID, Name: displayName(r.AuthorName)},
-			CreatedAt: unix(r.CreatedAt),
-		}
-		if r.ChangelogPublishedAt.Valid {
-			t := unix(r.ChangelogPublishedAt.Int64)
-			p.ChangelogPublishedAt = &t
-		}
-		atts, err := s.store.ListPostAttachments(ctx, nullInt(r.ID))
+	return cachedGet(s, "changelog", func() (*ChangelogPage, error) {
+		rows, err := s.store.ListChangelog(ctx, changelogLimit+1)
 		if err != nil {
 			return nil, err
 		}
-		p.Attachments = toAttachments(atts)
-		out = append(out, p)
-	}
-	return &ChangelogPage{Posts: out, HasMore: hasMore}, nil
+		hasMore := len(rows) > changelogLimit
+		if hasMore {
+			rows = rows[:changelogLimit]
+		}
+		ids := mapSlice(rows, func(r store.PostDetail) int64 { return r.ID })
+		attMap, err := s.store.ListAttachmentsByPosts(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]Post, len(rows))
+		for i, r := range rows {
+			out[i] = detailToPost(r, attMap[r.ID], false)
+		}
+		return &ChangelogPage{Posts: out, HasMore: hasMore}, nil
+	})
 }
 
-// SetChangelogPublished publishes or hides a shipped idea on the public changelog.
 func (s *Service) SetChangelogPublished(ctx context.Context, admin *User, id int64, published bool) (*Post, error) {
-	if !admin.Admin() {
-		return nil, ErrForbidden
-	}
-	err := s.store.Tx(ctx, func(q *db.Queries) error {
-		meta, err := q.GetPostMeta(ctx, id)
-		if isNoRows(err) {
-			return ErrPostNotFound
+	return s.adminPostTx(ctx, admin, id, func(q *store.Queries, meta store.PostMeta) error {
+		if !published {
+			return q.UnpublishPostChangelog(ctx, id)
 		}
-		if err != nil {
-			return err
-		}
-		if published && meta.MergedIntoID.Valid {
+		if meta.MergedIntoID.Valid {
 			return ErrPostMerged
 		}
-		if published && StatusKind(meta.Status) != KindDone {
+		if StatusKind(meta.Status) != KindDone {
 			return ErrPostNotDone
 		}
-		if published && cleanText(meta.Response) == "" {
+		if cleanText(meta.Response) == "" {
 			return invalid("empty_response", "Add an official response before publishing to the changelog.")
 		}
-		if published {
-			return q.PublishPostChangelog(ctx, db.PublishPostChangelogParams{
-				ChangelogPublishedAt: nullInt(s.Now().Unix()), ID: id,
-			})
-		}
-		return q.UnpublishPostChangelog(ctx, id)
+		return q.PublishPostChangelog(ctx, s.Now().Unix(), id)
 	})
-	if err != nil {
-		return nil, err
-	}
-	return s.GetPost(ctx, admin, id)
 }
 
 func validatePost(title, body string) (string, string, error) {
 	title, body = cleanLine(title), cleanText(body)
 	if n := runeLen(title); n < minTitleLen || n > maxTitleLen {
-		return "", "", invalid("invalid_title",
-			fmt.Sprintf("Please give your idea a title between %d and %d characters.", minTitleLen, maxTitleLen))
+		return "", "", invalid("invalid_title", fmt.Sprintf("Please give your idea a title between %d and %d characters.", minTitleLen, maxTitleLen))
 	}
 	if runeLen(body) > maxBodyLen {
 		return "", "", invalid("invalid_body", fmt.Sprintf("Please keep the description under %d characters.", maxBodyLen))
@@ -377,7 +327,7 @@ func validatePost(title, body string) (string, string, error) {
 	return title, body, nil
 }
 
-func (s *Service) resolveCategoryID(ctx context.Context, q *db.Queries, id *int64) (sql.NullInt64, error) {
+func (s *Service) resolveCategoryID(ctx context.Context, q *store.Queries, id *int64) (sql.NullInt64, error) {
 	if id == nil || *id <= 0 {
 		return sql.NullInt64{}, nil
 	}
@@ -390,15 +340,14 @@ func (s *Service) resolveCategoryID(ctx context.Context, q *db.Queries, id *int6
 }
 
 func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (*Post, error) {
-	if u == nil {
-		return nil, ErrUnauthorized
+	if err := requireUser(u); err != nil {
+		return nil, err
 	}
 	title, body, err := validatePost(in.Title, in.Body)
 	if err != nil {
 		return nil, err
 	}
-	onBehalfEmail := strings.TrimSpace(in.OnBehalfOfEmail)
-	onBehalfName := cleanLine(in.OnBehalfOfName)
+	onBehalfEmail, onBehalfName := strings.TrimSpace(in.OnBehalfOfEmail), cleanLine(in.OnBehalfOfName)
 	if onBehalfEmail != "" {
 		if !u.Admin() {
 			return nil, ErrForbidden
@@ -411,17 +360,11 @@ func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (
 		}
 	}
 	var id int64
-	err = s.store.Tx(ctx, func(q *db.Queries) error {
-		// Count inside the write transaction so two concurrent requests cannot
-		// both pass the check and exceed the hourly limit.
+	if err := s.store.Tx(ctx, func(q *store.Queries) error {
 		if !u.Admin() {
-			n, err := q.CountPostsByAuthorSince(ctx, db.CountPostsByAuthorSinceParams{
-				AuthorID: u.ID, Since: s.Now().Add(-time.Hour).Unix(),
-			})
-			if err != nil {
+			if n, err := q.CountPostsByAuthorSince(ctx, u.ID, s.Now().Add(-time.Hour).Unix()); err != nil {
 				return err
-			}
-			if n >= maxPostsPerHour {
+			} else if n >= maxPostsPerHour {
 				return ErrTooManyPosts
 			}
 		}
@@ -433,23 +376,14 @@ func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (
 		if onBehalfEmail != "" {
 			target, err := q.GetUserByEmail(ctx, onBehalfEmail)
 			if isNoRows(err) {
-				target, err = q.CreateUser(ctx, db.CreateUserParams{
-					Email: onBehalfEmail,
-					Role:  "member",
-					Lang:  string(parseLang(u.Lang)),
-				})
-				if err != nil {
+				if target, err = q.CreateUser(ctx, onBehalfEmail, "member", string(parseLang(u.Lang))); err != nil {
 					return err
-				}
-				if onBehalfName != "" {
-					if target, err = q.UpdateUserName(ctx, db.UpdateUserNameParams{Name: onBehalfName, ID: target.ID}); err != nil {
-						return err
-					}
 				}
 			} else if err != nil {
 				return err
-			} else if onBehalfName != "" && target.Name == "" {
-				if target, err = q.UpdateUserName(ctx, db.UpdateUserNameParams{Name: onBehalfName, ID: target.ID}); err != nil {
+			}
+			if onBehalfName != "" && target.Name == "" {
+				if target, err = q.UpdateUserName(ctx, onBehalfName, target.ID); err != nil {
 					return err
 				}
 			}
@@ -458,27 +392,21 @@ func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (
 		status, err := q.GetDefaultStatus(ctx)
 		if isNoRows(err) {
 			return invalid("invalid_status", "No open status is configured.")
-		}
-		if err != nil {
+		} else if err != nil {
 			return err
 		}
-		if id, err = q.CreatePost(ctx, db.CreatePostParams{
-			AuthorID: authorID, CategoryID: catID, Title: title, Body: body,
-			Status: string(status.Kind), StatusKey: nullString(status.Slug),
-		}); err != nil {
+		if id, err = q.CreatePost(ctx, authorID, catID, title, body, status.Kind, status.Slug); err != nil {
 			return err
 		}
 		if err := attachIDsToPost(ctx, q, id, u.ID, in.AttachmentIDs); err != nil {
 			return err
 		}
-		// Authors automatically support their own idea.
-		if _, err = q.InsertVote(ctx, db.InsertVoteParams{PostID: id, UserID: authorID}); err != nil {
+		if _, err = q.InsertVote(ctx, id, authorID); err != nil {
 			return err
 		}
-		_, err = q.AddVoteCount(ctx, db.AddVoteCountParams{Delta: 1, ID: id})
+		_, err = q.AddVoteCount(ctx, 1, id)
 		return err
-	})
-	if err != nil {
+	}); err != nil {
 		return nil, err
 	}
 	post, err := s.GetPost(ctx, u, id)
@@ -492,19 +420,10 @@ func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (
 	return post, nil
 }
 
-// editablePost loads a post through q and checks the author-while-open rule.
-// Callers pass the transaction's queries so the check and the write cannot be
-// split by a concurrent close or merge.
-func (s *Service) editablePost(ctx context.Context, q *db.Queries, u *User, id int64, allowAdmin bool) (db.GetPostMetaRow, error) {
-	meta, err := q.GetPostMeta(ctx, id)
-	if isNoRows(err) {
-		return meta, ErrPostNotFound
-	}
-	if err != nil {
+func (s *Service) editablePost(ctx context.Context, q *store.Queries, u *User, id int64, allowAdmin bool) (store.PostMeta, error) {
+	meta, err := loadPostMeta(ctx, q, id)
+	if err != nil || (allowAdmin && u.Admin()) {
 		return meta, err
-	}
-	if allowAdmin && u.Admin() {
-		return meta, nil
 	}
 	if meta.MergedIntoID.Valid {
 		return meta, ErrPostMerged
@@ -516,17 +435,15 @@ func (s *Service) editablePost(ctx context.Context, q *db.Queries, u *User, id i
 }
 
 func (s *Service) UpdatePost(ctx context.Context, u *User, id int64, in UpdatePostInput) (*Post, error) {
-	if u == nil {
-		return nil, ErrUnauthorized
+	if err := requireUser(u); err != nil {
+		return nil, err
 	}
 	title, body, err := validatePost(in.Title, in.Body)
 	if err != nil {
 		return nil, err
 	}
 	var removedFiles []string
-	err = s.store.Tx(ctx, func(q *db.Queries) error {
-		// Admins may tidy any idea (typos, a clearer title, the right topic) at
-		// any stage; members only their own open ones. Merged ideas stay frozen.
+	if err := s.store.Tx(ctx, func(q *store.Queries) error {
 		meta, err := s.editablePost(ctx, q, u, id, true)
 		if err != nil {
 			return err
@@ -540,7 +457,7 @@ func (s *Service) UpdatePost(ctx context.Context, u *User, id int64, in UpdatePo
 				return err
 			}
 		}
-		if err := q.UpdatePost(ctx, db.UpdatePostParams{Title: title, Body: body, CategoryID: catID, ID: id}); err != nil {
+		if err := q.UpdatePost(ctx, title, body, catID, id); err != nil {
 			return err
 		}
 		if in.AttachmentIDs == nil {
@@ -550,19 +467,18 @@ func (s *Service) UpdatePost(ctx context.Context, u *User, id int64, in UpdatePo
 		if len(wanted) > maxPostAttachments {
 			return invalid("too_many_images", fmt.Sprintf("You can attach up to %d images per idea.", maxPostAttachments))
 		}
-		existing, err := q.ListPostAttachments(ctx, nullInt(id))
+		existing, err := q.ListPostAttachments(ctx, id)
 		if err != nil {
 			return err
 		}
-		keep := make(map[int64]bool, len(wanted))
+		keep, existingSet := make(map[int64]bool, len(wanted)), make(map[int64]bool, len(existing))
 		for _, wid := range wanted {
 			keep[wid] = true
 		}
-		existingSet := make(map[int64]bool, len(existing))
 		for _, ex := range existing {
 			existingSet[ex.ID] = true
 			if !keep[ex.ID] {
-				if _, err := q.DeletePostAttachment(ctx, db.DeletePostAttachmentParams{ID: ex.ID, PostID: nullInt(id)}); err != nil {
+				if _, err := q.DeletePostAttachment(ctx, ex.ID, id); err != nil {
 					return err
 				}
 				removedFiles = append(removedFiles, ex.Filename)
@@ -575,8 +491,7 @@ func (s *Service) UpdatePost(ctx context.Context, u *User, id int64, in UpdatePo
 			}
 		}
 		return attachIDsToPost(ctx, q, id, u.ID, newIDs)
-	})
-	if err != nil {
+	}); err != nil {
 		return nil, err
 	}
 	s.removeFiles(removedFiles)
@@ -584,95 +499,72 @@ func (s *Service) UpdatePost(ctx context.Context, u *User, id int64, in UpdatePo
 }
 
 func (s *Service) DeletePost(ctx context.Context, u *User, id int64) error {
-	if u == nil {
-		return ErrUnauthorized
+	if err := requireUser(u); err != nil {
+		return err
 	}
 	var files []string
-	err := s.store.Tx(ctx, func(q *db.Queries) error {
+	if err := s.store.Tx(ctx, func(q *store.Queries) error {
 		if _, err := s.editablePost(ctx, q, u, id, true); err != nil {
 			return err
 		}
-		sources, err := q.ListMergedSourceIDs(ctx, nullInt(id))
+		sources, err := q.ListMergedSourceIDs(ctx, id)
 		if err != nil {
 			return err
 		}
 		if len(sources) > 0 && !u.Admin() {
 			return ErrPostHasMerged
 		}
-		ids := append([]int64{id}, sources...)
-		for _, pid := range ids {
-			got, err := q.ListAttachmentFilenamesByPost(ctx, db.ListAttachmentFilenamesByPostParams{
-				PostID:   nullInt(pid),
-				PostID_2: pid,
-			})
+		for _, pid := range append(sources, id) {
+			got, err := q.ListAttachmentFilenamesByPost(ctx, pid)
 			if err != nil {
 				return err
 			}
 			files = append(files, got...)
-		}
-		// Merged sources are duplicates of this post and would otherwise be
-		// released by ON DELETE SET NULL, so remove them with their target.
-		for _, sid := range sources {
-			if err := q.DeletePost(ctx, sid); err != nil {
+			if err := q.DeletePost(ctx, pid); err != nil {
 				return err
 			}
 		}
-		return q.DeletePost(ctx, id)
-	})
-	if err != nil {
+		return nil
+	}); err != nil {
 		return err
 	}
 	s.removeFiles(files)
 	return nil
 }
 
-// StatusUpdate is one admin save: status, official response, optional topic,
-// and an optional changelog choice. Keeping them together makes the write
-// atomic and lets a no-op save leave updated_at and the queue untouched.
 type StatusUpdate struct {
 	Status            Status
 	Response          string
 	CategoryID        *int64
 	CategorySet       bool
 	PublishChangelog  *bool
-	ExpectedUpdatedAt int64 // 0 = no conflict check
+	ExpectedUpdatedAt int64
 }
 
-// SetStatus changes a post's status and official response (admins only) and
-// notifies the author and voters when either actually changes.
 func (s *Service) SetStatus(ctx context.Context, admin *User, id int64, status Status, response string) (*Post, NotifyReport, error) {
 	return s.UpdateStatus(ctx, admin, id, StatusUpdate{Status: status, Response: response})
 }
 
-// SetStatusWithPublish is SetStatus with an explicit changelog choice. The
-// triage composer publishes in the same action as the status change; nil keeps
-// the stored changelog state.
 func (s *Service) SetStatusWithPublish(ctx context.Context, admin *User, id int64, status Status, response string, publish *bool) (*Post, NotifyReport, error) {
 	return s.UpdateStatus(ctx, admin, id, StatusUpdate{Status: status, Response: response, PublishChangelog: publish})
 }
 
 func (s *Service) UpdateStatus(ctx context.Context, admin *User, id int64, in StatusUpdate) (*Post, NotifyReport, error) {
-	if !admin.Admin() {
-		return nil, NotifyReport{}, ErrForbidden
+	if err := requireAdmin(admin); err != nil {
+		return nil, NotifyReport{}, err
 	}
 	response := cleanText(in.Response)
 	if runeLen(response) > maxBodyLen {
 		return nil, NotifyReport{}, invalid("invalid_response", fmt.Sprintf("Please keep the response under %d characters.", maxBodyLen))
 	}
-
 	var (
-		meta            db.GetPostMetaRow
-		status          db.Status
-		statusChanged   bool
-		responseChanged bool
+		meta                           store.PostMeta
+		status                         store.Status
+		statusChanged, responseChanged bool
 	)
-	if err := s.store.Tx(ctx, func(q *db.Queries) error {
+	if err := s.store.Tx(ctx, func(q *store.Queries) error {
 		var err error
-		meta, err = q.GetPostMeta(ctx, id)
-		if isNoRows(err) {
-			return ErrPostNotFound
-		}
-		if err != nil {
+		if meta, err = loadPostMeta(ctx, q, id); err != nil {
 			return err
 		}
 		if meta.MergedIntoID.Valid {
@@ -681,66 +573,51 @@ func (s *Service) UpdateStatus(ctx context.Context, admin *User, id int64, in St
 		if in.ExpectedUpdatedAt != 0 && meta.UpdatedAt != in.ExpectedUpdatedAt {
 			return ErrPostChanged
 		}
-		status, err = q.GetStatus(ctx, string(in.Status))
-		if isNoRows(err) {
+		if status, err = q.GetStatus(ctx, string(in.Status)); isNoRows(err) {
 			return invalid("invalid_status", "Unknown status.")
-		}
-		if err != nil {
+		} else if err != nil {
 			return err
 		}
 		kind := StatusKind(status.Kind)
 		if in.PublishChangelog != nil && *in.PublishChangelog && kind != KindDone {
 			return ErrPostNotDone
 		}
-		if kind == KindDone && response == "" &&
-			(meta.ChangelogPublishedAt.Valid || (in.PublishChangelog != nil && *in.PublishChangelog)) {
+		if kind == KindDone && response == "" && (meta.ChangelogPublishedAt.Valid || (in.PublishChangelog != nil && *in.PublishChangelog)) {
 			return invalid("empty_response", "Add an official response before publishing to the changelog.")
 		}
-		currentKey := meta.Status
+		curKey := meta.Status
 		if meta.StatusKey.Valid {
-			currentKey = meta.StatusKey.String
+			curKey = meta.StatusKey.String
 		}
-		statusChanged = currentKey != status.Slug
-		responseChanged = meta.Response != response
-
+		statusChanged, responseChanged = curKey != status.Slug, meta.Response != response
 		if in.CategorySet {
 			catID, err := s.resolveCategoryID(ctx, q, in.CategoryID)
 			if err != nil {
 				return err
 			}
 			if catID != meta.CategoryID {
-				if err := q.SetPostCategory(ctx, db.SetPostCategoryParams{CategoryID: catID, ID: id}); err != nil {
+				if err := q.SetPostCategory(ctx, catID, id); err != nil {
 					return err
 				}
 			}
 		}
-
 		if statusChanged || responseChanged {
 			responseBy := meta.ResponseBy
 			if responseChanged {
-				if response == "" {
-					responseBy = sql.NullInt64{}
-				} else {
+				responseBy = sql.NullInt64{}
+				if response != "" {
 					responseBy = nullInt(admin.ID)
 				}
 			}
-			if err := q.SetPostStatus(ctx, db.SetPostStatusParams{
-				Status: string(kind), StatusKey: nullString(status.Slug),
-				Response: response, ResponseBy: responseBy, ID: id,
-			}); err != nil {
+			if err := q.SetPostStatus(ctx, string(kind), status.Slug, response, responseBy, id); err != nil {
 				return err
 			}
 		}
-
-		// Anything not Done removes the public release note. Publishing is
-		// explicit: a false/missing flag never removes an existing entry.
 		if kind != KindDone {
 			return q.UnpublishPostChangelog(ctx, id)
 		}
 		if in.PublishChangelog != nil && *in.PublishChangelog {
-			return q.PublishPostChangelog(ctx, db.PublishPostChangelogParams{
-				ChangelogPublishedAt: nullInt(s.Now().Unix()), ID: id,
-			})
+			return q.PublishPostChangelog(ctx, s.Now().Unix(), id)
 		}
 		return nil
 	}); err != nil {
@@ -751,23 +628,20 @@ func (s *Service) UpdateStatus(ctx context.Context, admin *User, id int64, in St
 	defer cancel()
 	var report NotifyReport
 	if statusChanged {
-		s.createStatusNotifications(notifyCtx, admin, id, status)
-		report = s.notifyStatusChange(notifyCtx, admin, id, meta.Title, status, response)
+		s.createPostNotifications(notifyCtx, admin, id, status.Slug)
+		report = s.notifySubscribers(notifyCtx, admin, id, meta.Title, func(l lang, site, link, unsub string) (string, string) {
+			return statusEmail(l, site, meta.Title, StatusKind(status.Kind), status.Name, response, link, unsub)
+		})
 		postURL := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, id, Slug(meta.Title))
 		s.emitWebhook(notifyCtx, "post.status_changed", postURL,
 			fmt.Sprintf("[%s] Status changed to %s: %s", s.SiteNameCtx(notifyCtx), statusDisplayName(status), meta.Title),
-			&webhook.PostPayload{
-				ID:       id,
-				Title:    meta.Title,
-				Status:   status.Kind,
-				Response: response,
-				Author:   displayName(admin.Name),
-			}, nil)
+			&webhook.PostPayload{ID: id, Title: meta.Title, Status: status.Kind, Response: response, Author: displayName(admin.Name)}, nil)
 	} else if responseChanged && response != "" {
-		s.createResponseNotifications(notifyCtx, admin, id)
-		report = s.notifyResponseChange(notifyCtx, admin, id, meta.Title, response)
+		s.createPostNotifications(notifyCtx, admin, id, "")
+		report = s.notifySubscribers(notifyCtx, admin, id, meta.Title, func(l lang, site, link, unsub string) (string, string) {
+			return responseEmail(l, site, meta.Title, response, link, unsub)
+		})
 	}
-
 	p, err := s.GetPost(ctx, admin, id)
 	if err == nil {
 		report.ChangelogPublished = p.ChangelogPublishedAt != nil
@@ -776,79 +650,48 @@ func (s *Service) UpdateStatus(ctx context.Context, admin *User, id int64, in St
 }
 
 func (s *Service) SetPostCategory(ctx context.Context, admin *User, id int64, categoryID *int64) (*Post, error) {
-	if !admin.Admin() {
-		return nil, ErrForbidden
-	}
-	err := s.store.Tx(ctx, func(q *db.Queries) error {
-		meta, err := q.GetPostMeta(ctx, id)
-		if isNoRows(err) {
-			return ErrPostNotFound
-		}
-		if err != nil {
-			return err
+	return s.adminPostTx(ctx, admin, id, func(q *store.Queries, meta store.PostMeta) error {
+		if meta.MergedIntoID.Valid {
+			return ErrPostMerged
 		}
 		catID, err := s.resolveCategoryID(ctx, q, categoryID)
 		if err != nil {
 			return err
 		}
 		if catID != meta.CategoryID {
-			return q.SetPostCategory(ctx, db.SetPostCategoryParams{
-				CategoryID: catID, ID: id,
-			})
+			return q.SetPostCategory(ctx, catID, id)
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return s.GetPost(ctx, admin, id)
 }
 
-// MergePost merges sourceID into targetID, transferring unique votes and locking sourceID.
 func (s *Service) MergePost(ctx context.Context, admin *User, sourceID, targetID int64) (*Post, error) {
-	if !admin.Admin() {
-		return nil, ErrForbidden
+	if err := requireAdmin(admin); err != nil {
+		return nil, err
 	}
 	if sourceID == targetID {
 		return nil, invalid("cannot_merge_self", "You cannot merge an idea into itself.")
 	}
-	err := s.store.Tx(ctx, func(q *db.Queries) error {
-		src, err := q.GetPostMeta(ctx, sourceID)
-		if isNoRows(err) {
-			return ErrPostNotFound
-		}
+	if err := s.store.Tx(ctx, func(q *store.Queries) error {
+		src, err := loadPostMeta(ctx, q, sourceID)
 		if err != nil {
 			return err
 		}
-		dst, err := q.GetPostMeta(ctx, targetID)
-		if isNoRows(err) {
-			return ErrPostNotFound
-		}
+		dst, err := loadPostMeta(ctx, q, targetID)
 		if err != nil {
 			return err
 		}
 		if src.MergedIntoID.Valid || dst.MergedIntoID.Valid {
 			return invalid("already_merged", "One of these ideas has already been merged.")
 		}
-		// Keep the graph one level deep: anything already merged into the source
-		// now points straight at the new target. This also makes delete/cascade
-		// and GetPost's single join correct for every historical merge.
-		if err := q.FlattenMergedInto(ctx, db.FlattenMergedIntoParams{
-			TargetID: nullInt(targetID),
-			SourceID: nullInt(sourceID),
-		}); err != nil {
+		if err := q.FlattenMergedInto(ctx, targetID, sourceID); err != nil {
 			return err
 		}
-		// Imported ideas keep their vote total without vote rows, so a
-		// recalculation would erase it. Add the source total minus the voters
-		// who already count for the target.
-		overlap, err := q.CountVoteOverlap(ctx, db.CountVoteOverlapParams{
-			SourceID: sourceID, TargetID: targetID,
-		})
+		overlap, err := q.CountVoteOverlap(ctx, sourceID, targetID)
 		if err != nil {
 			return err
 		}
-		if err := q.MergeVotes(ctx, db.MergeVotesParams{TargetID: targetID, SourceID: sourceID}); err != nil {
+		if err := q.MergeVotes(ctx, targetID, sourceID); err != nil {
 			return err
 		}
 		if delta := src.VoteCount - overlap; delta != 0 {
@@ -856,38 +699,33 @@ func (s *Service) MergePost(ctx context.Context, admin *User, sourceID, targetID
 				return err
 			}
 		}
-		// Followers belong to the surviving idea, not the duplicate.
-		if err := q.CopyPostFollows(ctx, db.CopyPostFollowsParams{TargetID: targetID, SourceID: sourceID}); err != nil {
-			return err
+		for _, fn := range []func() error{
+			func() error { return q.CopyPostFollows(ctx, targetID, sourceID) },
+			func() error { return q.DeletePostFollows(ctx, sourceID) },
+			func() error { return q.UnpublishPostChangelog(ctx, sourceID) },
+			func() error { return q.SetPostMergedInto(ctx, targetID, sourceID) },
+		} {
+			if err := fn(); err != nil {
+				return err
+			}
 		}
-		if err := q.DeletePostFollows(ctx, sourceID); err != nil {
-			return err
-		}
-		// A hidden duplicate is not a shipped release note.
-		if err := q.UnpublishPostChangelog(ctx, sourceID); err != nil {
-			return err
-		}
-		return q.SetPostMergedInto(ctx, db.SetPostMergedIntoParams{
-			MergedIntoID: nullInt(targetID),
-			ID:           sourceID,
-		})
-	})
-	if err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	return s.GetPost(ctx, admin, sourceID)
 }
 
-// sendAuthorReceipt closes the loop at minute zero: the person who shared an
-// idea gets a link and a promise that we'll write when it moves.
 func (s *Service) sendAuthorReceipt(ctx context.Context, actor *User, p *Post, onBehalf bool) {
-	// An admin posting their own idea does not need a receipt from themselves.
 	if !onBehalf && actor.Admin() {
 		return
 	}
 	author, err := s.store.GetUserByID(ctx, p.Author.ID)
 	if err != nil {
 		s.log.Error("load receipt recipient", "post", p.ID, "err", err)
+		return
+	}
+	if author.NotifyStatus == 0 {
 		return
 	}
 	postURL := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, p.ID, p.Slug)
@@ -897,96 +735,22 @@ func (s *Service) sendAuthorReceipt(ctx context.Context, actor *User, p *Post, o
 	}
 }
 
-func (s *Service) notifyNewPost(ctx context.Context, author *User, p *Post) {
-	postURL := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, p.ID, p.Slug)
-	site := s.SiteNameCtx(ctx)
-	if s.notifyAdminsEnabled(ctx) {
-		admins, err := s.store.ListAdmins(ctx)
-		if err != nil {
-			s.log.Error("list admins", "post", p.ID, "err", err)
-		} else {
-			for _, a := range admins {
-				if a.ID == author.ID || a.NotifyStatus == 0 {
-					continue
-				}
-				unsub := s.UnsubscribeURL(a.ID)
-				subject, body := newPostAdminEmail(parseLang(a.Lang), site, p.Author.Name, p.Title, p.Body, postURL, unsub)
-				_ = s.mail.Send(ctx, mailer.Message{To: a.Email, Subject: subject, Body: body})
-			}
-		}
-	}
-	catName := ""
-	if p.Category != nil {
-		catName = p.Category.Name
-	}
-	s.emitWebhook(ctx, "post.created", postURL,
-		fmt.Sprintf("[%s] New feedback from %s: %s", site, p.Author.Name, p.Title),
-		&webhook.PostPayload{
-			ID:       p.ID,
-			Title:    p.Title,
-			Status:   string(p.StatusKind),
-			Author:   p.Author.Name,
-			Votes:    p.Votes,
-			Category: catName,
-		}, nil)
-}
-
-// NotifyReport is the outcome of a status-change broadcast: how many emails
-// were queued for delivery and how many could not be queued.
-type NotifyReport struct {
-	Notified           int  `json:"notified"`
-	Failed             int  `json:"failed"`
-	ChangelogPublished bool `json:"changelogPublished"`
-}
-
-// notifyStatusChange emails the author and everyone who voted (respecting the
-// notify preference). Messages are written to the durable outbox in this
-// request, so a crash cannot drop them; SMTP delivery happens in the worker.
-func (s *Service) notifyStatusChange(ctx context.Context, admin *User, id int64, title string, status db.Status, response string) NotifyReport {
-	return s.notifySubscribers(ctx, admin, id, title, func(l lang, site, link, unsubscribe string) (string, string) {
-		return statusEmail(l, site, title, StatusKind(status.Kind), status.Name, response, link, unsubscribe)
-	})
-}
-
-// notifyResponseChange emails the same audience when only the official
-// response changed. No webhook: post.status_changed would be a lie.
-func (s *Service) notifyResponseChange(ctx context.Context, admin *User, id int64, title, response string) NotifyReport {
-	return s.notifySubscribers(ctx, admin, id, title, func(l lang, site, link, unsubscribe string) (string, string) {
-		return responseEmail(l, site, title, response, link, unsubscribe)
-	})
-}
-
-type emailBuilder func(l lang, site, link, unsubscribe string) (subject, body string)
-
-func (s *Service) notifySubscribers(ctx context.Context, admin *User, id int64, title string, build emailBuilder) NotifyReport {
-	subs, err := s.store.ListSubscribers(ctx, id)
-	if err != nil {
-		s.log.Error("list subscribers", "post", id, "err", err)
-		return NotifyReport{}
-	}
-	site := s.SiteNameCtx(ctx)
-	link := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, id, Slug(title))
-	msgs := make([]mailer.Message, 0, len(subs))
-	for _, sub := range subs {
-		if sub.Email == admin.Email {
-			continue
-		}
-		unsubscribe := s.UnsubscribeURL(sub.ID)
-		subject, body := build(parseLang(sub.Lang), site, link, unsubscribe)
-		msgs = append(msgs, mailer.Message{To: sub.Email, Subject: subject, Body: body})
-	}
+func (s *Service) sendMailBatch(ctx context.Context, msgs []mailer.Message) NotifyReport {
 	if len(msgs) == 0 {
 		return NotifyReport{}
 	}
-
-	// Bound the enqueue work even when the database is slow.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	ctx, cancel := detach(ctx)
 	defer cancel()
+	if batch, ok := s.mail.(interface{ SendBatch(context.Context, []mailer.Message) error }); ok {
+		if err := batch.SendBatch(ctx, msgs); err == nil {
+			return NotifyReport{Notified: len(msgs)}
+		}
+	}
 	var (
 		mu  sync.Mutex
 		wg  sync.WaitGroup
 		rep NotifyReport
-		sem = make(chan struct{}, 4) // a few connections at a time, not one per recipient
+		sem = make(chan struct{}, 4)
 	)
 	for _, m := range msgs {
 		wg.Add(1)
@@ -994,20 +758,68 @@ func (s *Service) notifySubscribers(ctx context.Context, admin *User, id int64, 
 		go func(m mailer.Message) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			if err := s.mail.Send(ctx, m); err != nil {
-				s.log.Error("send update email", "to", m.To, "err", err)
-				mu.Lock()
-				rep.Failed++
-				mu.Unlock()
-				return
-			}
+			err := s.mail.Send(ctx, m)
 			mu.Lock()
-			rep.Notified++
+			if err != nil {
+				s.log.Error("send update email", "to", m.To, "err", err)
+				rep.Failed++
+			} else {
+				rep.Notified++
+			}
 			mu.Unlock()
 		}(m)
 	}
 	wg.Wait()
 	return rep
+}
+
+func (s *Service) notifyNewPost(ctx context.Context, actor *User, p *Post) {
+	postURL := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, p.ID, p.Slug)
+	site := s.SiteNameCtx(ctx)
+	if s.notifyAdminsEnabled(ctx) {
+		if admins, err := s.store.ListAdmins(ctx); err != nil {
+			s.log.Error("list admins", "post", p.ID, "err", err)
+		} else {
+			var msgs []mailer.Message
+			for _, a := range admins {
+				if a.ID != actor.ID && a.ID != p.Author.ID && a.NotifyStatus != 0 {
+					sub, body := newPostAdminEmail(parseLang(a.Lang), site, p.Author.Name, p.Title, p.Body, postURL, s.UnsubscribeURL(a.ID))
+					msgs = append(msgs, mailer.Message{To: a.Email, Subject: sub, Body: body})
+				}
+			}
+			s.sendMailBatch(ctx, msgs)
+		}
+	}
+	catName := ""
+	if p.Category != nil {
+		catName = p.Category.Name
+	}
+	s.emitWebhook(ctx, "post.created", postURL, fmt.Sprintf("[%s] New feedback from %s: %s", site, p.Author.Name, p.Title),
+		&webhook.PostPayload{ID: p.ID, Title: p.Title, Status: string(p.StatusKind), Author: p.Author.Name, Votes: p.Votes, Category: catName}, nil)
+}
+
+type NotifyReport struct {
+	Notified           int  `json:"notified"`
+	Failed             int  `json:"failed"`
+	ChangelogPublished bool `json:"changelogPublished"`
+}
+
+func (s *Service) notifySubscribers(ctx context.Context, admin *User, id int64, title string, build func(lang, string, string, string) (string, string)) NotifyReport {
+	subs, err := s.store.ListSubscribers(ctx, id)
+	if err != nil {
+		s.log.Error("list subscribers", "post", id, "err", err)
+		return NotifyReport{}
+	}
+	site, link := s.SiteNameCtx(ctx), fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, id, Slug(title))
+	msgs := make([]mailer.Message, 0, len(subs))
+	for _, sub := range subs {
+		if sub.Email == admin.Email {
+			continue
+		}
+		subject, body := build(parseLang(sub.Lang), site, link, s.UnsubscribeURL(sub.ID))
+		msgs = append(msgs, mailer.Message{To: sub.Email, Subject: subject, Body: body})
+	}
+	return s.sendMailBatch(ctx, msgs)
 }
 
 type RoadmapCounts struct {
@@ -1018,70 +830,46 @@ type RoadmapCounts struct {
 }
 
 type Roadmap struct {
-	Planned    []Post `json:"planned"`
-	InProgress []Post `json:"inProgress"`
-	Done       []Post `json:"done"`
-	// Declined ideas, newest decision first: members see the reason instead of
-	// wondering why an idea vanished from the board's open list.
-	Declined []Post        `json:"declined"`
-	Counts   RoadmapCounts `json:"counts"`
+	Planned    []Post        `json:"planned"`
+	InProgress []Post        `json:"inProgress"`
+	Done       []Post        `json:"done"`
+	Declined   []Post        `json:"declined"`
+	Counts     RoadmapCounts `json:"counts"`
 }
 
 func (s *Service) Roadmap(ctx context.Context, viewer *User) (*Roadmap, error) {
-	list := func(kind StatusKind, sort string, limit int) ([]Post, error) {
-		rows, err := s.store.ListPosts(ctx, store.ListParams{
-			Sort: sort, StatusKinds: []string{string(kind)}, Limit: limit, ViewerID: viewerID(viewer),
-		})
-		return fromSummaries(rows), err
-	}
-	var (
-		r   Roadmap
-		err error
-	)
-	// Planned and in progress are ranked by demand; done reads as a changelog,
-	// so it shows the most recently shipped ideas, not the most popular ones.
-	if r.Planned, err = list(KindPlanned, "", roadmapLimit); err != nil {
-		return nil, err
-	}
-	if r.InProgress, err = list(KindInProgress, "", roadmapLimit); err != nil {
-		return nil, err
-	}
-	if r.Done, err = list(KindDone, "updated", roadmapDoneLimit); err != nil {
-		return nil, err
-	}
-	if r.Counts.Planned, err = s.store.CountPostsByStatusKind(ctx, string(KindPlanned)); err != nil {
-		return nil, err
-	}
-	if r.Counts.InProgress, err = s.store.CountPostsByStatusKind(ctx, string(KindInProgress)); err != nil {
-		return nil, err
-	}
-	if r.Declined, err = list(KindDeclined, "updated", roadmapDoneLimit); err != nil {
-		return nil, err
-	}
-	if r.Counts.Done, err = s.store.CountPostsByStatusKind(ctx, string(KindDone)); err != nil {
-		return nil, err
-	}
-	if r.Counts.Declined, err = s.store.CountPostsByStatusKind(ctx, string(KindDeclined)); err != nil {
-		return nil, err
-	}
-	// Cards show the team's official response, so members see the plan or the
-	// reason without opening each idea. One query for every column.
-	var ids []int64
-	for _, col := range [][]Post{r.Planned, r.InProgress, r.Done, r.Declined} {
-		for _, p := range col {
-			ids = append(ids, p.ID)
+	vid := viewerID(viewer)
+	return cachedGet(s, fmt.Sprintf("rm:%d", vid), func() (*Roadmap, error) {
+		var r Roadmap
+		for _, stage := range []struct {
+			kind  StatusKind
+			sort  string
+			limit int
+			dst   *[]Post
+		}{
+			{KindPlanned, "", roadmapLimit, &r.Planned},
+			{KindInProgress, "", roadmapLimit, &r.InProgress},
+			{KindDone, "updated", roadmapDoneLimit, &r.Done},
+			{KindDeclined, "updated", roadmapDoneLimit, &r.Declined},
+		} {
+			rows, err := s.store.ListPosts(ctx, store.ListParams{
+				Sort: stage.sort, StatusKinds: []string{string(stage.kind)}, Limit: stage.limit, ViewerID: vid, IncludeResponse: true,
+			})
+			if err != nil {
+				return nil, err
+			}
+			*stage.dst = fromSummaries(rows)
 		}
-	}
-	resp, err := s.store.PostResponses(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	for _, col := range [][]Post{r.Planned, r.InProgress, r.Done, r.Declined} {
-		for i := range col {
-			col[i].Response = resp[col[i].ID]
+		counts, err := s.store.CountPostsByStage(ctx)
+		if err != nil {
+			return nil, err
 		}
-	}
-	return &r, nil
+		r.Counts = RoadmapCounts{
+			Planned: counts[string(KindPlanned)], InProgress: counts[string(KindInProgress)],
+			Done: counts[string(KindDone)], Declined: counts[string(KindDeclined)],
+		}
+		return &r, nil
+	})
 }
 
 type Activity struct {
@@ -1090,8 +878,8 @@ type Activity struct {
 }
 
 func (s *Service) UserActivity(ctx context.Context, u *User) (*Activity, error) {
-	if u == nil {
-		return nil, ErrUnauthorized
+	if err := requireUser(u); err != nil {
+		return nil, err
 	}
 	submitted, err := s.store.ListSubmittedPosts(ctx, u.ID, activityLimit)
 	if err != nil {
@@ -1101,8 +889,431 @@ func (s *Service) UserActivity(ctx context.Context, u *User) (*Activity, error) 
 	if err != nil {
 		return nil, err
 	}
-	return &Activity{
-		Submitted: fromSummaries(submitted),
-		Voted:     fromSummaries(voted),
+	return &Activity{Submitted: fromSummaries(submitted), Voted: fromSummaries(voted)}, nil
+}
+
+type VoteResult struct {
+	Voted bool  `json:"voted"`
+	Votes int64 `json:"votes"`
+}
+
+func addVoteCount(ctx context.Context, q *store.Queries, id, current, delta int64) (int64, error) {
+	if delta > 0 && current > math.MaxInt64-delta {
+		delta = math.MaxInt64 - current
+	}
+	return q.AddVoteCount(ctx, delta, id)
+}
+
+func (s *Service) ToggleVote(ctx context.Context, u *User, postID int64) (*VoteResult, error) {
+	if err := requireUser(u); err != nil {
+		return nil, err
+	}
+	var res VoteResult
+	if err := s.store.Tx(ctx, func(q *store.Queries) error {
+		meta, err := loadPostMeta(ctx, q, postID)
+		if err != nil {
+			return err
+		}
+		if meta.MergedIntoID.Valid {
+			return ErrPostMerged
+		}
+		if StatusKind(meta.Status).Closed() {
+			return ErrPostClosed
+		}
+		removed, err := q.DeleteVote(ctx, postID, u.ID)
+		if err != nil {
+			return err
+		}
+		delta := int64(-1)
+		if removed == 0 {
+			if _, err := q.InsertVote(ctx, postID, u.ID); err != nil {
+				return err
+			}
+			delta = 1
+		}
+		sources, err := q.ListMergedSourceIDs(ctx, postID)
+		if err != nil {
+			return err
+		}
+		for _, sid := range sources {
+			if r, err := q.DeleteVote(ctx, sid, u.ID); err != nil {
+				return err
+			} else if r > 0 {
+				if _, err := q.AddVoteCount(ctx, -r, sid); err != nil {
+					return err
+				}
+			}
+		}
+		res.Voted = delta == 1
+		res.Votes, err = addVoteCount(ctx, q, postID, meta.VoteCount, delta)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type Comment struct {
+	ID          int64        `json:"id"`
+	PostID      int64        `json:"postId"`
+	Body        string       `json:"body"`
+	Author      Author       `json:"author"`
+	Attachments []Attachment `json:"attachments,omitempty"`
+	CreatedAt   time.Time    `json:"createdAt"`
+	EditedAt    *time.Time   `json:"editedAt,omitempty"`
+}
+
+type CommentPage struct {
+	Comments []Comment `json:"comments"`
+	Next     string    `json:"next,omitempty"`
+}
+
+func (s *Service) ListComments(ctx context.Context, postID, before int64) (*CommentPage, error) {
+	if _, err := s.store.GetPostMeta(ctx, postID); isNoRows(err) {
+		return nil, ErrPostNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	rows, err := s.store.ListComments(ctx, postID, before, commentsPageSize+1)
+	if err != nil {
+		return nil, err
+	}
+	page := &CommentPage{Comments: []Comment{}}
+	if len(rows) > commentsPageSize {
+		rows = rows[:commentsPageSize]
+		page.Next = strconv.FormatInt(rows[len(rows)-1].ID, 10)
+	}
+	byComment := map[int64][]Attachment{}
+	if len(rows) > 0 {
+		attRows, err := s.store.ListCommentAttachmentsBetween(ctx, postID, rows[len(rows)-1].ID, rows[0].ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range attRows {
+			if a.CommentID.Valid {
+				byComment[a.CommentID.Int64] = append(byComment[a.CommentID.Int64], toAttachment(a))
+			}
+		}
+	}
+	page.Comments = make([]Comment, len(rows))
+	for i, r := range rows {
+		c := Comment{
+			ID: r.ID, PostID: r.PostID, Body: r.Body, CreatedAt: unix(r.CreatedAt),
+			Author: Author{ID: r.AuthorID, Name: displayName(r.AuthorName), IsAdmin: r.AuthorRole == "admin"}, Attachments: byComment[r.ID],
+		}
+		if r.EditedAt.Valid {
+			t := unix(r.EditedAt.Int64)
+			c.EditedAt = &t
+		}
+		page.Comments[len(rows)-1-i] = c
+	}
+	return page, nil
+}
+
+func validateCommentBody(raw string) (string, error) {
+	body := cleanText(raw)
+	if n := runeLen(body); n < 1 || n > maxCommentLen {
+		return "", invalid("invalid_comment", fmt.Sprintf("Comments need between 1 and %d characters.", maxCommentLen))
+	}
+	return body, nil
+}
+
+func (s *Service) CreateComment(ctx context.Context, u *User, postID int64, body string, attachmentIDs []int64) (*Comment, error) {
+	if err := requireUser(u); err != nil {
+		return nil, err
+	}
+	var err error
+	if body, err = validateCommentBody(body); err != nil {
+		return nil, err
+	}
+	attachmentIDs = dedupeIDs(attachmentIDs)
+	if len(attachmentIDs) > maxCommentAttachments {
+		return nil, invalid("too_many_images", fmt.Sprintf("You can attach up to %d images per comment.", maxCommentAttachments))
+	}
+	var (
+		c    store.CommentRow
+		meta store.PostMeta
+		atts []Attachment
+	)
+	if err := s.store.Tx(ctx, func(q *store.Queries) error {
+		if meta, err = loadPostMeta(ctx, q, postID); err != nil {
+			return err
+		}
+		if meta.MergedIntoID.Valid && !u.Admin() {
+			return ErrPostMerged
+		}
+		if StatusKind(meta.Status).Closed() && !u.Admin() {
+			return ErrPostClosed
+		}
+		if c, err = q.CreateComment(ctx, postID, u.ID, body); err != nil {
+			return err
+		}
+		for _, aid := range attachmentIDs {
+			n, err := q.AttachToComment(ctx, c.ID, aid, u.ID)
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				return invalid("invalid_attachment", "One of the uploaded images is no longer available.")
+			}
+			row, err := q.GetAttachment(ctx, aid)
+			if err != nil {
+				return err
+			}
+			atts = append(atts, toAttachment(row))
+		}
+		return q.AddCommentCount(ctx, 1, postID)
+	}); err != nil {
+		return nil, err
+	}
+	comment := &Comment{
+		ID: c.ID, PostID: c.PostID, Body: c.Body, CreatedAt: unix(c.CreatedAt),
+		Author: Author{ID: u.ID, Name: displayName(u.Name), IsAdmin: u.IsAdmin}, Attachments: atts,
+	}
+	sideCtx, cancel := detach(ctx)
+	defer cancel()
+	s.createCommentNotifications(sideCtx, u, meta.ID, comment.ID)
+	s.notifyNewComment(sideCtx, u, meta, comment)
+	return comment, nil
+}
+
+func (s *Service) notifyNewComment(ctx context.Context, commenter *User, meta store.PostMeta, c *Comment) {
+	postURL, site := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, meta.ID, Slug(meta.Title)), s.SiteNameCtx(ctx)
+	sent := map[int64]bool{commenter.ID: true}
+	var msgs []mailer.Message
+	add := func(userID int64, email, userLang string) {
+		if sent[userID] {
+			return
+		}
+		sent[userID] = true
+		sub, body := newCommentEmail(parseLang(userLang), site, c.Author.Name, commenter.Admin(), meta.Title, c.Body, postURL, s.UnsubscribeURL(userID))
+		msgs = append(msgs, mailer.Message{To: email, Subject: sub, Body: body})
+	}
+	if commenter.Admin() {
+		if subs, err := s.store.ListCommentSubscribers(ctx, meta.ID); err != nil {
+			s.log.Error("list comment subscribers", "post", meta.ID, "err", err)
+		} else {
+			for _, sub := range subs {
+				add(sub.ID, sub.Email, sub.Lang)
+			}
+		}
+	} else {
+		if author, err := s.store.GetUserByID(ctx, meta.AuthorID); err == nil && author.NotifyStatus != 0 {
+			add(author.ID, author.Email, author.Lang)
+		}
+		if s.notifyAdminsEnabled(ctx) {
+			if admins, err := s.store.ListAdmins(ctx); err == nil {
+				for _, a := range admins {
+					if a.NotifyStatus != 0 {
+						add(a.ID, a.Email, a.Lang)
+					}
+				}
+			}
+		}
+	}
+	s.sendMailBatch(ctx, msgs)
+	s.emitWebhook(ctx, "comment.created", postURL, fmt.Sprintf("[%s] New comment from %s on \"%s\"", site, c.Author.Name, meta.Title),
+		&webhook.PostPayload{ID: meta.ID, Title: meta.Title, Status: meta.Status},
+		&webhook.CommentPayload{ID: c.ID, Body: c.Body, Author: c.Author.Name})
+}
+
+func (s *Service) EditComment(ctx context.Context, u *User, id int64, body string) (*Comment, error) {
+	if err := requireUser(u); err != nil {
+		return nil, err
+	}
+	var err error
+	if body, err = validateCommentBody(body); err != nil {
+		return nil, err
+	}
+	now := s.Now()
+	var (
+		c    store.CommentRow
+		atts []store.Attachment
+	)
+	if err := s.store.Tx(ctx, func(q *store.Queries) error {
+		if c, err = q.GetComment(ctx, id); isNoRows(err) {
+			return ErrCommentGone
+		} else if err != nil {
+			return err
+		}
+		if c.AuthorID != u.ID {
+			return ErrForbidden
+		}
+		if now.Sub(unix(c.CreatedAt)) > CommentEditWindow {
+			return ErrCommentEditClosed
+		}
+		meta, err := q.GetPostMeta(ctx, c.PostID)
+		if err != nil {
+			return err
+		}
+		if (meta.MergedIntoID.Valid || StatusKind(meta.Status).Closed()) && !u.Admin() {
+			return ErrPostClosed
+		}
+		if err := q.EditComment(ctx, body, now.Unix(), id); err != nil {
+			return err
+		}
+		atts, err = q.ListCommentAttachments(ctx, id)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	editedAt := unix(now.Unix())
+	return &Comment{
+		ID: c.ID, PostID: c.PostID, Body: body, Author: Author{ID: u.ID, Name: displayName(u.Name), IsAdmin: u.IsAdmin},
+		Attachments: toAttachments(atts), CreatedAt: unix(c.CreatedAt), EditedAt: &editedAt,
 	}, nil
+}
+
+func (s *Service) DeleteComment(ctx context.Context, u *User, id int64) error {
+	if err := requireUser(u); err != nil {
+		return err
+	}
+	var files []string
+	if err := s.store.Tx(ctx, func(q *store.Queries) error {
+		c, err := q.GetComment(ctx, id)
+		if isNoRows(err) {
+			return ErrCommentGone
+		} else if err != nil {
+			return err
+		}
+		if c.AuthorID != u.ID && !u.Admin() {
+			return ErrForbidden
+		}
+		if files, err = q.ListAttachmentFilenamesByComment(ctx, id); err != nil {
+			return err
+		}
+		if err := q.DeleteCommentNotifications(ctx, id); err != nil {
+			return err
+		}
+		if err := q.DeleteComment(ctx, id); err != nil {
+			return err
+		}
+		return q.AddCommentCount(ctx, -1, c.PostID)
+	}); err != nil {
+		return err
+	}
+	s.removeFiles(files)
+	return nil
+}
+
+type FollowResult struct {
+	Following bool `json:"following"`
+}
+
+type Notification struct {
+	ID            int64      `json:"id"`
+	Kind          string     `json:"kind"`
+	Status        Status     `json:"status,omitempty"`
+	StatusName    string     `json:"statusName,omitempty"`
+	StatusKind    StatusKind `json:"statusKind,omitempty"`
+	PostID        int64      `json:"postId"`
+	PostSlug      string     `json:"postSlug"`
+	PostTitle     string     `json:"postTitle"`
+	CommentID     int64      `json:"commentId,omitempty"`
+	CommentBody   string     `json:"commentBody,omitempty"`
+	CommentAuthor string     `json:"commentAuthor,omitempty"`
+	Read          bool       `json:"read"`
+	CreatedAt     time.Time  `json:"createdAt"`
+}
+
+type NotificationPage struct {
+	Notifications []Notification `json:"notifications"`
+	Unread        int64          `json:"unread"`
+	Next          string         `json:"next,omitempty"`
+}
+
+func (s *Service) ToggleFollow(ctx context.Context, u *User, postID int64) (*FollowResult, error) {
+	if err := requireUser(u); err != nil {
+		return nil, err
+	}
+	following := false
+	if err := s.store.Tx(ctx, func(q *store.Queries) error {
+		meta, err := loadPostMeta(ctx, q, postID)
+		if err != nil {
+			return err
+		}
+		if meta.MergedIntoID.Valid {
+			return ErrPostMerged
+		}
+		if removed, err := q.DeletePostFollow(ctx, postID, u.ID); err != nil {
+			return err
+		} else if removed > 0 {
+			return nil
+		}
+		following = true
+		return q.InsertPostFollow(ctx, postID, u.ID)
+	}); err != nil {
+		return nil, err
+	}
+	return &FollowResult{Following: following}, nil
+}
+
+func (s *Service) Notifications(ctx context.Context, u *User, before int64) (*NotificationPage, error) {
+	if err := requireUser(u); err != nil {
+		return nil, err
+	}
+	rows, err := s.store.ListNotifications(ctx, u.ID, before, notifPageSize+1)
+	if err != nil {
+		return nil, err
+	}
+	page := &NotificationPage{}
+	if len(rows) > notifPageSize {
+		rows = rows[:notifPageSize]
+		page.Next = strconv.FormatInt(rows[len(rows)-1].ID, 10)
+	}
+	unread, err := s.store.CountUnreadNotifications(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Notification, len(rows))
+	for i, r := range rows {
+		out[i] = Notification{
+			ID: r.ID, Kind: r.Kind, Status: Status(r.Status), StatusName: r.StatusName, StatusKind: StatusKind(r.StatusKind),
+			PostID: r.PostID, PostSlug: Slug(r.PostTitle), PostTitle: r.PostTitle,
+			CommentID: r.CommentID.Int64, CommentBody: r.CommentBody, CommentAuthor: r.CommentAuthor,
+			Read: r.ReadAt.Valid, CreatedAt: unix(r.CreatedAt),
+		}
+	}
+	page.Notifications, page.Unread = out, unread
+	return page, nil
+}
+
+func (s *Service) MarkNotificationsRead(ctx context.Context, u *User) error {
+	if err := requireUser(u); err != nil {
+		return err
+	}
+	return s.store.MarkNotificationsRead(ctx, u.ID)
+}
+
+func (s *Service) createStatusNotifications(ctx context.Context, actor *User, postID int64, status store.Status) {
+	s.createPostNotifications(ctx, actor, postID, status.Slug)
+}
+
+func (s *Service) createPostNotifications(ctx context.Context, actor *User, postID int64, status string) {
+	s.createNotifList(ctx, actor.ID, postID, sql.NullInt64{}, "status", status,
+		s.store.CreateStatusNotificationsBatch(ctx, actor.ID, postID, status), s.store.ListStatusNotificationUserIDs)
+}
+
+func (s *Service) createCommentNotifications(ctx context.Context, actor *User, postID, commentID int64) {
+	s.createNotifList(ctx, actor.ID, postID, nullInt(commentID), "comment", "",
+		s.store.CreateCommentNotificationsBatch(ctx, actor.ID, postID, commentID), s.store.ListCommentNotificationUserIDs)
+}
+
+func (s *Service) createNotifList(ctx context.Context, actorID, postID int64, commentID sql.NullInt64, kind, status string,
+	batchErr error, listFn func(context.Context, int64) ([]int64, error)) {
+	if batchErr == nil {
+		return
+	}
+	ids, err := listFn(ctx, postID)
+	if err != nil {
+		s.log.Error("list notification users", "kind", kind, "post", postID, "err", err)
+		return
+	}
+	for _, id := range ids {
+		if id != actorID {
+			if err := s.store.CreateNotification(ctx, id, postID, commentID, kind, status); err != nil {
+				s.log.Error("create notification", "kind", kind, "post", postID, "user", id, "err", err)
+			}
+		}
+	}
 }

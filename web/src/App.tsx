@@ -4,50 +4,42 @@ import { Link, Redirect, Route, Switch, useLocation } from 'wouter'
 import { ApiError } from './api/client'
 import { meQuery } from './api/queries'
 import { applyBrand } from './brand'
-import { saveEmbedToken } from './embedAuth'
 import { Button, buttonClass } from './components/Button'
 import { EmptyState } from './components/EmptyState'
 import { Header } from './components/Header'
 import { PendingVote } from './components/PendingVote'
 import { ToastHost } from './components/Toast'
+import { saveEmbedToken } from './embedAuth'
 import { t, useT } from './i18n'
 import { buildUrl, rememberReturnPath, useDocumentTitle } from './router'
-import { Board } from './routes/index'
 import { AdminPage } from './routes/admin'
-import { InsightsPage } from './routes/insights'
 import { ChangelogPage } from './routes/changelog'
 import { EmbedPage } from './routes/embed'
 import { EmbedAuth } from './routes/embed-auth'
+import { Board } from './routes/index'
+import { InsightsPage } from './routes/insights'
 import { NewIdea } from './routes/new'
 import { NotificationsPage } from './routes/notifications'
 import { PostDetail } from './routes/p.$postId'
 import { RoadmapPage } from './routes/roadmap'
-import { TriagePage } from './routes/triage'
 import { Settings } from './routes/settings'
 import { SignIn } from './routes/signin'
 import { CheckInbox } from './routes/signin_.check'
+import { TriagePage } from './routes/triage'
 import { Unsubscribed } from './routes/unsubscribed'
 import { Welcome } from './routes/welcome'
 
-// Scroll position per path, so Back returns to the row you left.
 const scrollY = new Map<string, number>()
 let lastScroll = 0
-// Tracked live: by the time a route effect runs, the new page has already replaced the DOM.
 window.addEventListener('scroll', () => (lastScroll = window.scrollY), { passive: true })
 
 export function App() {
   const t = useT()
   const [location] = useLocation()
   const qc = useQueryClient()
-  const mainRef = useRef<HTMLElement>(null)
-  const prevLocation = useRef(location)
+  const mainRef = useRef<HTMLElement>(null), prevLocation = useRef(location)
 
-  // Warm /api/me once so Header and protected routes resolve immediately.
-  useEffect(() => {
-    void qc.prefetchQuery(meQuery)
-  }, [qc])
-
-  // A new page: restore its scroll position and hand focus to the content.
+  useEffect(() => { void qc.prefetchQuery(meQuery) }, [qc])
   useEffect(() => {
     rememberReturnPath(location)
     const from = prevLocation.current
@@ -55,33 +47,26 @@ export function App() {
     prevLocation.current = location
     scrollY.set(from, lastScroll)
     mainRef.current?.focus()
-    // shortcut: runs before the new page lays out, so an uncached route clamps to the top
     requestAnimationFrame(() => window.scrollTo(0, scrollY.get(location) ?? 0))
   }, [location])
 
-  // The sign-in popup posts the bearer token here; it must be handled on every
-  // route, not only /embed, because the iframe can navigate inside the board.
   useEffect(() => {
     if (window.self === window.top) return
-    function onMessage(e: MessageEvent) {
+    const onMessage = (e: MessageEvent) => {
       if (e.origin !== window.location.origin) return
       const data = e.data as { type?: string; token?: unknown; expiresAt?: unknown } | null
       if (!data || data.type !== 'wada-feedback:auth' || typeof data.token !== 'string') return
       saveEmbedToken(data.token, typeof data.expiresAt === 'number' ? data.expiresAt : undefined)
-      qc.clear() // refetch /me and every page with the new identity
+      qc.clear()
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
   }, [qc])
 
-  // Inside the widget iframe the site header/menu would duplicate the host page.
   const isEmbed = location === '/embed' || location === '/embed-auth' || window.self !== window.top
-
   return (
     <>
-      <a href="#main" className="skip-link">
-        {t('common.skipToContent')}
-      </a>
+      <a href="#main" className="skip-link">{t('common.skipToContent')}</a>
       {!isEmbed && <Header />}
       <main id="main" className="container" ref={mainRef} tabIndex={-1}>
         <QueryErrorResetBoundary>
@@ -119,7 +104,6 @@ export function App() {
   )
 }
 
-/** Applies the workspace accent colour from settings to the theme tokens. */
 function BrandStyle() {
   const { data: me } = useQuery(meQuery)
   const accent = me?.site?.accentColor
@@ -130,8 +114,7 @@ function BrandStyle() {
 function PrivateGate({ children }: { children: ReactNode }) {
   const { data: me } = useSuspenseQuery(meQuery)
   if (me.site?.privateBoard && !me.user) {
-    const here = `${window.location.pathname}${window.location.search}`
-    return <Redirect to={buildUrl('/signin', { redirect: here })} replace />
+    return <Redirect to={buildUrl('/signin', { redirect: `${window.location.pathname}${window.location.search}` })} replace />
   }
   return <>{children}</>
 }
@@ -152,97 +135,36 @@ function PageSkeleton() {
 function NotFound() {
   const t = useT()
   useDocumentTitle(t('notFound.pageTitle'))
-  return (
-    <EmptyState
-      title={t('notFound.title')}
-      body={t('notFound.body')}
-      action={
-        <Link href="/" className={buttonClass('secondary')}>
-          {t('notFound.back')}
-        </Link>
-      }
-    />
-  )
+  return <EmptyState title={t('notFound.title')} body={t('notFound.body')}
+    action={<Link href="/" className={buttonClass('secondary')}>{t('notFound.back')}</Link>} />
 }
 
-interface ErrorBoundaryProps {
-  resetKey: string
-  onReset: () => void
-  children: ReactNode
-}
-
-interface ErrorBoundaryState {
-  error: unknown
-}
-
-class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { error: null }
-
-  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
-    return { error }
-  }
-
-  // The failed route never rendered, so its title was never set; name the failure here.
+interface ErrorBoundaryProps { resetKey: string; onReset: () => void; children: ReactNode }
+class ErrorBoundary extends Component<ErrorBoundaryProps, { error: unknown }> {
+  state: { error: unknown } = { error: null }
+  static getDerivedStateFromError(error: unknown) { return { error } }
   componentDidCatch(error: unknown) {
-    document.title =
-      error instanceof ApiError && error.status === 404
-        ? t('errorBoundary.pageTitleNotFound')
-        : t('errorBoundary.pageTitleError')
+    document.title = error instanceof ApiError && error.status === 404 ? t('errorBoundary.pageTitleNotFound') : t('errorBoundary.pageTitleError')
   }
-
   componentDidUpdate(prev: ErrorBoundaryProps) {
-    if (this.state.error && prev.resetKey !== this.props.resetKey) {
-      this.setState({ error: null })
-    }
+    if (this.state.error && prev.resetKey !== this.props.resetKey) this.setState({ error: null })
   }
-
   render() {
     const { error } = this.state
     if (!error) return this.props.children
-
     const notFound = error instanceof ApiError && error.status === 404
     const unauthorized = error instanceof ApiError && error.status === 401
-    // Server messages are user-facing; anything else (usually "Failed to fetch") is not.
     const msg = error instanceof ApiError ? error.message : t('errorBoundary.body')
-    const title = unauthorized
-      ? t('error.unauthorized')
-      : notFound
-        ? t('error.post_not_found')
-        : t('errorBoundary.title')
-    const body = unauthorized
-      ? t('errorBoundary.sessionExpired')
-      : notFound
-        ? t('notFound.body')
-        : msg
-    // Read the URL here: App does not re-render on query-only changes.
-    const signInHref = buildUrl('/signin', {
-      redirect: `${window.location.pathname}${window.location.search}`,
-    })
+    const signInHref = buildUrl('/signin', { redirect: `${window.location.pathname}${window.location.search}` })
     return (
       <div role="alert">
         <EmptyState
-          title={title}
-          body={body}
+          title={unauthorized ? t('error.unauthorized') : notFound ? t('error.post_not_found') : t('errorBoundary.title')}
+          body={unauthorized ? t('errorBoundary.sessionExpired') : notFound ? t('notFound.body') : msg}
           action={
-            unauthorized ? (
-              <Link href={signInHref} className={buttonClass('secondary')}>
-                {t('common.signIn')}
-              </Link>
-            ) : notFound ? (
-              <Link href="/" className={buttonClass('secondary')}>
-                {t('notFound.back')}
-              </Link>
-            ) : (
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  this.props.onReset()
-                  this.setState({ error: null })
-                }}
-              >
-                {t('errorBoundary.retry')}
-              </Button>
-            )
+            unauthorized ? <Link href={signInHref} className={buttonClass('secondary')}>{t('common.signIn')}</Link>
+              : notFound ? <Link href="/" className={buttonClass('secondary')}>{t('notFound.back')}</Link>
+                : <Button variant="secondary" onClick={() => { this.props.onReset(); this.setState({ error: null }) }}>{t('errorBoundary.retry')}</Button>
           }
         />
       </div>

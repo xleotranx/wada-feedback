@@ -8,25 +8,13 @@ const TABS: Array<{ href: string; label: MessageKey }> = [
   { href: '/admin/settings', label: 'adminConsole.pageTitle' },
 ]
 
-/** The destinations in the admin area, shown on every admin page. */
 export function AdminTabs() {
-  const t = useT()
-  const [location] = useLocation()
-
+  const t = useT(), [location] = useLocation()
   return (
     <nav className={s.tabs} aria-label={t('adminConsole.tabs')}>
       {TABS.map((tab) => {
         const active = location === tab.href
-        return (
-          <Link
-            key={tab.href}
-            href={tab.href}
-            className={`${s.tab} ${active ? s.active : ''}`}
-            aria-current={active ? 'page' : undefined}
-          >
-            {t(tab.label)}
-          </Link>
-        )
+        return <Link key={tab.href} href={tab.href} className={`${s.tab} ${active ? s.active : ''}`} aria-current={active ? 'page' : undefined}>{t(tab.label)}</Link>
       })}
     </nav>
   )

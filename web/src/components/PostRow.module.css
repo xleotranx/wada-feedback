@@ -1,130 +1,18 @@
-.row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-4);
-  padding: var(--sp-4) var(--sp-5);
-  border-bottom: 1px solid var(--border);
-  transition: background var(--dur-fast) var(--ease);
-}
-
-.row:last-child {
-  border-bottom: none;
-}
-
-.row:hover,
-.row:focus-within {
-  background: var(--surface-hover);
-}
-
-.body {
-  min-width: 0;
-  flex: 1;
-}
-
-.title {
-  display: inline-block;
-  color: var(--text);
-  font-size: var(--fs-md);
-  font-weight: 550;
-  letter-spacing: -0.01em;
-  line-height: 1.4;
-  text-wrap: pretty;
-  overflow-wrap: anywhere;
-  transition: color var(--dur-fast) var(--ease);
-}
-
-/* The title link covers the row so the hover state is honest: the whole row
-   opens the idea. Vote and comment controls sit above this overlay. */
-.title::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-}
-
-.title:hover {
-  color: var(--accent);
-  text-decoration: none;
-}
-
-.meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--sp-1) var(--sp-2);
-  margin-top: var(--sp-2);
-  font-size: var(--fs-xs);
-  color: var(--muted);
-  line-height: 1.4;
-  min-width: 0;
-}
-
-/* Name and timestamp wrap as one unit, so the separator never strands at the
-   end of a line on narrow screens. */
-.byline {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.authorWrap {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  min-width: 0;
-}
-
-.authorName {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dot {
-  color: var(--subtle);
-}
-
-.category {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px var(--sp-2);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-}
-
-.commentCount {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: var(--sp-1) var(--sp-2);
-  border-radius: var(--radius-sm);
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-  transition:
-    color var(--dur-fast) var(--ease),
-    background var(--dur-fast) var(--ease);
-}
-
-.commentCount:hover {
-  color: var(--text);
-  background: var(--surface-2);
-  text-decoration: none;
-}
-
+.row { position: relative; display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5); border-bottom: 1px solid var(--border); transition: background var(--dur-fast) var(--ease); }
+.row:last-child { border-bottom: none; }
+.row:hover, .row:focus-within { background: var(--surface-hover); }
+.body { min-width: 0; flex: 1; }
+.title { display: inline-block; color: var(--text); font-size: var(--fs-md); font-weight: 550; letter-spacing: -0.01em; line-height: 1.4; text-wrap: pretty; overflow-wrap: anywhere; transition: color var(--dur-fast) var(--ease); }
+.title::after { content: ''; position: absolute; inset: 0; }
+.title:hover { color: var(--accent); text-decoration: none; }
+.meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-2); font-size: var(--fs-xs); color: var(--muted); line-height: 1.4; min-width: 0; }
+.byline { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; white-space: nowrap; }
+.authorWrap { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.authorName { overflow: hidden; text-overflow: ellipsis; }
+.dot { color: var(--subtle); }
+.category { display: inline-flex; align-items: center; padding: 1px var(--sp-2); border-radius: var(--radius-pill); background: var(--surface); border: 1px solid var(--border); color: var(--muted); font-size: var(--fs-xs); font-weight: 500; }
+.commentCount { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-sm); color: var(--muted); font-size: var(--fs-xs); font-weight: 500; font-variant-numeric: tabular-nums; flex-shrink: 0; transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
+.commentCount:hover { color: var(--text); background: var(--surface-2); text-decoration: none; }
 @media (max-width: 560px) {
-  .row {
-    align-items: flex-start;
-    gap: var(--sp-2);
-    padding: var(--sp-4);
-  }
+  .row { align-items: flex-start; gap: var(--sp-2); padding: var(--sp-4); }
 }

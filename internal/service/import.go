@@ -8,28 +8,21 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"wada-feedback/internal/store/db"
+	"wada-feedback/internal/store"
 )
 
 const (
-	maxImportIdeas       = 2000
-	maxImportComments    = 5000
-	maxImportErrors      = 20
-	maxImportTitleLen    = 200
-	maxImportBodyLen     = 20000
-	maxImportResponseLen = 5000
-	maxImportVotes       = 1_000_000_000 // keeps merged totals far from int64 overflow
-)
-
-const (
-	importedUserName  = "Imported feedback"
-	importedUserEmail = "imported@import.invalid"
+	maxImportIdeas, maxImportComments, maxImportErrors            = 2000, 5000, 20
+	maxImportTitleLen, maxImportBodyLen, maxImportResponseLen     = 200, 20000, 5000
+	maxImportVotes                                                = 1_000_000_000
+	importedUserName, importedUserEmail                           = "Imported feedback", "imported@import.invalid"
 )
 
 type ImportInput struct {
@@ -37,7 +30,6 @@ type ImportInput struct {
 	Comments string `json:"comments"`
 }
 
-// ImportReport is both the preview and the result of an import.
 type ImportReport struct {
 	Ideas             int            `json:"ideas"`
 	Comments          int            `json:"comments"`
@@ -52,33 +44,24 @@ type ImportReport struct {
 }
 
 type importIdea struct {
-	line        int
-	title       string
-	body        string
-	status      string
-	category    string
-	votes       int64
-	authorEmail string
-	authorName  string
-	response    string
-	createdAt   time.Time
+	line                                                int
+	title, body, status, category                       string
+	votes                                               int64
+	authorEmail, authorName, response                   string
+	createdAt                                           time.Time
 }
 
 type importComment struct {
-	line        int
-	postTitle   string
-	body        string
-	authorEmail string
-	authorName  string
-	createdAt   time.Time
+	line                                     int
+	postTitle, body, authorEmail, authorName string
+	createdAt                                time.Time
 }
 
 type importPlan struct {
-	ideas    []importIdea
-	comments []importComment
-	skipped  int
-	errors   []string
-	warnings []string
+	ideas            []importIdea
+	comments         []importComment
+	skipped          int
+	errors, warnings []string
 }
 
 func (p *importPlan) skip(file string, line int, msg string) {
@@ -95,56 +78,34 @@ func (p *importPlan) warn(file string, line int, msg string) {
 }
 
 var importIdeaAliases = map[string]string{
-	"title": "title", "idea": "title", "summary": "title",
-	"body": "body", "description": "body", "details": "body", "content": "body", "text": "body",
-	"status": "status", "state": "status",
-	"category": "category", "topic": "category", "board": "category", "segment": "category",
-	"votes": "votes", "vote_count": "votes", "upvotes": "votes", "score": "votes",
-	"author_email": "author_email", "email": "author_email", "user_email": "author_email", "creator_email": "author_email",
-	"author_name": "author_name", "author": "author_name", "user": "author_name", "user_name": "author_name", "creator": "author_name",
+	"title": "title", "idea": "title", "summary": "title", "post_title": "title",
+	"body": "body", "description": "body", "details": "body", "content": "body", "text": "body", "post_detail": "body", "post_content": "body",
+	"status": "status", "state": "status", "post_status": "status",
+	"category": "category", "topic": "category", "board": "category", "segment": "category", "board_name": "category",
+	"votes": "votes", "vote_count": "votes", "upvotes": "votes", "score": "votes", "upvote_count": "votes", "score_total_votes": "votes",
+	"author_email": "author_email", "email": "author_email", "user_email": "author_email", "creator_email": "author_email", "author_s_email": "author_email",
+	"author_name": "author_name", "author": "author_name", "user": "author_name", "user_name": "author_name", "creator": "author_name", "post_author": "author_name",
 	"response": "response", "official_response": "response", "admin_response": "response", "answer": "response",
-	"created_at": "created_at", "created": "created_at", "date": "created_at", "submitted_at": "created_at", "createdat": "created_at",
-	"post_title": "title", "post_detail": "body", "post_content": "body",
-	"upvote_count": "votes", "score_total_votes": "votes",
-	"date_created": "created_at", "creation_date": "created_at",
-	"post_status": "status", "post_author": "author_name",
-	"board_name": "category", "author_s_email": "author_email",
+	"created_at": "created_at", "created": "created_at", "date": "created_at", "submitted_at": "created_at", "createdat": "created_at", "date_created": "created_at", "creation_date": "created_at",
 }
 
 var importCommentAliases = map[string]string{
 	"post_title": "post_title", "idea_title": "post_title", "post": "post_title", "idea": "post_title", "title": "post_title",
 	"body": "body", "comment": "body", "text": "body", "content": "body", "message": "body",
-	"author_email": "author_email", "email": "author_email", "user_email": "author_email",
+	"author_email": "author_email", "email": "author_email", "user_email": "author_email", "author_s_email": "author_email",
 	"author_name": "author_name", "author": "author_name", "user": "author_name", "user_name": "author_name", "name": "author_name",
-	"created_at": "created_at", "created": "created_at", "date": "created_at", "createdat": "created_at",
-	"date_created": "created_at", "creation_date": "created_at",
-	"author_s_email": "author_email",
+	"created_at": "created_at", "created": "created_at", "date": "created_at", "createdat": "created_at", "date_created": "created_at", "creation_date": "created_at",
 }
 
 var importStatusAliases = map[string]StatusKind{
-	"open": KindOpen, "new": KindOpen, "under review": KindOpen, "review": KindOpen,
-	"triaged": KindOpen, "triage": KindOpen, "backlog": KindOpen, "considering": KindOpen, "idea": KindOpen,
-	"planned": KindPlanned, "next up": KindPlanned, "on the roadmap": KindPlanned,
-	"roadmap": KindPlanned, "in planning": KindPlanned, "planning": KindPlanned,
-	"in progress": KindInProgress, "in development": KindInProgress, "building": KindInProgress,
-	"started": KindInProgress, "doing": KindInProgress,
-	"done": KindDone, "complete": KindDone, "completed": KindDone, "shipped": KindDone,
-	"released": KindDone, "live": KindDone, "closed": KindDone, "resolved": KindDone,
-	"declined": KindDeclined, "won't do": KindDeclined, "wont do": KindDeclined,
-	"won't fix": KindDeclined, "wont fix": KindDeclined, "not planned": KindDeclined,
-	"rejected": KindDeclined, "out of scope": KindDeclined,
+	"open": KindOpen, "new": KindOpen, "under review": KindOpen, "review": KindOpen, "triaged": KindOpen, "triage": KindOpen, "backlog": KindOpen, "considering": KindOpen, "idea": KindOpen,
+	"planned": KindPlanned, "next up": KindPlanned, "on the roadmap": KindPlanned, "roadmap": KindPlanned, "in planning": KindPlanned, "planning": KindPlanned,
+	"in progress": KindInProgress, "in development": KindInProgress, "building": KindInProgress, "started": KindInProgress, "doing": KindInProgress,
+	"done": KindDone, "complete": KindDone, "completed": KindDone, "shipped": KindDone, "released": KindDone, "live": KindDone, "closed": KindDone, "resolved": KindDone,
+	"declined": KindDeclined, "won't do": KindDeclined, "wont do": KindDeclined, "won't fix": KindDeclined, "wont fix": KindDeclined, "not planned": KindDeclined, "rejected": KindDeclined, "out of scope": KindDeclined,
 }
 
 var importHeaderCleaner = regexp.MustCompile("[^a-z0-9]+")
-
-// normalizeImportHeader handles the headers real exports use: "Post Title",
-// "Score (Total Votes)", "Author's Email", "Date created", and so on.
-func normalizeImportHeader(s string) string {
-	s = strings.TrimPrefix(strings.TrimSpace(s), "\ufeff")
-	s = strings.ToLower(s)
-	return strings.Trim(importHeaderCleaner.ReplaceAllString(s, "_"), "_")
-}
-
 var errImportTooManyRows = errors.New("too many rows")
 
 type importRow struct {
@@ -157,68 +118,60 @@ func readImportCSV(text string, aliases map[string]string, maxRows int) (map[str
 		return nil, nil, nil, errors.New("the file is not UTF-8; export it as a UTF-8 CSV")
 	}
 	r := csv.NewReader(strings.NewReader(text))
-	r.FieldsPerRecord = -1
-	r.LazyQuotes = true
-	r.TrimLeadingSpace = true
+	r.FieldsPerRecord, r.LazyQuotes, r.TrimLeadingSpace = -1, true, true
 	headerRow, err := r.Read()
 	if err == io.EOF {
-		return nil, nil, nil, fmt.Errorf("file is empty")
+		return nil, nil, nil, errors.New("file is empty")
 	}
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	header := map[string]int{}
+	header, seenDup := map[string]int{}, map[string]bool{}
 	var duplicates []string
-	seenDuplicate := map[string]bool{}
 	for i, cell := range headerRow {
-		key := normalizeImportHeader(cell)
-		if canonical, ok := aliases[key]; ok {
+		k := strings.Trim(importHeaderCleaner.ReplaceAllString(strings.ToLower(strings.TrimPrefix(strings.TrimSpace(cell), "\ufeff")), "_"), "_")
+		if canonical, ok := aliases[k]; ok {
 			if _, exists := header[canonical]; exists {
-				if !seenDuplicate[canonical] {
-					duplicates = append(duplicates, canonical)
-					seenDuplicate[canonical] = true
+				if !seenDup[canonical] {
+					duplicates, seenDup[canonical] = append(duplicates, canonical), true
 				}
-				continue
+			} else {
+				header[canonical] = i
 			}
-			header[canonical] = i
 		}
 	}
 	rows := make([]importRow, 0, 64)
 	for {
-		record, err := r.Read()
+		rec, err := r.Read()
 		if err == io.EOF {
-			break
+			return header, rows, duplicates, nil
 		}
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		if len(record) == 0 || importRowEmpty(record) {
+		empty := true
+		for _, c := range rec {
+			if strings.TrimSpace(c) != "" {
+				empty = false
+				break
+			}
+		}
+		if empty {
 			continue
 		}
 		if len(rows) >= maxRows {
 			return nil, nil, nil, errImportTooManyRows
 		}
 		line, _ := r.FieldPos(0)
-		rows = append(rows, importRow{number: line, cells: record})
+		rows = append(rows, importRow{number: line, cells: rec})
 	}
-	return header, rows, duplicates, nil
 }
 
 func importCell(header map[string]int, cells []string, key string) string {
-	i, ok := header[key]
-	if !ok || i >= len(cells) {
-		return ""
+	if i, ok := header[key]; ok && i < len(cells) {
+		return cells[i]
 	}
-	return cells[i]
-}
-
-func importRowEmpty(cells []string) bool {
-	for _, c := range cells {
-		if strings.TrimSpace(c) != "" {
-			return false
-		}
-	}
-	return true
+	return ""
 }
 
 func truncateRunes(s string, n int) string {
@@ -228,34 +181,25 @@ func truncateRunes(s string, n int) string {
 	return string([]rune(s)[:n])
 }
 
+var importTimeLayouts = []string{
+	time.RFC3339, "2006-01-02 15:04:05", "2006-01-02T15:04:05", "2006-01-02",
+	"1/2/2006", "1/2/06", "1/2/2006 15:04:05", "1/2/2006 3:04 PM", "2006/01/02", "2006/01/02 15:04:05",
+	"Jan 2, 2006", "January 2, 2006", "Jan 2, 2006 15:04", "Jan 2, 2006 3:04 PM",
+}
+
 func parseImportTime(raw string) (time.Time, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return time.Time{}, true
 	}
-	layouts := []string{
-		time.RFC3339,
-		"2006-01-02 15:04:05", "2006-01-02T15:04:05", "2006-01-02",
-		"1/2/2006", "1/2/06", "1/2/2006 15:04:05", "1/2/2006 3:04 PM",
-		"2006/01/02", "2006/01/02 15:04:05",
-		"Jan 2, 2006", "January 2, 2006", "Jan 2, 2006 15:04", "Jan 2, 2006 3:04 PM",
-	}
-	for _, layout := range layouts {
+	for _, layout := range importTimeLayouts {
 		if t, err := time.Parse(layout, raw); err == nil {
 			return t.UTC(), true
 		}
 	}
 	if n, err := strconv.ParseInt(raw, 10, 64); err == nil {
 		if n >= 1_000_000_000 {
-			// Epoch exports show up in seconds, milliseconds, microseconds, or
-			// nanoseconds; pick the unit by magnitude instead of clamping the
-			// later ones to "now".
-			switch {
-			case n >= 100_000_000_000_000_000:
-				n /= 1_000_000_000
-			case n >= 100_000_000_000_000:
-				n /= 1_000_000
-			case n >= 100_000_000_000:
+			for n >= 100_000_000_000 {
 				n /= 1_000
 			}
 			return time.Unix(n, 0).UTC(), true
@@ -266,20 +210,14 @@ func parseImportTime(raw string) (time.Time, bool) {
 			}
 		}
 	}
-	// Excel stores dates as days since 1899-12-30.
 	if f, err := strconv.ParseFloat(raw, 64); err == nil && f >= 1 && f <= 100000 {
 		days := int(f)
-		frac := f - float64(days)
-		t := time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC).
-			AddDate(0, 0, days).
-			Add(time.Duration(frac * 24 * float64(time.Hour)))
-		return t.UTC(), true
+		return time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC).AddDate(0, 0, days).
+			Add(time.Duration((f - float64(days)) * 24 * float64(time.Hour))).UTC(), true
 	}
 	return time.Time{}, false
 }
 
-// parseImportVotes returns the count and whether the cell was usable. A
-// clamped or invalid value is reported by the caller as a warning.
 func parseImportVotes(raw string) (int64, bool) {
 	raw = strings.ReplaceAll(strings.TrimSpace(raw), ",", "")
 	if raw == "" {
@@ -295,20 +233,35 @@ func parseImportVotes(raw string) (int64, bool) {
 	return n, true
 }
 
-// parseImportAuthor drops an address it cannot verify instead of failing the
-// row, but tells the caller so the preview can warn about the lost link.
 func parseImportAuthor(email, name string) (string, string, bool) {
-	email = strings.TrimSpace(email)
-	valid := true
+	email, ok := strings.TrimSpace(email), true
 	if email != "" {
-		if normalized, err := normalizeEmail(email); err == nil {
-			email = normalized
+		if norm, err := normalizeEmail(email); err == nil {
+			email = norm
 		} else {
-			email, valid = "", false
+			email, ok = "", false
 		}
 	}
-	name = truncateRunes(cleanLine(name), maxNameLen)
-	return email, name, valid
+	return email, truncateRunes(cleanLine(name), maxNameLen), ok
+}
+
+func openImportSection(plan *importPlan, kind, text string, aliases map[string]string, maxRows int, required ...string) (map[string]int, []importRow, error) {
+	header, rows, duplicates, err := readImportCSV(text, aliases, maxRows)
+	if errors.Is(err, errImportTooManyRows) {
+		return nil, nil, invalid("import_too_large", fmt.Sprintf("Import at most %d %s at a time.", maxRows, kind))
+	}
+	if err != nil {
+		return nil, nil, invalid("invalid_import", fmt.Sprintf("The %s CSV could not be read: %s", kind, err.Error()))
+	}
+	for _, name := range duplicates {
+		plan.warn(kind, 1, fmt.Sprintf("duplicate %s column ignored", name))
+	}
+	for _, col := range required {
+		if _, ok := header[col]; !ok {
+			return nil, nil, invalid("invalid_import", fmt.Sprintf("The %s CSV needs a %s column.", kind, col))
+		}
+	}
+	return header, rows, nil
 }
 
 func parseImport(input ImportInput, now time.Time) (*importPlan, error) {
@@ -316,73 +269,49 @@ func parseImport(input ImportInput, now time.Time) (*importPlan, error) {
 	if strings.TrimSpace(input.Ideas) == "" {
 		return nil, invalid("invalid_import", "Choose an ideas CSV file first.")
 	}
-	header, rows, duplicates, err := readImportCSV(input.Ideas, importIdeaAliases, maxImportIdeas)
-	if errors.Is(err, errImportTooManyRows) {
-		return nil, invalid("import_too_large", fmt.Sprintf("Import at most %d ideas at a time.", maxImportIdeas))
-	}
+	header, rows, err := openImportSection(plan, "ideas", input.Ideas, importIdeaAliases, maxImportIdeas, "title")
 	if err != nil {
-		return nil, invalid("invalid_import", "The ideas CSV could not be read: "+err.Error())
-	}
-	for _, name := range duplicates {
-		plan.warn("ideas", 1, fmt.Sprintf("duplicate %s column ignored", name))
-	}
-	if _, ok := header["title"]; !ok {
-		return nil, invalid("invalid_import", "The ideas CSV needs a title column.")
+		return nil, err
 	}
 	for _, row := range rows {
-		cells, line := row.cells, row.number
-		title := cleanLine(importCell(header, cells, "title"))
-		if title == "" {
+		c, line := row.cells, row.number
+		title, body, resp := cleanLine(importCell(header, c, "title")), cleanText(importCell(header, c, "body")), cleanText(importCell(header, c, "response"))
+		switch {
+		case title == "":
 			plan.skip("ideas", line, "title is required")
 			continue
-		}
-		if runeLen(title) > maxImportTitleLen {
+		case runeLen(title) > maxImportTitleLen:
 			plan.skip("ideas", line, fmt.Sprintf("title is longer than %d characters", maxImportTitleLen))
 			continue
-		}
-		body := cleanText(importCell(header, cells, "body"))
-		if runeLen(body) > maxImportBodyLen {
+		case runeLen(body) > maxImportBodyLen:
 			plan.skip("ideas", line, fmt.Sprintf("description is longer than %d characters", maxImportBodyLen))
 			continue
-		}
-		response := cleanText(importCell(header, cells, "response"))
-		if runeLen(response) > maxImportResponseLen {
+		case runeLen(resp) > maxImportResponseLen:
 			plan.skip("ideas", line, fmt.Sprintf("response is longer than %d characters", maxImportResponseLen))
 			continue
 		}
-		email, name, emailValid := parseImportAuthor(importCell(header, cells, "author_email"), importCell(header, cells, "author_name"))
-		if !emailValid {
+		email, name, emailOK := parseImportAuthor(importCell(header, c, "author_email"), importCell(header, c, "author_name"))
+		if !emailOK {
 			plan.warn("ideas", line, "author email is not valid; the idea will be imported without linking that address")
 		}
-		rawVotes := importCell(header, cells, "votes")
-		votes, votesValid := parseImportVotes(rawVotes)
-		if !votesValid && strings.TrimSpace(rawVotes) != "" {
+		rawVotes := importCell(header, c, "votes")
+		votes, votesOK := parseImportVotes(rawVotes)
+		if !votesOK && strings.TrimSpace(rawVotes) != "" {
 			plan.warn("ideas", line, fmt.Sprintf("vote count is invalid or out of range; using %d", votes))
 		}
-		rawDate := importCell(header, cells, "created_at")
+		rawDate := importCell(header, c, "created_at")
 		createdAt, ok := parseImportTime(rawDate)
 		if !ok && strings.TrimSpace(rawDate) != "" {
 			plan.warn("ideas", line, fmt.Sprintf("date %q not recognized; using the import time", strings.TrimSpace(rawDate)))
 		}
-		category := cleanLine(importCell(header, cells, "category"))
-		if runeLen(category) > maxCategoryNameLen {
+		cat := cleanLine(importCell(header, c, "category"))
+		if runeLen(cat) > maxCategoryNameLen {
 			plan.warn("ideas", line, fmt.Sprintf("category is longer than %d characters; it will be truncated", maxCategoryNameLen))
 		}
 		plan.ideas = append(plan.ideas, importIdea{
-			line:        line,
-			title:       title,
-			body:        body,
-			status:      truncateRunes(cleanLine(importCell(header, cells, "status")), 80),
-			category:    truncateRunes(category, maxCategoryNameLen),
-			votes:       votes,
-			authorEmail: email,
-			authorName:  name,
-			response:    response,
-			createdAt:   createdAt,
+			line: line, title: title, body: body, response: resp, votes: votes, authorEmail: email, authorName: name, createdAt: createdAt,
+			status: truncateRunes(cleanLine(importCell(header, c, "status")), 80), category: truncateRunes(cat, maxCategoryNameLen),
 		})
-	}
-	if len(plan.ideas) > maxImportIdeas {
-		return nil, invalid("import_too_large", fmt.Sprintf("Import at most %d ideas at a time.", maxImportIdeas))
 	}
 	for i := range plan.ideas {
 		if plan.ideas[i].createdAt.IsZero() {
@@ -392,49 +321,33 @@ func parseImport(input ImportInput, now time.Time) (*importPlan, error) {
 			plan.ideas[i].createdAt = now
 		}
 	}
-
 	if strings.TrimSpace(input.Comments) != "" {
-		header, rows, duplicates, err = readImportCSV(input.Comments, importCommentAliases, maxImportComments)
-		if errors.Is(err, errImportTooManyRows) {
-			return nil, invalid("import_too_large", fmt.Sprintf("Import at most %d comments at a time.", maxImportComments))
-		}
+		header, rows, err = openImportSection(plan, "comments", input.Comments, importCommentAliases, maxImportComments, "post_title", "body")
 		if err != nil {
-			return nil, invalid("invalid_import", "The comments CSV could not be read: "+err.Error())
-		}
-		for _, name := range duplicates {
-			plan.warn("comments", 1, fmt.Sprintf("duplicate %s column ignored", name))
-		}
-		if _, ok := header["post_title"]; !ok {
-			return nil, invalid("invalid_import", "The comments CSV needs a post_title column.")
-		}
-		if _, ok := header["body"]; !ok {
-			return nil, invalid("invalid_import", "The comments CSV needs a body column.")
+			return nil, err
 		}
 		for _, row := range rows {
-			cells, line := row.cells, row.number
-			postTitle := cleanLine(importCell(header, cells, "post_title"))
-			body := cleanText(importCell(header, cells, "body"))
-			if postTitle == "" {
+			c, line := row.cells, row.number
+			postTitle, body := cleanLine(importCell(header, c, "post_title")), cleanText(importCell(header, c, "body"))
+			switch {
+			case postTitle == "":
 				plan.skip("comments", line, "post_title is required")
 				continue
-			}
-			if runeLen(postTitle) > maxImportTitleLen {
+			case runeLen(postTitle) > maxImportTitleLen:
 				plan.skip("comments", line, fmt.Sprintf("post_title is longer than %d characters", maxImportTitleLen))
 				continue
-			}
-			if body == "" {
+			case body == "":
 				plan.skip("comments", line, "comment body is required")
 				continue
-			}
-			if runeLen(body) > maxCommentLen {
+			case runeLen(body) > maxCommentLen:
 				plan.skip("comments", line, fmt.Sprintf("comment is longer than %d characters", maxCommentLen))
 				continue
 			}
-			email, name, emailValid := parseImportAuthor(importCell(header, cells, "author_email"), importCell(header, cells, "author_name"))
-			if !emailValid {
+			email, name, emailOK := parseImportAuthor(importCell(header, c, "author_email"), importCell(header, c, "author_name"))
+			if !emailOK {
 				plan.warn("comments", line, "author email is not valid; the comment will be imported without linking that address")
 			}
-			rawDate := importCell(header, cells, "created_at")
+			rawDate := importCell(header, c, "created_at")
 			at, ok := parseImportTime(rawDate)
 			if !ok && strings.TrimSpace(rawDate) != "" {
 				plan.warn("comments", line, fmt.Sprintf("date %q not recognized; using the idea date", strings.TrimSpace(rawDate)))
@@ -442,21 +355,13 @@ func parseImport(input ImportInput, now time.Time) (*importPlan, error) {
 			if at.After(now) {
 				at = now
 			}
-			plan.comments = append(plan.comments, importComment{
-				line: line, postTitle: postTitle, body: body,
-				authorEmail: email, authorName: name, createdAt: at,
-			})
-		}
-		if len(plan.comments) > maxImportComments {
-			return nil, invalid("import_too_large", fmt.Sprintf("Import at most %d comments at a time.", maxImportComments))
+			plan.comments = append(plan.comments, importComment{line: line, postTitle: postTitle, body: body, authorEmail: email, authorName: name, createdAt: at})
 		}
 	}
 	return plan, nil
 }
 
-func importTitleKey(title string) string {
-	return strings.ToLower(strings.Join(strings.Fields(title), " "))
-}
+func importTitleKey(title string) string { return strings.ToLower(strings.Join(strings.Fields(title), " ")) }
 
 func (p *importPlan) commentMatches() ([]bool, []string) {
 	counts := map[string]int{}
@@ -478,52 +383,35 @@ func (p *importPlan) commentMatches() ([]bool, []string) {
 	return matches, errs
 }
 
-func appendImportErrors(dst *[]string, src []string) {
-	for _, e := range src {
-		if len(*dst) >= maxImportErrors {
-			return
-		}
-		*dst = append(*dst, e)
-	}
-}
-
 type importResolver struct {
-	q        *db.Queries
-	create   bool
-	statuses []db.Status
-
-	statusBySlug  map[string]db.Status
-	statusByName  map[string]db.Status
-	kindFirst     map[string]db.Status
-	defaultStatus db.Status
-
-	categoryByName    map[string]db.Category
-	categoryBySlug    map[string]db.Category
+	q                 *store.Queries
+	create            bool
+	statusBySlug      map[string]store.Status
+	statusByName      map[string]store.Status
+	kindFirst         map[string]store.Status
+	defaultStatus     store.Status
+	categoryByName    map[string]store.Category
+	categoryBySlug    map[string]store.Category
 	categoryPos       int64
 	newCategories     []string
 	newCategorySet    map[string]bool
 	usedCategorySlugs map[string]bool
-
-	userCache         map[string]db.User
+	userCache         map[string]store.User
 	categoriesCreated int
 	usersCreated      int
 }
 
-func newImportResolver(ctx context.Context, q *db.Queries, create bool) (*importResolver, error) {
+func newImportResolver(ctx context.Context, q *store.Queries, create bool) (*importResolver, error) {
 	rows, err := q.ListStatuses(ctx)
 	if err != nil {
 		return nil, err
 	}
 	r := &importResolver{
-		q: q, create: create,
-		statusBySlug: map[string]db.Status{}, statusByName: map[string]db.Status{}, kindFirst: map[string]db.Status{},
-		categoryByName: map[string]db.Category{}, categoryBySlug: map[string]db.Category{},
-		newCategorySet: map[string]bool{}, userCache: map[string]db.User{},
-		usedCategorySlugs: map[string]bool{},
+		q: q, create: create, statusBySlug: map[string]store.Status{}, statusByName: map[string]store.Status{}, kindFirst: map[string]store.Status{},
+		categoryByName: map[string]store.Category{}, categoryBySlug: map[string]store.Category{},
+		newCategorySet: map[string]bool{}, usedCategorySlugs: map[string]bool{}, userCache: map[string]store.User{},
 	}
-	for _, row := range rows {
-		s := db.Status{Slug: row.Slug, Name: row.Name, Kind: row.Kind, Position: row.Position}
-		r.statuses = append(r.statuses, s)
+	for _, s := range rows {
 		r.statusBySlug[strings.ToLower(s.Slug)] = s
 		if s.Name != "" {
 			r.statusByName[strings.ToLower(s.Name)] = s
@@ -537,7 +425,6 @@ func newImportResolver(ctx context.Context, q *db.Queries, create bool) (*import
 		return nil, invalid("invalid_status", "No open status is configured.")
 	}
 	r.defaultStatus = open
-
 	cats, err := q.ListCategories(ctx)
 	if err != nil {
 		return nil, err
@@ -551,27 +438,31 @@ func newImportResolver(ctx context.Context, q *db.Queries, create bool) (*import
 	return r, nil
 }
 
-func (r *importResolver) resolveStatus(raw string) (db.Status, bool) {
+func (r *importResolver) resolveStatus(raw string, rep *ImportReport) store.Status {
 	raw = cleanLine(raw)
 	if raw == "" {
-		return r.defaultStatus, true
+		rep.StatusCounts[r.defaultStatus.Slug]++
+		return r.defaultStatus
 	}
 	key := strings.ToLower(raw)
-	if s, ok := r.statusBySlug[key]; ok {
-		return s, true
-	}
-	if s, ok := r.statusByName[key]; ok {
-		return s, true
-	}
-	if s, ok := r.kindFirst[key]; ok {
-		return s, true
+	for _, m := range []map[string]store.Status{r.statusBySlug, r.statusByName, r.kindFirst} {
+		if s, ok := m[key]; ok {
+			rep.StatusCounts[s.Slug]++
+			return s
+		}
 	}
 	if kind, ok := importStatusAliases[key]; ok {
 		if s, ok := r.kindFirst[string(kind)]; ok {
-			return s, true
+			rep.StatusCounts[s.Slug]++
+			return s
 		}
 	}
-	return r.defaultStatus, false
+	rep.StatusCounts[r.defaultStatus.Slug]++
+	if rep.UnknownStatuses == nil {
+		rep.UnknownStatuses = map[string]int{}
+	}
+	rep.UnknownStatuses[raw]++
+	return r.defaultStatus
 }
 
 func (r *importResolver) category(ctx context.Context, raw string) (sql.NullInt64, error) {
@@ -583,11 +474,7 @@ func (r *importResolver) category(ctx context.Context, raw string) (sql.NullInt6
 	if c, ok := r.categoryByName[key]; ok {
 		return nullInt(c.ID), nil
 	}
-	base := Slug(name)
-	if base == "" {
-		base = "category"
-	}
-	if c, ok := r.categoryBySlug[base]; ok {
+	if c, ok := r.categoryBySlug[key]; ok {
 		r.categoryByName[key] = c
 		return nullInt(c.ID), nil
 	}
@@ -598,92 +485,75 @@ func (r *importResolver) category(ctx context.Context, raw string) (sql.NullInt6
 		}
 		return sql.NullInt64{}, nil
 	}
-	slug := base
-	for suffix := 2; r.usedCategorySlugs[slug]; suffix++ {
-		slug = base + "-" + strconv.Itoa(suffix)
-	}
-	created, err := r.q.CreateCategory(ctx, db.CreateCategoryParams{
-		Slug: slug, Name: name, Position: r.categoryPos,
-	})
+	slug, _ := uniqueSlug(Slug(name), "category", func(s string) (bool, error) { return r.usedCategorySlugs[s], nil })
+	created, err := r.q.CreateCategory(ctx, slug, name, r.categoryPos)
 	if err != nil {
 		return sql.NullInt64{}, err
 	}
-	r.categoryPos++
-	r.categoriesCreated++
-	r.categoryByName[key] = created
-	r.usedCategorySlugs[slug] = true
-	// Do not index created categories by slug: a second new name that slugs to
-	// the same base ("C" / "C++") must get its own suffixed slug, not silently
-	// merge into the first. Preview never creates, so indexing here also made
-	// preview and import disagree.
+	r.categoryPos, r.categoriesCreated = r.categoryPos+1, r.categoriesCreated+1
+	r.categoryByName[key], r.usedCategorySlugs[slug] = created, true
 	return nullInt(created.ID), nil
-}
-
-func importAuthorEmail(email, name string) string {
-	if email != "" {
-		return email
-	}
-	if name == "" {
-		return importedUserEmail
-	}
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(strings.ToLower(name)))
-	base := Slug(name)
-	if base == "" {
-		base = "author"
-	}
-	return fmt.Sprintf("import-%s-%08x@import.invalid", base, h.Sum32())
 }
 
 func (r *importResolver) author(ctx context.Context, email, name string) (int64, error) {
 	if email == "" && name == "" {
 		email, name = importedUserEmail, importedUserName
+	} else if email == "" {
+		h := fnv.New32a()
+		_, _ = h.Write([]byte(strings.ToLower(name)))
+		base := Slug(name)
+		if base == "" {
+			base = "author"
+		}
+		email = fmt.Sprintf("import-%s-%08x@import.invalid", base, h.Sum32())
 	} else {
-		email = strings.ToLower(importAuthorEmail(email, name))
+		email = strings.ToLower(email)
 	}
-	if u, ok := r.userCache[email]; ok {
-		if name != "" && u.Name == "" {
-			u, err := r.q.UpdateUserName(ctx, db.UpdateUserNameParams{Name: name, ID: u.ID})
-			if err != nil {
+	u, ok := r.userCache[email]
+	if !ok {
+		var err error
+		if u, err = r.q.GetUserByEmail(ctx, email); isNoRows(err) {
+			if u, err = r.q.CreateUser(ctx, email, "member", string(langEN)); err != nil {
 				return 0, err
 			}
-			r.userCache[email] = u
-		}
-		return u.ID, nil
-	}
-	u, err := r.q.GetUserByEmail(ctx, email)
-	if err == nil {
-		if name != "" && u.Name == "" {
-			u, err = r.q.UpdateUserName(ctx, db.UpdateUserNameParams{Name: name, ID: u.ID})
-			if err != nil {
-				return 0, err
-			}
-		}
-		r.userCache[email] = u
-		return u.ID, nil
-	}
-	if !isNoRows(err) {
-		return 0, err
-	}
-	u, err = r.q.CreateUser(ctx, db.CreateUserParams{Email: email, Role: "member", Lang: string(langEN)})
-	if err != nil {
-		return 0, err
-	}
-	if name != "" {
-		u, err = r.q.UpdateUserName(ctx, db.UpdateUserNameParams{Name: name, ID: u.ID})
-		if err != nil {
+			r.usersCreated++
+		} else if err != nil {
 			return 0, err
 		}
 	}
-	r.usersCreated++
+	if name != "" && u.Name == "" {
+		var err error
+		if u, err = r.q.UpdateUserName(ctx, name, u.ID); err != nil {
+			return 0, err
+		}
+	}
 	r.userCache[email] = u
 	return u.ID, nil
 }
 
-// PreviewImport parses both files and reports what would happen, without writing.
+func initImportReport(plan *importPlan) (*ImportReport, []bool) {
+	matches, commentErrors := plan.commentMatches()
+	rep := &ImportReport{
+		Skipped: plan.skipped, StatusCounts: map[string]int{},
+		Warnings: append([]string{}, plan.warnings...), Errors: append([]string{}, plan.errors...),
+	}
+	for _, e := range commentErrors {
+		if len(rep.Errors) >= maxImportErrors {
+			break
+		}
+		rep.Errors = append(rep.Errors, e)
+	}
+	for _, ok := range matches {
+		if !ok {
+			rep.Skipped++
+		}
+	}
+	return rep, matches
+}
+
 func (s *Service) PreviewImport(ctx context.Context, admin *User, in ImportInput) (*ImportReport, error) {
-	if !admin.Admin() {
-		return nil, ErrForbidden
+	if err := requireAdmin(admin); err != nil {
+		return nil, err
 	}
 	plan, err := parseImport(in, s.Now())
 	if err != nil {
@@ -693,80 +563,41 @@ func (s *Service) PreviewImport(ctx context.Context, admin *User, in ImportInput
 	if err != nil {
 		return nil, err
 	}
-	report := &ImportReport{
-		Ideas:        len(plan.ideas),
-		Skipped:      plan.skipped,
-		StatusCounts: map[string]int{},
-		Warnings:     append([]string{}, plan.warnings...),
-		Errors:       append([]string{}, plan.errors...),
-	}
+	rep, matches := initImportReport(plan)
+	rep.Ideas = len(plan.ideas)
 	for _, idea := range plan.ideas {
-		status, matched := r.resolveStatus(idea.status)
-		report.StatusCounts[status.Slug]++
-		if !matched {
-			if report.UnknownStatuses == nil {
-				report.UnknownStatuses = map[string]int{}
-			}
-			report.UnknownStatuses[idea.status]++
-		}
+		r.resolveStatus(idea.status, rep)
 		if _, err := r.category(ctx, idea.category); err != nil {
 			return nil, err
 		}
 	}
-	matches, commentErrors := plan.commentMatches()
 	for _, ok := range matches {
 		if ok {
-			report.Comments++
-		} else {
-			report.Skipped++
+			rep.Comments++
 		}
 	}
-	appendImportErrors(&report.Errors, commentErrors)
-	report.NewCategories = r.newCategories
-	return report, nil
+	rep.NewCategories = r.newCategories
+	return rep, nil
 }
 
-// Import writes all valid ideas and comments in one transaction. No emails or
-// webhooks are sent for imported rows.
 func (s *Service) Import(ctx context.Context, admin *User, in ImportInput) (*ImportReport, error) {
-	if !admin.Admin() {
-		return nil, ErrForbidden
-	}
-	plan, err := parseImport(in, s.Now())
-	if err != nil {
+	if err := requireAdmin(admin); err != nil {
 		return nil, err
 	}
 	now := s.Now()
-	matches, commentErrors := plan.commentMatches()
-	report := &ImportReport{
-		Skipped:      plan.skipped,
-		StatusCounts: map[string]int{},
-		Warnings:     append([]string{}, plan.warnings...),
-		Errors:       append([]string{}, plan.errors...),
+	plan, err := parseImport(in, now)
+	if err != nil {
+		return nil, err
 	}
-	appendImportErrors(&report.Errors, commentErrors)
-	for _, ok := range matches {
-		if !ok {
-			report.Skipped++
-		}
-	}
-	err = s.store.Tx(ctx, func(q *db.Queries) error {
+	rep, matches := initImportReport(plan)
+	if err := s.store.Tx(ctx, func(q *store.Queries) error {
 		r, err := newImportResolver(ctx, q, true)
 		if err != nil {
 			return err
 		}
-		ids := map[string]int64{}
-		ambiguous := map[string]bool{}
-		postTimes := map[string]time.Time{}
+		ids, postTimes := map[string]int64{}, map[string]time.Time{}
 		for _, idea := range plan.ideas {
-			status, matched := r.resolveStatus(idea.status)
-			report.StatusCounts[status.Slug]++
-			if !matched {
-				if report.UnknownStatuses == nil {
-					report.UnknownStatuses = map[string]int{}
-				}
-				report.UnknownStatuses[idea.status]++
-			}
+			status := r.resolveStatus(idea.status, rep)
 			catID, err := r.category(ctx, idea.category)
 			if err != nil {
 				return err
@@ -775,68 +606,105 @@ func (s *Service) Import(ctx context.Context, admin *User, in ImportInput) (*Imp
 			if err != nil {
 				return err
 			}
-			responseBy := sql.NullInt64{}
+			var responseBy sql.NullInt64
 			if idea.response != "" {
 				responseBy = nullInt(admin.ID)
 			}
-			id, err := q.ImportPost(ctx, db.ImportPostParams{
-				AuthorID: authorID, CategoryID: catID,
-				Title: idea.title, Body: idea.body,
-				Status: string(status.Kind), StatusKey: nullString(status.Slug),
-				Response: idea.response, ResponseBy: responseBy,
-				VoteCount: idea.votes,
-				CreatedAt: idea.createdAt.Unix(), UpdatedAt: idea.createdAt.Unix(),
-			})
+			id, err := q.ImportPost(ctx, authorID, catID, idea.title, idea.body, status.Kind, status.Slug,
+				idea.response, responseBy, idea.votes, idea.createdAt.Unix(), idea.createdAt.Unix())
 			if err != nil {
 				return err
 			}
 			key := importTitleKey(idea.title)
-			if _, exists := ids[key]; exists {
-				ambiguous[key] = true
-			} else {
-				ids[key] = id
-			}
-			postTimes[key] = idea.createdAt
-			report.Ideas++
+			ids[key], postTimes[key] = id, idea.createdAt
+			rep.Ideas++
 		}
-		commentSeq := 0
+		seq := 0
 		for i, c := range plan.comments {
 			if !matches[i] {
 				continue
 			}
 			key := importTitleKey(c.postTitle)
 			postID := ids[key]
-			if postID == 0 || ambiguous[key] {
-				continue
-			}
 			at := c.createdAt
 			if at.IsZero() {
-				at = postTimes[key].Add(time.Duration(commentSeq+1) * time.Second)
-				if at.After(now) {
+				if at = postTimes[key].Add(time.Duration(seq+1) * time.Second); at.After(now) {
 					at = now
 				}
 			}
-			commentSeq++
+			seq++
 			authorID, err := r.author(ctx, c.authorEmail, c.authorName)
 			if err != nil {
 				return err
 			}
-			if _, err := q.ImportComment(ctx, db.ImportCommentParams{
-				PostID: postID, AuthorID: authorID, Body: c.body, CreatedAt: at.Unix(),
-			}); err != nil {
+			if _, err := q.ImportComment(ctx, postID, authorID, c.body, at.Unix()); err != nil {
 				return err
 			}
-			if err := q.AddCommentCount(ctx, db.AddCommentCountParams{Delta: 1, ID: postID}); err != nil {
+			if err := q.AddCommentCount(ctx, 1, postID); err != nil {
 				return err
 			}
-			report.Comments++
+			rep.Comments++
 		}
-		report.CategoriesCreated = r.categoriesCreated
-		report.UsersCreated = r.usersCreated
+		rep.CategoriesCreated, rep.UsersCreated = r.categoriesCreated, r.usersCreated
 		return nil
-	})
-	if err != nil {
+	}); err != nil {
 		return nil, err
 	}
-	return report, nil
+	return rep, nil
+}
+
+func (s *Service) ExportCSV(ctx context.Context, admin *User, kind string, w io.Writer) error {
+	if err := requireAdmin(admin); err != nil {
+		return err
+	}
+	cw := csv.NewWriter(w)
+	switch kind {
+	case "ideas":
+		rows, err := s.store.ExportIdeas(ctx)
+		if err != nil {
+			return err
+		}
+		if err := cw.Write([]string{"title", "body", "status", "category", "votes", "author_email", "author_name", "response", "created_at", "url"}); err != nil {
+			return err
+		}
+		for _, r := range rows {
+			u := s.opts.BaseURL + "/p/" + strconv.FormatInt(r.ID, 10) + "-" + Slug(r.Title)
+			if err := cw.Write(safeCells(r.Title, r.Body, r.Status, r.Category, strconv.FormatInt(r.VoteCount, 10),
+				r.AuthorEmail, r.AuthorName, r.Response, unix(r.CreatedAt).Format(time.RFC3339), u)); err != nil {
+				return err
+			}
+		}
+	case "comments":
+		rows, err := s.store.ExportComments(ctx)
+		if err != nil {
+			return err
+		}
+		if err := cw.Write([]string{"post_title", "body", "author_email", "author_name", "created_at"}); err != nil {
+			return err
+		}
+		for _, r := range rows {
+			if err := cw.Write(safeCells(r.PostTitle, r.Body, r.AuthorEmail, r.AuthorName, unix(r.CreatedAt).Format(time.RFC3339))); err != nil {
+				return err
+			}
+		}
+	default:
+		return invalid("invalid_export", "Export ideas or comments.")
+	}
+	cw.Flush()
+	return cw.Error()
+}
+
+func safeCells(cells ...string) []string {
+	for i, c := range cells {
+		if c == "" || !strings.ContainsRune("=+-@\t\r", rune(c[0])) {
+			continue
+		}
+		if c[0] == '-' {
+			if f, err := strconv.ParseFloat(c, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
+				continue
+			}
+		}
+		cells[i] = "'" + c
+	}
+	return cells
 }

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,48 +20,41 @@ import (
 	"wada-feedback/internal/webhook"
 )
 
-// FreeAdminSeats is how many admins the hosted free plan includes.
 const FreeAdminSeats = 3
 
 type Options struct {
-	BaseURL             string
-	SiteName            string
-	AdminEmail          string
-	SessionSecret       string
-	UploadsDir          string
-	Webhook             webhook.Sender
-	WebhookURL          string
-	WebhookSecret       string
-	WebhookAllowPrivate bool
-	StorageQuotaBytes   int64 // 0 = unlimited
-	Plan                string
-	UpgradeURL          string
+	BaseURL, SiteName, AdminEmail, SessionSecret, UploadsDir string
+	Webhook                                                  webhook.Sender
+	WebhookURL, WebhookSecret                                string
+	WebhookAllowPrivate                                      bool
+	StorageQuotaBytes                                        int64
+	Plan, UpgradeURL                                         string
+}
+
+type readCache struct {
+	mu      sync.RWMutex
+	gen     uint64
+	entries map[string]any
 }
 
 type Service struct {
-	store      *store.Store
-	mail       mail.Mailer
-	opts       Options
-	log        *slog.Logger
-	plan       string
-	adminLimit int
-	Now        func() time.Time // overridable in tests
-
-	// site_settings is read on nearly every request (private-board gate, site
-	// name, webhook config). Keep one immutable snapshot, refreshed by writes.
-	settingsMu sync.Mutex
-	settings   map[string]string
-
-	// Bounds aggregate image-decoder memory across concurrent uploads.
-	decodeSem chan struct{}
-	// Serializes the storage-quota check and insert so concurrent uploads
-	// cannot both pass it.
-	uploadMu sync.Mutex
+	store             *store.Store
+	mail              mail.Mailer
+	opts              Options
+	log               *slog.Logger
+	plan              string
+	adminLimit        int
+	Now               func() time.Time
+	settingsMu        sync.RWMutex
+	settingsGen       uint64
+	settings          map[string]string
+	cache             readCache
+	decodeSem         chan struct{}
+	uploadMu          sync.Mutex
 }
 
 func New(st *store.Store, m mail.Mailer, opts Options, log *slog.Logger) *Service {
 	if opts.SessionSecret == "" {
-		// Per-process secret: a public fallback would make unsubscribe tokens forgeable.
 		opts.SessionSecret = newToken()
 	}
 	if opts.UploadsDir == "" {
@@ -76,8 +70,40 @@ func New(st *store.Store, m mail.Mailer, opts Options, log *slog.Logger) *Servic
 	return &Service{store: st, mail: m, opts: opts, log: log, plan: plan, adminLimit: adminLimit, Now: time.Now, decodeSem: make(chan struct{}, 2)}
 }
 
-// detach keeps post-commit side effects (mail, notifications) running when the
-// request is canceled by a client disconnect or the handler timeout.
+// CacheGen returns a write generation counter that advances on every SQLite commit.
+func (s *Service) CacheGen() uint64 { return s.store.WriteGen() }
+
+func cachedGet[T any](s *Service, key string, load func() (T, error)) (T, error) {
+	return cachedGetIf(s, key, func() (T, bool, error) {
+		v, err := load()
+		return v, err == nil, err
+	})
+}
+
+func cachedGetIf[T any](s *Service, key string, load func() (T, bool, error)) (T, error) {
+	gen := s.store.WriteGen()
+	s.cache.mu.RLock()
+	if s.cache.gen == gen && s.cache.entries != nil {
+		if v, ok := s.cache.entries[key]; ok {
+			s.cache.mu.RUnlock()
+			return v.(T), nil
+		}
+	}
+	s.cache.mu.RUnlock()
+	val, save, err := load()
+	if err == nil && save && gen == s.store.WriteGen() {
+		s.cache.mu.Lock()
+		if s.cache.gen != gen || s.cache.entries == nil {
+			s.cache.gen, s.cache.entries = gen, make(map[string]any, 16)
+		}
+		if len(s.cache.entries) < 256 {
+			s.cache.entries[key] = val
+		}
+		s.cache.mu.Unlock()
+	}
+	return val, err
+}
+
 func detach(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 }
@@ -86,23 +112,13 @@ func (s *Service) emitWebhook(ctx context.Context, eventType, postURL, text stri
 	if s.opts.Webhook == nil {
 		return
 	}
-	targetURL, secret := s.webhookConfig(ctx)
-	if targetURL == "" {
-		return
+	if targetURL, secret := s.webhookConfig(ctx); targetURL != "" {
+		_ = s.opts.Webhook.Send(ctx, targetURL, secret, webhook.Event{
+			Type: eventType, SiteName: s.SiteNameCtx(ctx), Timestamp: s.Now().UTC().Format(time.RFC3339),
+			URL: postURL, Text: text, Post: post, Comment: comment,
+		})
 	}
-	ev := webhook.Event{
-		Type:      eventType,
-		SiteName:  s.SiteNameCtx(ctx),
-		Timestamp: s.Now().UTC().Format(time.RFC3339),
-		URL:       postURL,
-		Text:      text,
-		Post:      post,
-		Comment:   comment,
-	}
-	_ = s.opts.Webhook.Send(ctx, targetURL, secret, ev)
 }
-
-// ---- errors ----
 
 type Kind int
 
@@ -116,16 +132,71 @@ const (
 	KindTooLarge
 )
 
-// Error is a typed, user-safe error. Handlers map Kind to an HTTP status.
 type Error struct {
-	Kind    Kind
-	Code    string
-	Message string
+	Kind        Kind
+	Code        string
+	Message     string
 }
 
-func (e *Error) Error() string { return e.Code + ": " + e.Message }
-
+func (e *Error) Error() string             { return e.Code + ": " + e.Message }
 func newErr(k Kind, code, msg string) *Error { return &Error{Kind: k, Code: code, Message: msg} }
+func invalid(code, msg string) *Error      { return newErr(KindInvalid, code, msg) }
+func isNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }
+func orNotFound(err, notFound error) error {
+	if isNoRows(err) {
+		return notFound
+	}
+	return err
+}
+func requireAdmin(u *User) error {
+	if !u.Admin() {
+		return ErrForbidden
+	}
+	return nil
+}
+func requireUser(u *User) error {
+	if u == nil {
+		return ErrUnauthorized
+	}
+	return nil
+}
+func (s *Service) userTx(ctx context.Context, u *User, fn func(*store.Queries) error) error {
+	if err := requireUser(u); err != nil {
+		return err
+	}
+	return s.store.Tx(ctx, fn)
+}
+func (s *Service) adminTx(ctx context.Context, admin *User, fn func(*store.Queries) error) error {
+	if err := requireAdmin(admin); err != nil {
+		return err
+	}
+	return s.store.Tx(ctx, fn)
+}
+
+func mapSlice[A, B any](in []A, fn func(A) B) []B {
+	out := make([]B, len(in))
+	for i, v := range in {
+		out[i] = fn(v)
+	}
+	return out
+}
+
+func uniqueSlug(base, fallback string, exists func(string) (bool, error)) (string, error) {
+	if base == "" {
+		base = fallback
+	}
+	slug := base
+	for suffix := 2; ; suffix++ {
+		ok, err := exists(slug)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return slug, nil
+		}
+		slug = base + "-" + strconv.Itoa(suffix)
+	}
+}
 
 var (
 	ErrUnauthorized       = newErr(KindUnauthorized, "unauthorized", "Please sign in first.")
@@ -134,6 +205,7 @@ var (
 	ErrCommentGone        = newErr(KindNotFound, "comment_not_found", "We couldn't find that comment.")
 	ErrAttachmentNotFound = newErr(KindNotFound, "attachment_not_found", "We couldn't find that image.")
 	ErrCategoryNotFound   = newErr(KindNotFound, "category_not_found", "We couldn't find that category.")
+	ErrCategoryExists     = newErr(KindConflict, "category_exists", "A topic with that name already exists.")
 	ErrStatusNotFound     = newErr(KindNotFound, "status_not_found", "We couldn't find that status.")
 	ErrUserNotFound       = newErr(KindNotFound, "user_not_found", "We couldn't find that user.")
 	ErrStatusExists       = newErr(KindConflict, "status_exists", "A status with that name already exists.")
@@ -158,14 +230,6 @@ var (
 	ErrTooManyPosts       = newErr(KindRateLimited, "too_many_posts", "You've shared a lot of ideas recently. Please try again later.")
 )
 
-func invalid(code, msg string) *Error { return newErr(KindInvalid, code, msg) }
-
-func isNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }
-
-// ---- shared DTOs (encoded as JSON by the HTTP layer) ----
-
-// Status is a status slug. The five defaults use the same slug as their kind,
-// so old board URLs (?status=planned) keep working after custom statuses exist.
 type Status string
 
 const (
@@ -176,8 +240,6 @@ const (
 	StatusDeclined   Status = "declined"
 )
 
-// StatusKind is the fixed behavior behind a status. Admins may rename a status
-// or add another one to a kind, but never move it between kinds.
 type StatusKind string
 
 const (
@@ -189,25 +251,17 @@ const (
 )
 
 func (k StatusKind) Valid() bool {
-	switch k {
-	case KindOpen, KindPlanned, KindInProgress, KindDone, KindDeclined:
-		return true
-	}
-	return false
+	return k == KindOpen || k == KindPlanned || k == KindInProgress || k == KindDone || k == KindDeclined
 }
-
-// Closed posts lock voting and commenting.
 func (k StatusKind) Closed() bool { return k == KindDone || k == KindDeclined }
 
 type User struct {
-	ID      int64  `json:"id"`
-	Email   string `json:"email"`
-	Name    string `json:"name"`
-	IsAdmin bool   `json:"isAdmin"`
-	Notify  bool   `json:"notify"` // receives status-change email
-	Lang    string `json:"lang"`   // "en" or "vi": UI persistence and email language
-
-	// TokenScope is "read" or "write" when the request used an API token, "" for a session.
+	ID         int64  `json:"id"`
+	Email      string `json:"email"`
+	Name       string `json:"name"`
+	IsAdmin    bool   `json:"isAdmin"`
+	Notify     bool   `json:"notify"`
+	Lang       string `json:"lang"`
 	TokenScope string `json:"-"`
 }
 
@@ -219,25 +273,18 @@ type Author struct {
 	IsAdmin bool   `json:"isAdmin,omitempty"`
 }
 
-// ---- helpers ----
-
 func displayName(name string) string {
 	if name == "" {
 		return "Anonymous"
 	}
 	return name
 }
-
 func unix(t int64) time.Time { return time.Unix(t, 0).UTC() }
 
-// cleanText trims, normalizes newlines and strips control characters (except \n and \t).
 func cleanText(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' {
-			return r
-		}
-		if unicode.IsControl(r) {
+		if r != '\n' && r != '\t' && unicode.IsControl(r) {
 			return -1
 		}
 		return r
@@ -245,14 +292,9 @@ func cleanText(s string) string {
 	return strings.TrimSpace(s)
 }
 
-// cleanLine is cleanText for single-line fields: whitespace runs collapse to one space.
-func cleanLine(s string) string {
-	return strings.Join(strings.Fields(cleanText(s)), " ")
-}
+func cleanLine(s string) string { return strings.Join(strings.Fields(cleanText(s)), " ") }
+func runeLen(s string) int      { return utf8.RuneCountInString(s) }
 
-func runeLen(s string) int { return utf8.RuneCountInString(s) }
-
-// Slug makes a cosmetic URL slug from a title ("Dark mode!" -> "dark-mode").
 func Slug(title string) string {
 	var b strings.Builder
 	dash := false

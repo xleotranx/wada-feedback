@@ -1,77 +1,13 @@
-.list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-8);
-}
-
-.entry {
-  padding-bottom: var(--sp-8);
-  border-bottom: 1px solid var(--border);
-}
-
-.entry:last-child {
-  padding-bottom: 0;
-  border-bottom: none;
-}
-
-/* Date and category are one eyebrow above the title, so every entry starts
-   from the same left edge instead of stretching a meta row across the page. */
-.meta {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  flex-wrap: wrap;
-  margin-bottom: var(--sp-2);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  line-height: 1.4;
-  color: var(--muted);
-}
-
-.date {
-  font-variant-numeric: tabular-nums;
-}
-
-.dot {
-  color: var(--subtle);
-}
-
-.category {
-  color: var(--subtle);
-}
-
-/* The page h1 owns the top of the scale; entries are h2-sized so the
-   headline hierarchy stays legible at a glance. */
-.title {
-  overflow-wrap: anywhere;
-}
-
-.title a {
-  color: var(--text);
-  transition: color var(--dur-fast) var(--ease);
-}
-
-/* The title is the entry's only link; underline it on hover so that is obvious. */
-.title a:hover {
-  color: var(--accent);
-}
-
-.response {
-  margin-top: var(--sp-3);
-  color: var(--text);
-  line-height: var(--lh-body);
-}
-
-.adminNote {
-  margin-bottom: var(--sp-4);
-  padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius);
-  background: var(--accent-soft);
-  color: var(--text);
-  font-size: var(--fs-sm);
-}
-
-.adminNote:empty {
-  display: none;
-}
+.list { display: flex; flex-direction: column; gap: var(--sp-8); }
+.entry { padding-bottom: var(--sp-8); border-bottom: 1px solid var(--border); }
+.entry:last-child { padding-bottom: 0; border-bottom: none; }
+.meta { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; margin-bottom: var(--sp-2); font-size: var(--fs-xs); font-weight: 500; line-height: 1.4; color: var(--muted); }
+.date { font-variant-numeric: tabular-nums; }
+.dot { color: var(--subtle); }
+.category { color: var(--subtle); }
+.title { overflow-wrap: anywhere; }
+.title a { color: var(--text); transition: color var(--dur-fast) var(--ease); }
+.title a:hover { color: var(--accent); }
+.response { margin-top: var(--sp-3); color: var(--text); line-height: var(--lh-body); }
+.adminNote { margin-bottom: var(--sp-4); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--accent-border); border-radius: var(--radius); background: var(--accent-soft); color: var(--text); font-size: var(--fs-sm); }
+.adminNote:empty { display: none; }

@@ -1,145 +1,22 @@
-.vote {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  min-width: 52px;
-  min-height: 52px;
-  padding: var(--sp-1) var(--sp-2);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-xs);
-  color: var(--text);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.15;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition:
-    border-color var(--dur-fast) var(--ease),
-    background var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease),
-    transform 80ms var(--ease);
-}
-
-/* List rows: the count is the value, the arrow the affordance; the word
-   "Vote" on every row would out-shout the titles. */
-.compact {
-  position: relative;
-  z-index: 1;
-  width: var(--sp-12);
-  min-width: var(--sp-12);
-  min-height: var(--sp-12);
-  gap: 0;
-  padding: var(--sp-1) 0;
-  font-size: var(--fs-md);
-}
-
-.compact:not(.voted) {
-  background: var(--surface);
-  border-color: var(--border);
-  box-shadow: none;
-}
-
-.compact:not(.voted):hover:not(:disabled) {
-  background: var(--surface-2);
-}
-
-/* Keep the voting column solid on closed rows; the muted count and the status
-   badge carry the "can't vote" meaning. */
-.compact:not(.voted):disabled {
-  border-color: var(--border);
-}
-
-.sm {
-  flex-direction: row;
-  gap: var(--sp-1);
-  min-width: auto;
-  min-height: 28px;
-  padding: 0 var(--sp-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-xs);
-}
-
-.vote:hover:not(:disabled) {
-  border-color: var(--accent-border);
-  background: var(--surface-hover);
-  color: var(--accent);
-}
-
-.vote:active:not(:disabled) {
-  transform: scale(0.96);
-  background: var(--accent-soft);
-}
-
-.vote:disabled {
-  cursor: default;
-  border-color: var(--border);
-  background: var(--surface);
-  color: var(--subtle);
-  box-shadow: none;
-}
-
-.arrow {
-  color: var(--muted);
-  transition:
-    color var(--dur-fast) var(--ease),
-    transform var(--dur-fast) var(--ease);
-}
-
-.vote:hover:not(:disabled) .arrow {
-  color: var(--accent);
-  transform: translateY(-1px);
-}
-
-.vote:disabled .arrow {
-  color: var(--subtle);
-}
-
-.voted,
-.voted:disabled {
-  border-color: var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent);
-  box-shadow: none;
-}
-
-.voted:hover:not(:disabled) {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-}
-
-.voted .arrow {
-  color: var(--accent);
-}
-
-.count {
-  line-height: 1.15;
-}
-
-.label {
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  line-height: 1;
-  color: var(--muted);
-}
-
-.voted .label {
-  color: var(--accent);
-}
-
-.vote:disabled .label {
-  color: var(--subtle);
-}
-
-/* Touch: a 28px vote button beside a link gets misclicked for the wrong action. */
+.vote { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 52px; min-height: 52px; padding: var(--sp-1) var(--sp-2); background: var(--surface-elevated); border: 1px solid var(--border-control); border-radius: var(--radius); box-shadow: var(--shadow-xs); color: var(--text); font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.15; cursor: pointer; flex-shrink: 0; transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform 80ms var(--ease); }
+.compact { position: relative; z-index: 1; width: var(--sp-12); min-width: var(--sp-12); min-height: var(--sp-12); gap: 0; padding: var(--sp-1) 0; font-size: var(--fs-md); }
+.compact:not(.voted) { background: var(--surface); border-color: var(--border); box-shadow: none; }
+.compact:not(.voted):hover:not(:disabled) { background: var(--surface-2); }
+.compact:not(.voted):disabled { border-color: var(--border); }
+.sm { flex-direction: row; gap: var(--sp-1); min-width: auto; min-height: 28px; padding: 0 var(--sp-2); border-radius: var(--radius-sm); font-size: var(--fs-xs); }
+.vote:hover:not(:disabled) { border-color: var(--accent-border); background: var(--surface-hover); color: var(--accent); }
+.vote:active:not(:disabled) { transform: scale(0.96); background: var(--accent-soft); }
+.vote:disabled { cursor: default; border-color: var(--border); background: var(--surface); color: var(--subtle); box-shadow: none; }
+.arrow { color: var(--muted); transition: color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.vote:hover:not(:disabled) .arrow { color: var(--accent); transform: translateY(-1px); }
+.vote:disabled .arrow { color: var(--subtle); }
+.voted, .voted:disabled { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+.voted:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+.voted .arrow { color: var(--accent); }
+.count { line-height: 1.15; }
+.label { font-size: var(--fs-xs); font-weight: 500; line-height: 1; color: var(--muted); }
+.voted .label { color: var(--accent); }
+.vote:disabled .label { color: var(--subtle); }
 @media (max-width: 560px) {
-  .sm {
-    min-height: 44px;
-    padding: 0 var(--sp-3);
-  }
+  .sm { min-height: 44px; padding: 0 var(--sp-3); }
 }

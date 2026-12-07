@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
-
-	"wada-feedback/internal/store/db"
 )
 
 func qcOpen(t *testing.T) *Store {
@@ -63,7 +61,7 @@ func TestQCStatusCountsExcludeMerged(t *testing.T) {
 			t.Fatalf("open post count = %d, want 1 (merged duplicate excluded)", r.PostCount)
 		}
 	}
-	got, err := st.CountStatusPosts(ctx, qcNullString("open"))
+	got, err := st.CountStatusPosts(ctx, "open")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,8 +182,8 @@ func TestQCMigrationsIdempotent(t *testing.T) {
 		if err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
-		if n < 12 {
-			t.Fatalf("open #%d: migrations = %d, want at least 12", i+1, n)
+		if n != 1 {
+			t.Fatalf("open #%d: migrations = %d, want 1", i+1, n)
 		}
 		_ = st.Close()
 	}
@@ -230,10 +228,8 @@ func TestQCConcurrentWrites(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			err := st.Tx(ctx, func(q *db.Queries) error {
-				_, err := q.CreatePost(ctx, db.CreatePostParams{
-					AuthorID: uid, Title: fmt.Sprintf("idea %d", i), Status: "open", StatusKey: qcNullString("open"),
-				})
+			err := st.Tx(ctx, func(q *Queries) error {
+				_, err := q.CreatePost(ctx, uid, sql.NullInt64{}, fmt.Sprintf("idea %d", i), "", "open", "open")
 				return err
 			})
 			if err != nil {
@@ -368,10 +364,8 @@ func TestQCTxRollback(t *testing.T) {
 	ctx := context.Background()
 	uid := qcUser(t, st, "a@example.com")
 	wantErr := fmt.Errorf("boom")
-	err := st.Tx(ctx, func(q *db.Queries) error {
-		if _, err := q.CreatePost(ctx, db.CreatePostParams{
-			AuthorID: uid, Title: "doomed", Status: "open", StatusKey: qcNullString("open"),
-		}); err != nil {
+	err := st.Tx(ctx, func(q *Queries) error {
+		if _, err := q.CreatePost(ctx, uid, sql.NullInt64{}, "doomed", "", "open", "open"); err != nil {
 			return err
 		}
 		return wantErr
@@ -630,14 +624,12 @@ func TestQCRollbackKeepsFTSInSync(t *testing.T) {
 	ctx := context.Background()
 	uid := qcUser(t, st, "a@example.com")
 	wantErr := fmt.Errorf("rollback")
-	err := st.Tx(ctx, func(q *db.Queries) error {
-		id, err := q.CreatePost(ctx, db.CreatePostParams{
-			AuthorID: uid, Title: "rolled back idea", Status: "open", StatusKey: qcNullString("open"),
-		})
+	err := st.Tx(ctx, func(q *Queries) error {
+		id, err := q.CreatePost(ctx, uid, sql.NullInt64{}, "rolled back idea", "", "open", "open")
 		if err != nil {
 			return err
 		}
-		if err := q.UpdatePost(ctx, db.UpdatePostParams{Title: "renamed before rollback", ID: id}); err != nil {
+		if err := q.UpdatePost(ctx, "renamed before rollback", "", sql.NullInt64{}, id); err != nil {
 			return err
 		}
 		return wantErr
@@ -698,10 +690,8 @@ func TestQCTwoStoresWrite(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			st := stores[i%2]
-			err := st.Tx(ctx, func(q *db.Queries) error {
-				_, err := q.CreatePost(ctx, db.CreatePostParams{
-					AuthorID: uid, Title: fmt.Sprintf("shared %d", i), Status: "open", StatusKey: qcNullString("open"),
-				})
+			err := st.Tx(ctx, func(q *Queries) error {
+				_, err := q.CreatePost(ctx, uid, sql.NullInt64{}, fmt.Sprintf("shared %d", i), "", "open", "open")
 				return err
 			})
 			if err != nil {

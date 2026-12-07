@@ -1,120 +1,17 @@
-.wrap {
-  max-width: 580px;
-}
-
-.formCard {
-  padding: var(--sp-6);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-card);
-}
-
-.similar {
-  padding: var(--sp-3) var(--sp-4);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font-size: var(--fs-sm);
-}
-
-.heading {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  line-height: 1.4;
-  margin-bottom: var(--sp-2);
-}
-
-.headingIcon {
-  color: var(--accent);
-  flex-shrink: 0;
-}
-
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  padding: var(--sp-2) 0;
-  border-top: 1px solid var(--border);
-}
-
-.itemMain {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 0;
-}
-
-.votes {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: 0 var(--sp-2);
-  border-radius: var(--radius-xs);
-  background: var(--surface-elevated);
-  border: 1px solid var(--border);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  line-height: var(--lh-body);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-
-.itemLink {
-  color: var(--text);
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.itemLink:hover {
-  color: var(--accent);
-}
-
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--sp-3);
-  padding-top: var(--sp-1);
-}
-
-.draftBanner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-border);
-  border-radius: var(--radius);
-  font-size: var(--fs-sm);
-}
-
-.guestBox {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  padding-top: var(--sp-4);
-  border-top: 1px solid var(--border);
-}
-
+.wrap { max-width: 580px; }
+.formCard { padding: var(--sp-6); background: var(--surface-elevated); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
+.similar { padding: var(--sp-3) var(--sp-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); font-size: var(--fs-sm); }
+.heading { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-xs); font-weight: 500; line-height: 1.4; margin-bottom: var(--sp-2); }
+.headingIcon { color: var(--accent); flex-shrink: 0; }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.item { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--border); }
+.itemMain { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.votes { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); border-radius: var(--radius-xs); background: var(--surface-elevated); border: 1px solid var(--border); font-size: var(--fs-xs); font-weight: 600; line-height: var(--lh-body); color: var(--muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.itemLink { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.itemLink:hover { color: var(--accent); }
+.actions { display: flex; justify-content: flex-end; gap: var(--sp-3); padding-top: var(--sp-1); }
+.draftBanner { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: var(--radius); font-size: var(--fs-sm); }
+.guestBox { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-4); border-top: 1px solid var(--border); }
 @media (max-width: 560px) {
-  .formCard {
-    padding: var(--sp-4);
-  }
+  .formCard { padding: var(--sp-4); }
 }

@@ -10,10 +10,8 @@ import (
 	"time"
 
 	"wada-feedback/internal/store"
-	"wada-feedback/internal/store/db"
 )
 
-// seed fills an empty database with demo data: `go run ./cmd/server seed`.
 func seed(ctx context.Context, st *store.Store) error {
 	env := strings.ToLower(strings.TrimSpace(os.Getenv("ENV")))
 	if env == "" {
@@ -22,7 +20,6 @@ func seed(ctx context.Context, st *store.Store) error {
 	return seedEnv(ctx, st, env)
 }
 
-// seedEnv carries the already-normalized environment from config.Load.
 func seedEnv(ctx context.Context, st *store.Store, env string) error {
 	if env == "prod" {
 		return errors.New("refusing to seed demo data when ENV=prod")
@@ -50,22 +47,19 @@ func seedEnv(ctx context.Context, st *store.Store, env string) error {
 		{"Bring back the old dashboard", "", "declined", "Thanks for the feedback. We're keeping the new dashboard, but we've added a compact view based on your comments.", 1, nil},
 		{"Keyboard shortcuts for common actions", "Power users would love shortcuts like N for new and / for search.", "open", "", 1, nil},
 	}
-	// One transaction so a failure halfway leaves no demo users or posts behind.
-	err := st.Tx(ctx, func(q *db.Queries) error {
+	if err := st.Tx(ctx, func(q *store.Queries) error {
 		users := make([]int64, len(names))
 		for i, name := range names {
 			email := fmt.Sprintf("demo%d@example.com", i+1)
 			u, err := q.GetUserByEmail(ctx, email)
 			if errors.Is(err, sql.ErrNoRows) {
-				u, err = q.CreateUser(ctx, db.CreateUserParams{Email: email, Role: "member", Lang: "en"})
-				if err != nil {
-					return err
-				}
-			} else if err != nil {
+				u, err = q.CreateUser(ctx, email, "member", "en")
+			}
+			if err != nil {
 				return err
 			}
 			if u.Name == "" {
-				if u, err = q.UpdateUserName(ctx, db.UpdateUserNameParams{Name: name, ID: u.ID}); err != nil {
+				if u, err = q.UpdateUserName(ctx, name, u.ID); err != nil {
 					return err
 				}
 			}
@@ -91,53 +85,39 @@ func seedEnv(ctx context.Context, st *store.Store, env string) error {
 		}
 		now := time.Now()
 		for i, p := range posts {
-			author := users[i%len(users)]
-			key := statusKey[p.status]
+			author, key := users[i%len(users)], statusKey[p.status]
 			if key == "" {
 				key = p.status
 			}
 			createdAt := now.Add(-time.Duration(len(posts)-i) * 24 * time.Hour).Unix()
-			id, err := q.ImportPost(ctx, db.ImportPostParams{
-				AuthorID: author, CategoryID: ideaCatID,
-				Title: p.title, Body: p.body,
-				Status: p.status, StatusKey: sql.NullString{String: key, Valid: true},
-				Response: p.response, VoteCount: int64(p.votes),
-				CreatedAt: createdAt, UpdatedAt: createdAt,
-			})
+			id, err := q.ImportPost(ctx, author, ideaCatID, p.title, p.body, p.status, key, p.response, sql.NullInt64{}, int64(p.votes), createdAt, createdAt)
 			if err != nil {
 				return err
 			}
 			for v := 0; v < p.votes && v < len(users); v++ {
-				if _, err := q.InsertVote(ctx, db.InsertVoteParams{PostID: id, UserID: users[(i+v)%len(users)]}); err != nil {
+				if _, err := q.InsertVote(ctx, id, users[(i+v)%len(users)]); err != nil {
 					return err
 				}
 			}
-			// Spread comments across the days after the post, never past "now",
-			// so the demo doesn't show every reply as "just now".
 			for j, c := range p.comments {
-				at := createdAt + int64(j+1)*int64((7*time.Hour)/time.Second)
-				if at > now.Unix() {
-					at = now.Unix()
-				}
-				if _, err := q.ImportComment(ctx, db.ImportCommentParams{PostID: id, AuthorID: users[(i+j+1)%len(users)], Body: c, CreatedAt: at}); err != nil {
+				at := min(createdAt+int64(j+1)*int64((7*time.Hour)/time.Second), now.Unix())
+				if _, err := q.ImportComment(ctx, id, users[(i+j+1)%len(users)], c, at); err != nil {
 					return err
 				}
 			}
-			// Shipped ideas with a response appear on "What's new", like a real board.
 			if p.status == "done" && p.response != "" {
-				if err := q.PublishPostChangelog(ctx, db.PublishPostChangelogParams{ChangelogPublishedAt: sql.NullInt64{Int64: createdAt + 86400, Valid: true}, ID: id}); err != nil {
+				if err := q.PublishPostChangelog(ctx, createdAt+86400, id); err != nil {
 					return err
 				}
 			}
 			if len(p.comments) > 0 {
-				if err := q.AddCommentCount(ctx, db.AddCommentCountParams{Delta: int64(len(p.comments)), ID: id}); err != nil {
+				if err := q.AddCommentCount(ctx, int64(len(p.comments)), id); err != nil {
 					return err
 				}
 			}
 		}
 		return nil
-	})
-	if err != nil {
+	}); err != nil {
 		return err
 	}
 	fmt.Printf("seeded %d users and %d posts\n", len(names), len(posts))

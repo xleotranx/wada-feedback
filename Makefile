@@ -1,4 +1,4 @@
-.PHONY: dev build test gen seed clean check check-gen
+.PHONY: dev build test seed clean check
 
 # Run the Go API on :8080 and the Vite dev server on :5173 (proxies /api → :8080).
 dev:
@@ -13,10 +13,6 @@ build:
 	touch web/dist/.gitkeep
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/feedback ./cmd/server
 
-# Regenerate sqlc queries (uses isolated tools/go.mod to keep root go.mod lean).
-gen:
-	go tool -modfile=tools/go.mod sqlc generate
-
 # Run backend and frontend test suites.
 test:
 	mkdir -p web/dist && touch web/dist/.gitkeep
@@ -24,13 +20,7 @@ test:
 	cd web && npm run typecheck && npm test
 	./deploy/provision_test.sh
 
-# Regenerate sqlc and fail if the committed output is stale.
-check-gen:
-	$(MAKE) gen
-	git diff --exit-code -- internal/store/db
-
-# What CI runs: tests plus generated-code drift.
-check: test check-gen
+check: test
 
 # Seed demo posts into DATABASE_PATH (default: feedback.db) if empty.
 seed:

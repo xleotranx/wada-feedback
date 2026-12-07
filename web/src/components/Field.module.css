@@ -1,69 +1,10 @@
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-}
-
-/* Labels support the value; they never compete with it. */
-.label {
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--muted);
-  line-height: 1.4;
-}
-
-.control {
-  width: 100%;
-  padding: var(--sp-2) var(--sp-3);
-  min-height: 40px;
-  background: var(--surface-elevated);
-  border: 1px solid var(--border-control);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-xs);
-  color: var(--text);
-  font-size: var(--fs-md);
-  transition:
-    border-color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease),
-    background var(--dur-fast) var(--ease);
-}
-
-.control:hover {
-  border-color: var(--border-hover);
-}
-
-.control:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: var(--ring);
-}
-
-.control::placeholder {
-  color: var(--subtle);
-  opacity: 1;
-}
-
-textarea.control {
-  min-height: 120px;
-  resize: vertical;
-  line-height: var(--lh-body);
-  padding-block: var(--sp-3);
-}
-
-.meta {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  font-size: var(--fs-xs);
-  color: var(--muted);
-}
-
-.invalid,
-.invalid:hover {
-  border-color: var(--danger);
-}
-
-.invalid:focus-visible {
-  border-color: var(--danger);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 20%, transparent);
-}
+.field { display: flex; flex-direction: column; gap: var(--sp-2); }
+.label { font-size: var(--fs-sm); font-weight: 500; color: var(--muted); line-height: 1.4; }
+.control { width: 100%; padding: var(--sp-2) var(--sp-3); min-height: 40px; background: var(--surface-elevated); border: 1px solid var(--border-control); border-radius: var(--radius); box-shadow: var(--shadow-xs); color: var(--text); font-size: var(--fs-md); transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
+.control:hover { border-color: var(--border-hover); }
+.control:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
+.control::placeholder { color: var(--subtle); opacity: 1; }
+textarea.control { min-height: 120px; resize: vertical; line-height: var(--lh-body); padding-block: var(--sp-3); }
+.meta { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-xs); color: var(--muted); }
+.invalid, .invalid:hover { border-color: var(--danger); }
+.invalid:focus-visible { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 20%, transparent); }

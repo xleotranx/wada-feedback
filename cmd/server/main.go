@@ -29,8 +29,6 @@ func main() {
 	}
 }
 
-// ensureUploadsDir fails at startup, not on the first upload, when the image
-// directory is missing or read-only.
 func ensureUploadsDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("UPLOADS_DIR: %w", err)
@@ -50,7 +48,6 @@ func run() error {
 	if err != nil {
 		return err
 	}
-
 	var handler slog.Handler = slog.NewJSONHandler(os.Stdout, nil)
 	if cfg.IsDev() {
 		handler = slog.NewTextHandler(os.Stdout, nil)
@@ -59,7 +56,7 @@ func run() error {
 	slog.SetDefault(log)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop() // covers early returns; shutdown cancels explicitly before closing the DB
+	defer stop()
 
 	st, err := store.Open(ctx, cfg.DatabasePath)
 	if err != nil {
@@ -69,15 +66,12 @@ func run() error {
 
 	var delivery mail.Mailer = mail.Console{Log: log}
 	if cfg.SMTPURL != "" {
-		smtp, err := mail.NewSMTP(cfg.SMTPURL)
-		if err != nil {
+		if delivery, err = mail.NewSMTP(cfg.SMTPURL); err != nil {
 			return err
 		}
-		delivery = smtp
 	}
 	mailer := mail.NewOutbox(st.DB, delivery, log)
 	defer mailer.Close()
-
 	wh := webhook.NewAsync(webhook.NewHTTP(cfg.WebhookAllowPrivate), log)
 	defer wh.Close()
 
@@ -85,88 +79,52 @@ func run() error {
 	if uploadsDir == "" && cfg.DatabasePath != ":memory:" {
 		uploadsDir = filepath.Join(filepath.Dir(cfg.DatabasePath), "uploads")
 	}
-
 	svc := service.New(st, mailer, service.Options{
-		BaseURL:             cfg.BaseURL,
-		SiteName:            cfg.SiteName,
-		AdminEmail:          cfg.AdminEmail,
-		SessionSecret:       cfg.SessionSecret,
-		UploadsDir:          uploadsDir,
-		Webhook:             wh,
-		WebhookURL:          cfg.WebhookURL,
-		WebhookSecret:       cfg.WebhookSecret,
-		WebhookAllowPrivate: cfg.WebhookAllowPrivate,
-		StorageQuotaBytes:   cfg.StorageQuotaMB << 20,
-		Plan:                cfg.Plan,
-		UpgradeURL:          cfg.UpgradeURL,
+		BaseURL: cfg.BaseURL, SiteName: cfg.SiteName, AdminEmail: cfg.AdminEmail, SessionSecret: cfg.SessionSecret,
+		UploadsDir: uploadsDir, Webhook: wh, WebhookURL: cfg.WebhookURL, WebhookSecret: cfg.WebhookSecret,
+		WebhookAllowPrivate: cfg.WebhookAllowPrivate, StorageQuotaBytes: cfg.StorageQuotaMB << 20, Plan: cfg.Plan, UpgradeURL: cfg.UpgradeURL,
 	}, log)
 
 	if len(os.Args) > 1 && os.Args[1] == "seed" {
 		return seedEnv(ctx, st, cfg.Env)
 	}
-
 	if uploadsDir != "" {
 		if err := ensureUploadsDir(uploadsDir); err != nil {
 			return err
 		}
 	}
-
 	router := httpapi.NewRouter(httpapi.Options{
-		Service:      svc,
-		DB:           st.DB,
-		Log:          log,
-		SecureCookie: strings.HasPrefix(strings.ToLower(cfg.BaseURL), "https://"),
-		Static:       web.Dist(),
-		RateLimit:    true,
-		TrustProxy:   cfg.TrustProxy,
+		Service: svc, DB: st.DB, Log: log, Static: web.Dist(), RateLimit: true,
+		SecureCookie: strings.HasPrefix(strings.ToLower(cfg.BaseURL), "https://"), TrustProxy: cfg.TrustProxy,
 	})
-
 	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           router,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       60 * time.Second,
-		WriteTimeout:      120 * time.Second,
-		IdleTimeout:       120 * time.Second,
+		Addr: cfg.Addr, Handler: router, ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout: 60 * time.Second, WriteTimeout: 120 * time.Second, IdleTimeout: 120 * time.Second,
 	}
 
-	// Housekeeping: drop expired sessions and login tokens every hour.
-	cleanupDone := make(chan struct{})
+	cleanupDone, digestDone := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(cleanupDone)
-		t := time.NewTicker(time.Hour)
-		defer t.Stop()
-		for {
+		for t := time.NewTicker(time.Hour); ; {
 			if err := svc.Cleanup(ctx); err != nil && ctx.Err() == nil {
 				log.Error("cleanup", "err", err)
 			}
 			select {
 			case <-ctx.Done():
+				t.Stop()
 				return
 			case <-t.C:
 			}
 		}
 	}()
-	// Weekly admin summary email, when turned on in workspace settings.
-	digestDone := make(chan struct{})
-	go func() {
-		defer close(digestDone)
-		svc.RunDigests(ctx)
-	}()
-	// Cancel background work and wait for it before the deferred DB close runs,
-	// so a failed startup or shutdown never races the background goroutines.
-	defer func() {
-		stop()
-		<-cleanupDone
-		<-digestDone
-	}()
+	go func() { defer close(digestDone); svc.RunDigests(ctx) }()
+	defer func() { stop(); <-cleanupDone; <-digestDone }()
 
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("listening", "addr", cfg.Addr, "env", cfg.Env, "base_url", cfg.BaseURL)
 		errc <- srv.ListenAndServe()
 	}()
-
 	select {
 	case err := <-errc:
 		if !errors.Is(err, http.ErrServerClosed) {
@@ -174,11 +132,9 @@ func run() error {
 		}
 	case <-ctx.Done():
 		log.Info("shutting down")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := srv.Shutdown(shutdownCtx); err != nil {
-			return err
-		}
+		return srv.Shutdown(sctx)
 	}
 	return nil
 }

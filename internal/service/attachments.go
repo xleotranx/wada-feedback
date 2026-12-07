@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"database/sql"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
@@ -15,20 +15,29 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
-	"wada-feedback/internal/store/db"
+	"wada-feedback/internal/store"
 )
 
 const (
-	MaxUploadBytes        = 5 << 20 // 5 MB
+	MaxUploadBytes        = 5 << 20
 	maxImageDim           = 1600
 	maxDecodeDim          = 10000
-	maxDecodePixels       = 16_000_000 // bounds decoded memory (~64 MB RGBA, ~128 MB 16-bit)
+	maxDecodePixels       = 16_000_000
 	maxPostAttachments    = 3
 	maxCommentAttachments = 2
 	orphanAttachmentTTL   = 24 * time.Hour
+
+	settingAccentColor = "accent_color"
+	settingLogoPNG     = "logo_png"
+	settingLogoVersion = "logo_version"
+	maxLogoUploadBytes = 2 << 20
+	maxLogoDim         = 512
+	maxLogoStoredBytes = 512 << 10
 )
 
 type Attachment struct {
@@ -40,91 +49,76 @@ type Attachment struct {
 	Size   int64  `json:"size"`
 }
 
-func toAttachment(a db.Attachment) Attachment {
-	return Attachment{
-		ID: a.ID,
-		// The filename version makes the URL immutable even when SQLite reuses
-		// a deleted attachment's rowid for the next upload.
-		URL:    fmt.Sprintf("/api/attachments/%d?v=%s", a.ID, a.Filename),
-		Mime:   a.Mime,
-		Width:  a.Width,
-		Height: a.Height,
-		Size:   a.SizeBytes,
-	}
+func toAttachment(a store.Attachment) Attachment {
+	return Attachment{ID: a.ID, URL: fmt.Sprintf("/api/attachments/%d?v=%s", a.ID, a.Filename), Mime: a.Mime, Width: a.Width, Height: a.Height, Size: a.SizeBytes}
 }
 
-func toAttachments(rows []db.Attachment) []Attachment {
+func toAttachments(rows []store.Attachment) []Attachment {
 	if len(rows) == 0 {
 		return nil
 	}
-	out := make([]Attachment, len(rows))
-	for i, r := range rows {
-		out[i] = toAttachment(r)
-	}
-	return out
+	return mapSlice(rows, toAttachment)
 }
 
-// UploadAttachment validates, resizes, strips metadata by re-encoding, and persists an uploaded image.
-func (s *Service) UploadAttachment(ctx context.Context, u *User, origName string, raw []byte) (*Attachment, error) {
-	if u == nil {
-		return nil, ErrUnauthorized
-	}
-	if len(raw) == 0 || len(raw) > MaxUploadBytes {
-		return nil, invalid("file_too_large", "Images must be under 5 MB.")
+func safeBaseName(fn string) (string, bool) {
+	c := filepath.Base(fn)
+	return c, fn != "" && c != "." && c != ".." && !strings.Contains(c, string(filepath.Separator))
+}
+
+func (s *Service) decodeAndResize(raw []byte, maxBytes, maxDim int, tooLargeMsg string) (image.Image, string, error) {
+	if len(raw) == 0 || len(raw) > maxBytes {
+		return nil, "", invalid("file_too_large", tooLargeMsg)
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
 	if err != nil || (format != "png" && format != "jpeg" && format != "gif") {
-		return nil, invalid("invalid_image", "Please upload a PNG, JPEG, or GIF image.")
+		return nil, "", invalid("invalid_image", "Please upload a PNG, JPEG, or GIF image.")
 	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxDecodeDim || cfg.Height > maxDecodeDim ||
-		int64(cfg.Width)*int64(cfg.Height) > maxDecodePixels {
-		return nil, invalid("image_too_large", "Image dimensions are too large.")
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxDecodeDim || cfg.Height > maxDecodeDim || int64(cfg.Width)*int64(cfg.Height) > maxDecodePixels {
+		return nil, "", invalid("image_too_large", "Image dimensions are too large.")
 	}
-	// Decode one of a few large images at a time; the pixel cap bounds one
-	// request, not aggregate memory.
 	s.decodeSem <- struct{}{}
 	defer func() { <-s.decodeSem }()
 	img, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
-		return nil, invalid("invalid_image", "We couldn't read that image file.")
+		return nil, "", invalid("invalid_image", "We couldn't read that image file.")
 	}
-
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
-	if w > maxImageDim || h > maxImageDim {
+	if w > maxDim || h > maxDim {
 		if w >= h {
-			h = max(1, h*maxImageDim/w)
-			w = maxImageDim
+			h, w = max(1, h*maxDim/w), maxDim
 		} else {
-			w = max(1, w*maxImageDim/h)
-			h = maxImageDim
+			w, h = max(1, w*maxDim/h), maxDim
 		}
 		img = resizeBilinear(img, w, h)
 	}
-	// Go's JPEG decoder ignores EXIF orientation, and re-encoding drops the tag,
-	// so rotate now or phone photos arrive sideways with no way to fix them.
 	if format == "jpeg" {
 		if o := jpegOrientation(raw); o > 1 {
 			img = applyOrientation(img, o)
-			b = img.Bounds()
-			w, h = b.Dx(), b.Dy()
 		}
 	}
+	return img, format, nil
+}
 
+func (s *Service) UploadAttachment(ctx context.Context, u *User, origName string, raw []byte) (*Attachment, error) {
+	if err := requireUser(u); err != nil {
+		return nil, err
+	}
+	img, format, err := s.decodeAndResize(raw, MaxUploadBytes, maxImageDim, "Images must be under 5 MB.")
+	if err != nil {
+		return nil, err
+	}
+	b := img.Bounds()
 	var buf bytes.Buffer
-	var mimeType, ext string
+	mimeType, ext := "image/jpeg", ".jpg"
 	if format == "png" {
-		if err := png.Encode(&buf, img); err != nil {
-			return nil, err
-		}
-		mimeType, ext = "image/png", ".png"
+		err, mimeType, ext = png.Encode(&buf, img), "image/png", ".png"
 	} else {
-		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {
-			return nil, err
-		}
-		mimeType, ext = "image/jpeg", ".jpg"
+		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85})
 	}
-
+	if err != nil {
+		return nil, err
+	}
 	release, err := s.reserveUpload(ctx, int64(buf.Len()))
 	if err != nil {
 		return nil, err
@@ -140,29 +134,19 @@ func (s *Service) UploadAttachment(ctx context.Context, u *User, origName string
 		return nil, err
 	}
 	dst := filepath.Join(s.opts.UploadsDir, filename)
-	tmp := dst + ".tmp"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o640); err != nil {
-		_ = os.Remove(tmp) // a partial write (e.g. disk full) must not linger
+	if err := os.WriteFile(dst+".tmp", buf.Bytes(), 0o640); err != nil {
+		_ = os.Remove(dst + ".tmp")
 		return nil, err
 	}
-	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.Remove(tmp)
+	if err := os.Rename(dst+".tmp", dst); err != nil {
+		_ = os.Remove(dst + ".tmp")
 		return nil, err
 	}
-
 	origName = cleanLine(filepath.Base(origName))
 	if runeLen(origName) > 120 {
 		origName = string([]rune(origName)[:120])
 	}
-	row, err := s.store.CreateAttachment(ctx, db.CreateAttachmentParams{
-		UploaderID: u.ID,
-		Filename:   filename,
-		OrigName:   origName,
-		Mime:       mimeType,
-		SizeBytes:  int64(buf.Len()),
-		Width:      int64(w),
-		Height:     int64(h),
-	})
+	row, err := s.store.CreateAttachment(ctx, u.ID, filename, origName, mimeType, int64(buf.Len()), int64(b.Dx()), int64(b.Dy()))
 	if err != nil {
 		_ = os.Remove(dst)
 		return nil, err
@@ -171,7 +155,6 @@ func (s *Service) UploadAttachment(ctx context.Context, u *User, origName string
 	return &att, nil
 }
 
-// OpenAttachment returns attachment metadata and disk path if visible to viewer.
 func (s *Service) OpenAttachment(ctx context.Context, viewer *User, id int64) (Attachment, string, error) {
 	if viewer == nil && s.IsPrivateBoard(ctx) {
 		return Attachment{}, "", ErrUnauthorized
@@ -179,58 +162,49 @@ func (s *Service) OpenAttachment(ctx context.Context, viewer *User, id int64) (A
 	row, err := s.store.GetAttachment(ctx, id)
 	if isNoRows(err) {
 		return Attachment{}, "", ErrAttachmentNotFound
-	}
-	if err != nil {
+	} else if err != nil {
 		return Attachment{}, "", err
 	}
-	if !row.PostID.Valid && !row.CommentID.Valid {
-		// Unattached draft images are visible only to their uploader (or admins).
-		if viewer == nil || (viewer.ID != row.UploaderID && !viewer.Admin()) {
-			return Attachment{}, "", ErrAttachmentNotFound
-		}
+	if !row.PostID.Valid && !row.CommentID.Valid && (viewer == nil || (viewer.ID != row.UploaderID && !viewer.Admin())) {
+		return Attachment{}, "", ErrAttachmentNotFound
 	}
-	clean := filepath.Base(row.Filename)
-	if clean == "." || clean == ".." || strings.Contains(clean, string(filepath.Separator)) {
+	clean, ok := safeBaseName(row.Filename)
+	if !ok {
 		return Attachment{}, "", ErrAttachmentNotFound
 	}
 	return toAttachment(row), filepath.Join(s.opts.UploadsDir, clean), nil
 }
 
-// DeleteAttachment removes an unattached image (uploader/admin) or attached image (admin, or post author while open).
 func (s *Service) DeleteAttachment(ctx context.Context, u *User, id int64) error {
-	if u == nil {
-		return ErrUnauthorized
+	if err := requireUser(u); err != nil {
+		return err
 	}
 	var filename string
-	err := s.store.Tx(ctx, func(q *db.Queries) error {
+	if err := s.store.Tx(ctx, func(q *store.Queries) error {
 		row, err := q.GetAttachment(ctx, id)
 		if isNoRows(err) {
 			return ErrAttachmentNotFound
-		}
-		if err != nil {
+		} else if err != nil {
 			return err
 		}
-		if !u.Admin() {
-			if row.UploaderID != u.ID {
-				return ErrForbidden
+		if !u.Admin() && (row.UploaderID != u.ID || row.CommentID.Valid) {
+			return ErrForbidden
+		}
+		if row.PostID.Valid {
+			meta, err := q.GetPostMeta(ctx, row.PostID.Int64)
+			if err != nil {
+				return err
 			}
-			if row.CommentID.Valid {
-				return ErrForbidden
+			if meta.MergedIntoID.Valid {
+				return ErrPostMerged
 			}
-			if row.PostID.Valid {
-				meta, err := q.GetPostMeta(ctx, row.PostID.Int64)
-				if err != nil {
-					return err
-				}
-				if meta.AuthorID != u.ID || StatusKind(meta.Status) != KindOpen {
-					return ErrNotEditable
-				}
+			if !u.Admin() && (meta.AuthorID != u.ID || StatusKind(meta.Status) != KindOpen) {
+				return ErrNotEditable
 			}
 		}
 		filename = row.Filename
 		return q.DeleteAttachment(ctx, id)
-	})
-	if err != nil {
+	}); err != nil {
 		return err
 	}
 	s.removeFiles([]string{filename})
@@ -242,49 +216,37 @@ func (s *Service) removeFiles(filenames []string) {
 		if fn == "" {
 			continue
 		}
-		clean := filepath.Base(fn)
-		if clean == "." || clean == ".." || strings.Contains(clean, string(filepath.Separator)) {
+		clean, ok := safeBaseName(fn)
+		if !ok {
 			s.log.Warn("skip unsafe attachment filename", "file", fn)
 			continue
 		}
-		p := filepath.Join(s.opts.UploadsDir, clean)
-		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		if err := os.Remove(filepath.Join(s.opts.UploadsDir, clean)); err != nil && !os.IsNotExist(err) {
 			s.log.Warn("remove attachment file", "file", fn, "err", err)
 		}
 	}
 }
 
 func (s *Service) cleanupOrphanAttachments(ctx context.Context) error {
-	cutoff := s.Now().Add(-orphanAttachmentTTL).Unix()
-	rows, err := s.store.ListOrphanAttachmentsBefore(ctx, cutoff)
+	rows, err := s.store.ListOrphanAttachmentsBefore(ctx, s.Now().Add(-orphanAttachmentTTL).Unix())
 	if err != nil {
 		return err
 	}
 	for _, r := range rows {
-		// The scan above and this delete are not one transaction: the image may
-		// have been attached to a post or comment in between. Only delete the
-		// row (and file) if it is still an orphan.
-		n, err := s.store.DeleteOrphanAttachment(ctx, r.ID)
-		if err != nil {
+		if n, err := s.store.DeleteOrphanAttachment(ctx, r.ID); err != nil {
 			return err
+		} else if n > 0 {
+			s.removeFiles([]string{r.Filename})
 		}
-		if n == 0 {
-			continue
-		}
-		s.removeFiles([]string{r.Filename})
 	}
 	return nil
 }
 
-// cleanupOrphanFiles removes files left by a crash between rename and insert,
-// and stale temp files from failed writes. Only files older than the orphan TTL
-// are touched, so an upload in flight is never deleted.
 func (s *Service) cleanupOrphanFiles(ctx context.Context) error {
 	entries, err := os.ReadDir(s.opts.UploadsDir)
 	if os.IsNotExist(err) {
 		return nil
-	}
-	if err != nil {
+	} else if err != nil {
 		return err
 	}
 	rows, err := s.store.ListAttachmentFilenames(ctx)
@@ -296,30 +258,21 @@ func (s *Service) cleanupOrphanFiles(ctx context.Context) error {
 		known[name] = struct{}{}
 	}
 	cutoff := s.Now().Add(-orphanAttachmentTTL)
-	for _, entry := range entries {
-		if entry.IsDir() {
+	for _, e := range entries {
+		if e.IsDir() {
 			continue
 		}
-		name := entry.Name()
-		if _, ok := known[name]; ok {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-		if info.ModTime().After(cutoff) {
-			continue
-		}
-		if err := os.Remove(filepath.Join(s.opts.UploadsDir, name)); err != nil && !os.IsNotExist(err) {
-			s.log.Warn("remove orphan upload", "file", name, "err", err)
+		if _, ok := known[e.Name()]; !ok {
+			if info, err := e.Info(); err == nil && !info.ModTime().After(cutoff) {
+				if err := os.Remove(filepath.Join(s.opts.UploadsDir, e.Name())); err != nil && !os.IsNotExist(err) {
+					s.log.Warn("remove orphan upload", "file", e.Name(), "err", err)
+				}
+			}
 		}
 	}
 	return nil
 }
 
-// reserveUpload holds the upload lock across the quota check, file write, and
-// insert, so two requests cannot both fit under the cap.
 func (s *Service) reserveUpload(ctx context.Context, size int64) (func(), error) {
 	if s.opts.StorageQuotaBytes <= 0 {
 		return func() {}, nil
@@ -330,9 +283,7 @@ func (s *Service) reserveUpload(ctx context.Context, size int64) (func(), error)
 		s.uploadMu.Unlock()
 		return nil, err
 	}
-	// Stop at 90% so the admin has room to clean up before the disk fills.
-	limit := s.opts.StorageQuotaBytes - s.opts.StorageQuotaBytes/10
-	if used+size > limit {
+	if used+size > s.opts.StorageQuotaBytes-s.opts.StorageQuotaBytes/10 {
 		s.uploadMu.Unlock()
 		return nil, newErr(KindTooLarge, "storage_full", "Image storage is almost full. Ask an admin to free space.")
 	}
@@ -346,109 +297,205 @@ func dedupeIDs(ids []int64) []int64 {
 	seen := make(map[int64]struct{}, len(ids))
 	out := make([]int64, 0, len(ids))
 	for _, id := range ids {
-		if id <= 0 {
-			continue
+		if _, ok := seen[id]; id > 0 && !ok {
+			seen[id], out = struct{}{}, append(out, id)
 		}
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		out = append(out, id)
 	}
 	return out
 }
 
-func attachIDsToPost(ctx context.Context, q *db.Queries, postID, uploaderID int64, ids []int64) error {
+func attachIDsToPost(ctx context.Context, q *store.Queries, postID, uploaderID int64, ids []int64) error {
 	ids = dedupeIDs(ids)
 	if len(ids) > maxPostAttachments {
 		return invalid("too_many_images", fmt.Sprintf("You can attach up to %d images per idea.", maxPostAttachments))
 	}
 	for _, aid := range ids {
-		n, err := q.AttachToPost(ctx, db.AttachToPostParams{
-			PostID:     sql.NullInt64{Int64: postID, Valid: true},
-			ID:         aid,
-			UploaderID: uploaderID,
-		})
-		if err != nil {
+		if n, err := q.AttachToPost(ctx, postID, aid, uploaderID); err != nil {
 			return err
-		}
-		if n == 0 {
+		} else if n == 0 {
 			return invalid("invalid_attachment", "One of the uploaded images is no longer available.")
 		}
 	}
 	return nil
 }
 
-// resizeBilinear scales src to w x h using pure Go stdlib.
-func resizeBilinear(src image.Image, w, h int) *image.NRGBA {
-	sb := src.Bounds()
-	sw, sh := sb.Dx(), sb.Dy()
-	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
-	if sw <= 1 || sh <= 1 {
-		c := color.NRGBAModel.Convert(src.At(sb.Min.X, sb.Min.Y)).(color.NRGBA)
-		for y := range h {
-			for x := range w {
-				dst.SetNRGBA(x, y, c)
+var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+func normalizeAccent(v string) (string, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "", nil
+	}
+	if !hexColor.MatchString(v) {
+		return "", invalid("invalid_setting", "Accent colour must look like #4f46e5.")
+	}
+	return strings.ToLower(v), nil
+}
+
+func (s *Service) logoURL(m map[string]string) string {
+	if m[settingLogoPNG] == "" {
+		return ""
+	}
+	return "/api/site/logo?v=" + m[settingLogoVersion]
+}
+
+func (s *Service) SetLogo(ctx context.Context, admin *User, raw []byte) (*AdminSettings, error) {
+	if err := requireAdmin(admin); err != nil {
+		return nil, err
+	}
+	img, _, err := s.decodeAndResize(raw, maxLogoUploadBytes, maxLogoDim, "Logos must be under 2 MB.")
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	if buf.Len() > maxLogoStoredBytes {
+		return nil, invalid("image_too_large", "That logo is too detailed; try a simpler or smaller image.")
+	}
+	if err := s.setBrandingKeys(ctx, map[string]string{
+		settingLogoPNG: base64.StdEncoding.EncodeToString(buf.Bytes()), settingLogoVersion: strconv.FormatInt(s.Now().UnixNano(), 36),
+	}); err != nil {
+		return nil, err
+	}
+	return s.GetAdminSettings(ctx, admin)
+}
+
+func (s *Service) RemoveLogo(ctx context.Context, admin *User) (*AdminSettings, error) {
+	if err := requireAdmin(admin); err != nil {
+		return nil, err
+	}
+	if err := s.setBrandingKeys(ctx, map[string]string{settingLogoPNG: "", settingLogoVersion: ""}); err != nil {
+		return nil, err
+	}
+	return s.GetAdminSettings(ctx, admin)
+}
+
+func (s *Service) setBrandingKeys(ctx context.Context, kv map[string]string) error {
+	err := s.store.Tx(ctx, func(q *store.Queries) error {
+		for k, v := range kv {
+			if err := q.UpsertSetting(ctx, k, v); err != nil {
+				return err
 			}
 		}
-		return dst
+		return nil
+	})
+	s.invalidateSettings()
+	return err
+}
+
+func (s *Service) Logo(ctx context.Context) []byte {
+	v := s.settingsMap(ctx)[settingLogoPNG]
+	if v == "" {
+		return nil
 	}
-	for y := range h {
-		fy := float64(y) * float64(sh-1) / float64(max(1, h-1))
-		y0 := int(fy)
-		y1 := min(y0+1, sh-1)
-		wy := fy - float64(y0)
-		for x := range w {
-			fx := float64(x) * float64(sw-1) / float64(max(1, w-1))
-			x0 := int(fx)
-			x1 := min(x0+1, sw-1)
-			wx := fx - float64(x0)
+	b, _ := base64.StdEncoding.DecodeString(v)
+	return b
+}
 
-			c00 := color.NRGBAModel.Convert(src.At(sb.Min.X+x0, sb.Min.Y+y0)).(color.NRGBA)
-			c10 := color.NRGBAModel.Convert(src.At(sb.Min.X+x1, sb.Min.Y+y0)).(color.NRGBA)
-			c01 := color.NRGBAModel.Convert(src.At(sb.Min.X+x0, sb.Min.Y+y1)).(color.NRGBA)
-			c11 := color.NRGBAModel.Convert(src.At(sb.Min.X+x1, sb.Min.Y+y1)).(color.NRGBA)
-
-			lerp := func(a, b, c, d uint8) uint8 {
-				top := float64(a)*(1-wx) + float64(b)*wx
-				bot := float64(c)*(1-wx) + float64(d)*wx
-				return uint8(top*(1-wy) + bot*wy + 0.5)
+func toNRGBA(src image.Image) *image.NRGBA {
+	if n, ok := src.(*image.NRGBA); ok {
+		return n
+	}
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
+	switch im := src.(type) {
+	case *image.RGBA:
+		for y := range h {
+			so, do := im.PixOffset(b.Min.X, b.Min.Y+y), y*dst.Stride
+			for range w {
+				r, g, bl, a := im.Pix[so], im.Pix[so+1], im.Pix[so+2], im.Pix[so+3]
+				if a == 255 {
+					dst.Pix[do], dst.Pix[do+1], dst.Pix[do+2], dst.Pix[do+3] = r, g, bl, 255
+				} else if a > 0 {
+					dst.Pix[do], dst.Pix[do+1], dst.Pix[do+2], dst.Pix[do+3] = uint8(uint32(r)*255/uint32(a)), uint8(uint32(g)*255/uint32(a)), uint8(uint32(bl)*255/uint32(a)), a
+				}
+				so, do = so+4, do+4
 			}
-			dst.SetNRGBA(x, y, color.NRGBA{
-				R: lerp(c00.R, c10.R, c01.R, c11.R),
-				G: lerp(c00.G, c10.G, c01.G, c11.G),
-				B: lerp(c00.B, c10.B, c01.B, c11.B),
-				A: lerp(c00.A, c10.A, c01.A, c11.A),
-			})
+		}
+	case *image.YCbCr:
+		for y := range h {
+			do := y * dst.Stride
+			for x := range w {
+				co := im.COffset(b.Min.X+x, b.Min.Y+y)
+				r, g, bl := color.YCbCrToRGB(im.Y[im.YOffset(b.Min.X+x, b.Min.Y+y)], im.Cb[co], im.Cr[co])
+				dst.Pix[do], dst.Pix[do+1], dst.Pix[do+2], dst.Pix[do+3] = r, g, bl, 255
+				do += 4
+			}
+		}
+	default:
+		for y := range h {
+			do := y * dst.Stride
+			for x := range w {
+				c := color.NRGBAModel.Convert(src.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA)
+				dst.Pix[do], dst.Pix[do+1], dst.Pix[do+2], dst.Pix[do+3] = c.R, c.G, c.B, c.A
+				do += 4
+			}
 		}
 	}
 	return dst
 }
 
-// jpegOrientation returns the EXIF orientation (1-8) of a JPEG, or 1 when the
-// file has no readable orientation tag.
+// resizeBilinear scales src to w x h using precomputed fixed-point coordinates directly over Pix.
+func resizeBilinear(srcImg image.Image, w, h int) *image.NRGBA {
+	src := toNRGBA(srcImg)
+	sb := src.Bounds()
+	sw, sh := sb.Dx(), sb.Dy()
+	dst := image.NewNRGBA(image.Rect(0, 0, w, h))
+	if sw <= 1 || sh <= 1 {
+		so := src.PixOffset(sb.Min.X, sb.Min.Y)
+		for y := range h {
+			for x := range w {
+				copy(dst.Pix[y*dst.Stride+x*4:y*dst.Stride+x*4+4], src.Pix[so:so+4])
+			}
+		}
+		return dst
+	}
+	const fracBits, fracOne = 12, 1 << 12
+	x0s, x1s, wxs := make([]int, w), make([]int, w), make([]uint32, w)
+	for x := range w {
+		fx := float64(x) * float64(sw-1) / float64(max(1, w-1))
+		x0 := int(fx)
+		x0s[x], x1s[x] = (sb.Min.X+x0-src.Rect.Min.X)*4, (sb.Min.X+min(x0+1, sw-1)-src.Rect.Min.X)*4
+		wxs[x] = uint32((fx-float64(x0))*fracOne + 0.5)
+	}
+	sp, dp := src.Pix, dst.Pix
+	for y := range h {
+		fy := float64(y) * float64(sh-1) / float64(max(1, h-1))
+		y0 := int(fy)
+		wy := uint32((fy-float64(y0))*fracOne + 0.5)
+		iwy := fracOne - wy
+		row0, row1, do := (sb.Min.Y+y0-src.Rect.Min.Y)*src.Stride, (sb.Min.Y+min(y0+1, sh-1)-src.Rect.Min.Y)*src.Stride, y*dst.Stride
+		for x := range w {
+			wx := wxs[x]
+			iwx := fracOne - wx
+			o00, o10, o01, o11 := row0+x0s[x], row0+x1s[x], row1+x0s[x], row1+x1s[x]
+			for c := range 4 {
+				top, bot := uint32(sp[o00+c])*iwx+uint32(sp[o10+c])*wx, uint32(sp[o01+c])*iwx+uint32(sp[o11+c])*wx
+				dp[do+c] = uint8((top*iwy + bot*wy + (1 << (2*fracBits - 1))) >> (2 * fracBits))
+			}
+			do += 4
+		}
+	}
+	return dst
+}
+
 func jpegOrientation(raw []byte) int {
 	if len(raw) < 4 || raw[0] != 0xFF || raw[1] != 0xD8 {
 		return 1
 	}
-	for i := 2; i+1 < len(raw); {
-		if raw[i] != 0xFF {
-			return 1
-		}
+	for i := 2; i+1 < len(raw) && raw[i] == 0xFF; {
 		for i < len(raw) && raw[i] == 0xFF {
 			i++
 		}
-		if i >= len(raw) {
+		if i >= len(raw) || raw[i] == 0xD9 || raw[i] == 0xDA {
 			return 1
 		}
-		marker := raw[i]
+		m := raw[i]
 		i++
-		// Standalone markers carry no length. SOS and EOI end the metadata:
-		// anything after them is scan data or trailing junk, not EXIF.
-		if marker == 0xD9 || marker == 0xDA {
-			return 1
-		}
-		if marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8) {
+		if m == 0x01 || (m >= 0xD0 && m <= 0xD8) {
 			continue
 		}
 		if i+2 > len(raw) {
@@ -458,9 +505,8 @@ func jpegOrientation(raw []byte) int {
 		if n < 2 || i+n > len(raw) {
 			return 1
 		}
-		payload := raw[i+2 : i+n]
-		if marker == 0xE1 && len(payload) >= 6 && string(payload[:6]) == "Exif\x00\x00" {
-			if o := exifOrientation(payload[6:]); o != 0 {
+		if m == 0xE1 && n >= 8 && string(raw[i+2:i+8]) == "Exif\x00\x00" {
+			if o := exifOrientation(raw[i+8 : i+n]); o != 0 {
 				return o
 			}
 		}
@@ -469,18 +515,14 @@ func jpegOrientation(raw []byte) int {
 	return 1
 }
 
-// exifOrientation reads tag 0x0112 from IFD0 of a TIFF/EXIF block.
 func exifOrientation(t []byte) int {
 	if len(t) < 8 {
 		return 0
 	}
-	var bo binary.ByteOrder
-	switch string(t[:2]) {
-	case "II":
-		bo = binary.LittleEndian
-	case "MM":
+	var bo binary.ByteOrder = binary.LittleEndian
+	if string(t[:2]) == "MM" {
 		bo = binary.BigEndian
-	default:
+	} else if string(t[:2]) != "II" {
 		return 0
 	}
 	if bo.Uint16(t[2:4]) != 42 {
@@ -490,28 +532,22 @@ func exifOrientation(t []byte) int {
 	if off < 8 || off > len(t)-2 {
 		return 0
 	}
-	count := int(bo.Uint16(t[off : off+2]))
-	for p := off + 2; count > 0; count-- {
-		if p > len(t)-12 {
-			return 0
-		}
-		if bo.Uint16(t[p:p+2]) == 0x0112 && bo.Uint16(t[p+2:p+4]) == 3 &&
-			bo.Uint32(t[p+4:p+8]) == 1 {
+	for count, p := int(bo.Uint16(t[off:off+2])), off+2; count > 0 && p <= len(t)-12; count, p = count-1, p+12 {
+		if bo.Uint16(t[p:p+2]) == 0x0112 && bo.Uint16(t[p+2:p+4]) == 3 && bo.Uint32(t[p+4:p+8]) == 1 {
 			if v := int(bo.Uint16(t[p+8 : p+10])); v >= 1 && v <= 8 {
 				return v
 			}
 			return 0
 		}
-		p += 12
 	}
 	return 0
 }
 
-// applyOrientation bakes an EXIF orientation into pixels.
-func applyOrientation(src image.Image, o int) image.Image {
+func applyOrientation(srcImg image.Image, o int) image.Image {
 	if o <= 1 || o > 8 {
-		return src
+		return srcImg
 	}
+	src := toNRGBA(srcImg)
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
 	dw, dh := w, h
@@ -519,27 +555,22 @@ func applyOrientation(src image.Image, o int) image.Image {
 		dw, dh = h, w
 	}
 	dst := image.NewNRGBA(image.Rect(0, 0, dw, dh))
+	coords := [9]func(x, y int) (int, int){
+		2: func(x, y int) (int, int) { return w - 1 - x, y },
+		3: func(x, y int) (int, int) { return w - 1 - x, h - 1 - y },
+		4: func(x, y int) (int, int) { return x, h - 1 - y },
+		5: func(x, y int) (int, int) { return y, x },
+		6: func(x, y int) (int, int) { return h - 1 - y, x },
+		7: func(x, y int) (int, int) { return h - 1 - y, w - 1 - x },
+		8: func(x, y int) (int, int) { return y, w - 1 - x },
+	}[o]
 	for y := range h {
+		so := src.PixOffset(b.Min.X, b.Min.Y+y)
 		for x := range w {
-			var dx, dy int
-			switch o {
-			case 2:
-				dx, dy = w-1-x, y
-			case 3:
-				dx, dy = w-1-x, h-1-y
-			case 4:
-				dx, dy = x, h-1-y
-			case 5:
-				dx, dy = y, x
-			case 6:
-				dx, dy = h-1-y, x
-			case 7:
-				dx, dy = h-1-y, w-1-x
-			case 8:
-				dx, dy = y, w-1-x
-			}
-			c := color.NRGBAModel.Convert(src.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA)
-			dst.SetNRGBA(dx, dy, c)
+			dx, dy := coords(x, y)
+			do := dy*dst.Stride + dx*4
+			copy(dst.Pix[do:do+4], src.Pix[so:so+4])
+			so += 4
 		}
 	}
 	return dst

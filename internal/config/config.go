@@ -12,41 +12,23 @@ import (
 )
 
 type Config struct {
-	Addr                string
-	DatabasePath        string
-	UploadsDir          string
-	BaseURL             string
-	SessionSecret       string
-	AdminEmail          string
-	SMTPURL             string // smtp://user:pass@host:587?from=hello@acme.com ; empty = console mailer
-	StorageQuotaMB      int64  // attachment storage cap; 0 = unlimited
-	WebhookURL          string
-	WebhookSecret       string
-	WebhookAllowPrivate bool // allow loopback/RFC1918 webhook targets (self-hosted n8n)
-	SiteName            string
-	Plan                string // standard (unlimited) | free (3 admin seats)
-	UpgradeURL          string // shown to free-plan admins when seats run out
-	Env                 string // dev | prod
-	TrustProxy          bool   // trust X-Forwarded-For / X-Real-IP from a reverse proxy
+	Addr, DatabasePath, UploadsDir, BaseURL, SessionSecret, AdminEmail string
+	SMTPURL, WebhookURL, WebhookSecret, SiteName, Plan, UpgradeURL, Env string
+	StorageQuotaMB                                                      int64
+	WebhookAllowPrivate, TrustProxy                                     bool
 }
 
 func (c Config) IsDev() bool { return c.Env != "prod" }
 
 func Load() (Config, error) {
 	c := Config{
-		Addr:          env("ADDR", ":8080"),
-		DatabasePath:  env("DATABASE_PATH", "feedback.db"),
-		UploadsDir:    os.Getenv("UPLOADS_DIR"),
-		BaseURL:       strings.TrimRight(strings.TrimSpace(env("BASE_URL", "http://localhost:5173")), "/"),
-		SessionSecret: os.Getenv("SESSION_SECRET"),
-		AdminEmail:    strings.ToLower(strings.TrimSpace(os.Getenv("ADMIN_EMAIL"))),
-		SMTPURL:       strings.TrimSpace(os.Getenv("SMTP_URL")),
-		WebhookURL:    strings.TrimSpace(os.Getenv("WEBHOOK_URL")),
-		WebhookSecret: os.Getenv("WEBHOOK_SECRET"),
-		SiteName:      env("SITE_NAME", "Feedback"),
-		Plan:          strings.ToLower(strings.TrimSpace(env("PLAN", "standard"))),
-		UpgradeURL:    strings.TrimSpace(os.Getenv("UPGRADE_URL")),
-		Env:           strings.ToLower(strings.TrimSpace(env("ENV", "dev"))),
+		Addr: env("ADDR", ":8080"), DatabasePath: env("DATABASE_PATH", "feedback.db"), UploadsDir: os.Getenv("UPLOADS_DIR"),
+		BaseURL: strings.TrimRight(strings.TrimSpace(env("BASE_URL", "http://localhost:5173")), "/"),
+		SessionSecret: os.Getenv("SESSION_SECRET"), AdminEmail: strings.ToLower(strings.TrimSpace(os.Getenv("ADMIN_EMAIL"))),
+		SMTPURL: strings.TrimSpace(os.Getenv("SMTP_URL")), WebhookURL: strings.TrimSpace(os.Getenv("WEBHOOK_URL")),
+		WebhookSecret: os.Getenv("WEBHOOK_SECRET"), SiteName: env("SITE_NAME", "Feedback"),
+		Plan: strings.ToLower(strings.TrimSpace(env("PLAN", "standard"))), UpgradeURL: strings.TrimSpace(os.Getenv("UPGRADE_URL")),
+		Env: strings.ToLower(strings.TrimSpace(env("ENV", "dev"))),
 	}
 	var err error
 	if c.TrustProxy, err = envBool("TRUST_PROXY"); err != nil {
@@ -66,8 +48,7 @@ func Load() (Config, error) {
 	}
 	for _, raw := range strings.Split(c.AdminEmail, ",") {
 		if raw = strings.TrimSpace(raw); raw != "" {
-			addr, err := mail.ParseAddress(raw)
-			if err != nil || !strings.EqualFold(addr.Address, raw) {
+			if addr, err := mail.ParseAddress(raw); err != nil || !strings.EqualFold(addr.Address, raw) {
 				return c, errors.New("ADMIN_EMAIL must be a comma-separated list of email addresses")
 			}
 		}
@@ -77,8 +58,7 @@ func Load() (Config, error) {
 	}
 	if c.UpgradeURL != "" {
 		u, err := url.Parse(c.UpgradeURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "mailto") ||
-			((u.Scheme == "http" || u.Scheme == "https") && u.Host == "") {
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "mailto") || ((u.Scheme == "http" || u.Scheme == "https") && u.Host == "") {
 			return c, errors.New("UPGRADE_URL must be an http(s) URL or a mailto: address")
 		}
 	}
