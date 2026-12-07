@@ -213,8 +213,8 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
     })
   }
 
-  // After saving, keep the queue moving: select the next row, then the previous
-  // one if the saved item was last, instead of jumping back to the top.
+  // After merging, the idea is gone from the queue: select the next row, then
+  // the previous one if the merged idea was last.
   function advance(id: number) {
     const idx = currentPosts.findIndex((p) => p.id === id)
     const next = currentPosts[idx + 1]?.id ?? currentPosts[idx - 1]?.id ?? null
@@ -501,7 +501,6 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
                     id={activeId}
                     categories={categories}
                     statuses={statuses}
-                    onSaved={advance}
                     onMerged={advance}
                     onDirtyChange={onAdminDirty}
                   />
@@ -519,14 +518,12 @@ function TriageDetail({
   id,
   categories,
   statuses,
-  onSaved,
   onMerged,
   onDirtyChange,
 }: {
   id: number
   categories: Category[]
   statuses: StatusDef[]
-  onSaved: (id: number) => void
   onMerged: (id: number) => void
   onDirtyChange: (dirty: boolean) => void
 }) {
@@ -581,7 +578,6 @@ function TriageDetail({
           statuses={statuses}
           submitLabel={t('triage.save')}
           defaultPublish
-          onSaved={(res) => onSaved(res.id)}
           onMerged={() => onMerged(post.id)}
           onDirtyChange={onDirtyChange}
         />

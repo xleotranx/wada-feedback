@@ -1042,6 +1042,66 @@ describe('TriagePage', () => {
     )
   })
 
+  it('keeps the panel on the saved idea instead of advancing', async () => {
+    const first = {
+      id: 1,
+      slug: 'csv-export',
+      title: 'CSV export',
+      status: 'open',
+      response: '',
+      votes: 3,
+      comments: 0,
+      voted: false,
+      author: { id: 2, name: 'Lan' },
+      createdAt: '2026-01-01T00:00:00Z',
+    }
+    const second = { ...first, id: 2, slug: 'dark-mode', title: 'Dark mode' }
+    let saved = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me')
+          return json({
+            user: { id: 9, email: 'boss@acme.com', name: 'Boss', isAdmin: true, notify: true },
+            siteName: 'Acme',
+            site: { siteName: 'Acme', privateBoard: false, categories: [] },
+          })
+        if (url.startsWith('/api/admin/triage')) {
+          const bucket = new URL(url, 'http://test').searchParams.get('bucket')
+          return json(bucket === 'ready' ? { count: 2, posts: [first, second] } : { count: 0, posts: [] })
+        }
+        if (url === '/api/posts/1') return json(first)
+        if (url === '/api/posts/2') return json(second)
+        if (url === '/api/posts/1/comments' || url === '/api/posts/2/comments') return json({ comments: [] })
+        if (url === '/api/posts/1/status' && init?.method === 'PUT') {
+          saved = true
+          return json({ ...first, notified: 0, failed: 0 })
+        }
+        throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
+      }),
+    )
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <TriagePage />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: /CSV export/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Idea detail' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save and notify' }))
+
+    await waitFor(() => expect(saved).toBe(true))
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Save and notify' }).getAttribute('aria-busy')).toBeNull(),
+    )
+    expect(within(dialog).getByRole('heading', { name: 'CSV export' })).toBeTruthy()
+    expect(within(dialog).queryByRole('heading', { name: 'Dark mode' })).toBeNull()
+  })
+
   it('loads the next page from the footer', async () => {
     const first = {
       id: 1,
