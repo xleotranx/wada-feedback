@@ -1,10 +1,16 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-6);
+}
+
+/* Space sections apart without adding a gap under the admin tabs: the header
+   follows the tabs at the tabs' own margin, like the other admin pages. */
+.page > * + * {
+  margin-top: var(--sp-6);
 }
 
 .page > :global(.page-head) {
+  margin-top: 0;
   margin-bottom: 0;
 }
 
