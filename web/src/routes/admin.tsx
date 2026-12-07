@@ -4,8 +4,10 @@ import { Link, Redirect } from 'wouter'
 import {
   adminSettingsQuery,
   adminUsersQuery,
+  apiTokensQuery,
   deliveriesQuery,
   meQuery,
+  useCreateApiToken,
   useCreateCategory,
   useCreateStatus,
   useDeleteCategory,
@@ -13,6 +15,7 @@ import {
   usePreviewImport,
   useRunImport,
   useRetryMail,
+  useRevokeApiToken,
   useRenameStatus,
   useSetUserRole,
   useTestWebhook,
@@ -46,6 +49,7 @@ const NAV: Array<{ id: string; label: MessageKey }> = [
   { id: 'import', label: 'adminConsole.navImport' },
   { id: 'export', label: 'adminConsole.navExport' },
   { id: 'deliveries', label: 'adminConsole.navDeliveries' },
+  { id: 'api', label: 'adminConsole.navApi' },
   { id: 'team', label: 'adminConsole.navTeam' },
 ]
 
@@ -164,6 +168,7 @@ function AdminContent({
           <ImportCard statuses={statuses} />
           <ExportCard />
           <DeliveriesCard />
+          <ApiTokensCard />
           <TeamCard users={users} settings={settings} currentUserId={currentUserId} />
         </div>
       </div>
@@ -1072,6 +1077,141 @@ function DeliveriesCard() {
             </ul>
           )}
         </>
+      )}
+    </section>
+  )
+}
+
+function ApiTokensCard() {
+  const t = useT()
+  const { data, isPending, isError } = useQuery(apiTokensQuery)
+  const create = useCreateApiToken()
+  const revoke = useRevokeApiToken()
+  const [name, setName] = useState('')
+  const [scope, setScope] = useState<'read' | 'write'>('read')
+  const [fresh, setFresh] = useState<{ name: string; token: string } | null>(null)
+  const [confirmId, setConfirmId] = useState<number | null>(null)
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+
+  function onCreate(e: FormEvent) {
+    e.preventDefault()
+    if (!name.trim() || create.isPending) return
+    create.mutate(
+      { name: name.trim(), scope },
+      {
+        onSuccess: (tok) => {
+          setFresh({ name: tok.name, token: tok.token })
+          setName('')
+        },
+        onError: (err) => toast.error(err.message),
+      },
+    )
+  }
+
+  return (
+    <section id="api" className={s.card} tabIndex={-1} aria-labelledby="api-title">
+      <h2 id="api-title" className={s.sectionTitle}>{t('adminConsole.api')}</h2>
+      <p className="muted small">{t('adminConsole.apiHint')}</p>
+
+      {fresh && (
+        <div className={s.tokenReveal} role="status">
+          <p className="small">
+            <strong>{t('adminConsole.apiCopyNow', { name: fresh.name })}</strong>
+          </p>
+          <CopySnippet value={fresh.token} />
+          <p className="muted small">{t('adminConsole.apiExample')}</p>
+          <CopySnippet value={`curl -H "Authorization: Bearer ${fresh.token}" ${origin}/api/posts?sort=top`} />
+          <div className={s.actions}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setFresh(null)}>
+              {t('adminConsole.apiDone')}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <form className={s.tokenForm} onSubmit={onCreate}>
+        <Input
+          aria-label={t('adminConsole.apiName')}
+          placeholder={t('adminConsole.apiNamePlaceholder')}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={60}
+        />
+        <select
+          className={`${fieldClass} ${s.tokenScope}`}
+          aria-label={t('adminConsole.apiScope')}
+          value={scope}
+          onChange={(e) => setScope(e.target.value as 'read' | 'write')}
+        >
+          <option value="read">{t('adminConsole.apiScopeRead')}</option>
+          <option value="write">{t('adminConsole.apiScopeWrite')}</option>
+        </select>
+        <Button type="submit" loading={create.isPending} disabled={!name.trim()}>
+          {t('adminConsole.apiCreate')}
+        </Button>
+      </form>
+
+      {isPending ? (
+        <p className="muted small">{t('common.loading')}</p>
+      ) : isError ? (
+        <p className="error-text small">{t('error.unknown')}</p>
+      ) : data.tokens.length === 0 ? (
+        <p className="muted small">{t('adminConsole.apiNone')}</p>
+      ) : (
+        <ul className={s.deliveryList}>
+          {data.tokens.map((tok) => (
+            <li key={tok.id} className={s.deliveryRow}>
+              <span className={s.deliveryMain}>
+                <span className={s.deliverySubject}>
+                  {tok.name} <code className="muted">{tok.prefix}…</code>
+                </span>
+                <span className="muted small">
+                  {tok.scope === 'write' ? t('adminConsole.apiScopeWrite') : t('adminConsole.apiScopeRead')} ·{' '}
+                  {tok.createdBy} ·{' '}
+                  {tok.lastUsedAt
+                    ? t('adminConsole.apiLastUsed', { when: timeAgo(tok.lastUsedAt) })
+                    : t('adminConsole.apiNeverUsed')}
+                </span>
+              </span>
+              <span className={s.tokenActions}>
+                {confirmId === tok.id ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      size="sm"
+                      loading={revoke.isPending}
+                      onClick={() =>
+                        revoke.mutate(tok.id, {
+                          onSuccess: () => {
+                            setConfirmId(null)
+                            toast.info(t('adminConsole.apiRevoked'))
+                          },
+                          onError: (err) => toast.error(err.message),
+                        })
+                      }
+                    >
+                      {t('adminConsole.apiRevokeConfirm')}
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmId(null)}>
+                      {t('comment.cancel')}
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setConfirmId(tok.id)}
+                    aria-label={t('adminConsole.apiRevokeAria', { name: tok.name })}
+                  >
+                    {t('adminConsole.apiRevoke')}
+                  </Button>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   )

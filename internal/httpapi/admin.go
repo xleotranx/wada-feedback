@@ -335,3 +335,42 @@ func (h *Handler) SiteLogo(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	_, _ = w.Write(b)
 }
+
+func (h *Handler) ListAPITokens(w http.ResponseWriter, r *http.Request) {
+	tokens, err := h.svc.ListAPITokens(r.Context(), currentUser(r))
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tokens": tokens})
+}
+
+func (h *Handler) CreateAPIToken(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name  string `json:"name"`
+		Scope string `json:"scope"`
+	}
+	if err := decode(w, r, &in); err != nil {
+		h.error(w, r, err)
+		return
+	}
+	t, err := h.svc.CreateAPIToken(r.Context(), currentUser(r), in.Name, in.Scope)
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, t)
+}
+
+func (h *Handler) RevokeAPIToken(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		h.error(w, r, err)
+		return
+	}
+	if err := h.svc.RevokeAPIToken(r.Context(), currentUser(r), id); err != nil {
+		h.error(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

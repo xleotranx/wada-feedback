@@ -10,6 +10,8 @@ import { api, ApiError } from './client'
 import type { Lang } from '../i18n'
 import type {
   Activity,
+  ApiToken,
+  CreatedApiToken,
   Deliveries,
   Insights,
   AdminSettings,
@@ -493,6 +495,28 @@ export function useSetLogo() {
       qc.setQueryData(['admin', 'settings'], st)
       qc.invalidateQueries({ queryKey: ['me'] })
     },
+  })
+}
+
+export const apiTokensQuery = queryOptions({
+  queryKey: ['admin', 'api-tokens'],
+  queryFn: () => api.get<{ tokens: ApiToken[] }>('/admin/api-tokens'),
+})
+
+export function useCreateApiToken() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { name: string; scope: 'read' | 'write' }) =>
+      api.post<CreatedApiToken>('/admin/api-tokens', input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'api-tokens'] }),
+  })
+}
+
+export function useRevokeApiToken() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api.del<void>(`/admin/api-tokens/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'api-tokens'] }),
   })
 }
 

@@ -307,3 +307,18 @@ export interface Insights {
   topOpen: Post[] | null
   waiting: Post[] | null
 }
+
+export interface ApiToken {
+  id: number
+  name: string
+  prefix: string
+  scope: 'read' | 'write'
+  createdBy: string
+  createdAt: string
+  lastUsedAt?: string
+}
+
+/** Only the create response carries the secret, once. */
+export interface CreatedApiToken extends ApiToken {
+  token: string
+}

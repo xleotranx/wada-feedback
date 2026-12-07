@@ -150,6 +150,8 @@ var (
 	ErrNotEditable        = newErr(KindForbidden, "post_not_editable", "Ideas can only be changed by their author while they're open.")
 	ErrInvalidLink        = newErr(KindInvalid, "invalid_link", "This sign-in link is invalid or has expired. Please request a new one.")
 	ErrCommentEditClosed  = newErr(KindInvalid, "comment_edit_closed", "Comments can only be edited for 15 minutes after posting.")
+	ErrInvalidAPIToken    = newErr(KindUnauthorized, "invalid_token", "This API token is invalid or has been revoked.")
+	ErrTokenReadOnly      = newErr(KindForbidden, "token_read_only", "This API token can only read. Create a read and write token to make changes.")
 	ErrInvalidCode        = newErr(KindInvalid, "invalid_code", "That code is wrong or has expired. Check the latest email, or use the link in it.")
 	ErrCodeLocked         = newErr(KindRateLimited, "code_locked", "Too many wrong codes. Use the link in the email instead.")
 	ErrInvalidUnsub       = newErr(KindInvalid, "invalid_unsubscribe", "This unsubscribe link is not valid.")
@@ -204,6 +206,9 @@ type User struct {
 	IsAdmin bool   `json:"isAdmin"`
 	Notify  bool   `json:"notify"` // receives status-change email
 	Lang    string `json:"lang"`   // "en" or "vi": UI persistence and email language
+
+	// TokenScope is "read" or "write" when the request used an API token, "" for a session.
+	TokenScope string `json:"-"`
 }
 
 func (u *User) Admin() bool { return u != nil && u.IsAdmin }
