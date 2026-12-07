@@ -392,121 +392,20 @@ func (s *Store) ListPosts(ctx context.Context, p ListParams) ([]PostSummary, err
 	return s.queryPosts(ctx, s.DB, b.String(), args...)
 }
 
-// ExportIdea is one row of the ideas CSV export.
-type ExportIdea struct {
-	ID, Votes, CreatedAt                                   int64
-	Title, Body, Status, Category, AuthorEmail, AuthorName string
-	Response                                               string
-}
-
-// ExportIdeas returns every visible idea (merged duplicates excluded), oldest first.
-func (s *Store) ExportIdeas(ctx context.Context) ([]ExportIdea, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT p.id, p.title, p.body,
-		COALESCE(NULLIF(st.name, ''), p.status), COALESCE(c.name, ''), p.vote_count,
-		COALESCE(a.email, ''), COALESCE(a.name, ''), p.response, p.created_at
-		FROM posts p
-		LEFT JOIN users a ON a.id = p.author_id
-		LEFT JOIN categories c ON c.id = p.category_id
-		LEFT JOIN statuses st ON st.slug = p.status_key
-		WHERE p.merged_into_id IS NULL
-		ORDER BY p.created_at, p.id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ExportIdea
-	for rows.Next() {
-		var e ExportIdea
-		if err := rows.Scan(&e.ID, &e.Title, &e.Body, &e.Status, &e.Category, &e.Votes,
-			&e.AuthorEmail, &e.AuthorName, &e.Response, &e.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
-}
-
-// ExportComment is one row of the comments CSV export.
-type ExportComment struct {
-	PostTitle, Body, AuthorEmail, AuthorName string
-	CreatedAt                                int64
-}
-
-// ExportComments returns comments on visible ideas, oldest first.
-func (s *Store) ExportComments(ctx context.Context) ([]ExportComment, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT p.title, cm.body, COALESCE(a.email, ''), COALESCE(a.name, ''), cm.created_at
-		FROM comments cm
-		JOIN posts p ON p.id = cm.post_id AND p.merged_into_id IS NULL
-		LEFT JOIN users a ON a.id = cm.author_id
-		ORDER BY cm.created_at, cm.id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ExportComment
-	for rows.Next() {
-		var e ExportComment
-		if err := rows.Scan(&e.PostTitle, &e.Body, &e.AuthorEmail, &e.AuthorName, &e.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
-}
-
-// SitemapPost is one public idea URL for sitemap.xml.
-type SitemapPost struct {
-	ID        int64
-	Title     string
-	UpdatedAt int64
-}
-
-// SitemapPosts lists visible ideas, most recently changed first.
-func (s *Store) SitemapPosts(ctx context.Context, limit int) ([]SitemapPost, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, title, updated_at FROM posts
-		WHERE merged_into_id IS NULL ORDER BY updated_at DESC, id DESC LIMIT ?`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []SitemapPost
-	for rows.Next() {
-		var p SitemapPost
-		if err := rows.Scan(&p.ID, &p.Title, &p.UpdatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
-}
-
 // PostResponses returns the official response of each post that has one, by id.
 func (s *Store) PostResponses(ctx context.Context, ids []int64) (map[int64]string, error) {
 	out := map[int64]string{}
 	if len(ids) == 0 {
 		return out, nil
 	}
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		args[i] = id
-	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, response FROM posts WHERE response != '' AND id IN (?`+
-		strings.Repeat(`, ?`, len(ids)-1)+`)`, args...)
+	rows, err := s.ListPostResponses(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var (
-			id   int64
-			resp string
-		)
-		if err := rows.Scan(&id, &resp); err != nil {
-			return nil, err
-		}
-		out[id] = resp
+	for _, r := range rows {
+		out[r.ID] = r.Response
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // CountPostsByStatusKind counts visible posts in a behavior stage.
@@ -604,44 +503,32 @@ type ActivityCounts struct {
 }
 
 func (s *Store) ActivityBetween(ctx context.Context, from, to int64) (ActivityCounts, error) {
-	var c ActivityCounts
-	err := s.DB.QueryRowContext(ctx, `SELECT
-		(SELECT COUNT(*) FROM posts WHERE merged_into_id IS NULL AND created_at >= ?1 AND created_at < ?2),
-		(SELECT COUNT(*) FROM votes WHERE created_at >= ?1 AND created_at < ?2),
-		(SELECT COUNT(*) FROM comments WHERE created_at >= ?1 AND created_at < ?2),
-		(SELECT COUNT(*) FROM users WHERE created_at >= ?1 AND created_at < ?2)`, from, to).
-		Scan(&c.Ideas, &c.Votes, &c.Comments, &c.Members)
-	return c, err
+	c, err := s.CountActivity(ctx, db.CountActivityParams{FromTs: from, ToTs: to})
+	return ActivityCounts{Ideas: c.Ideas, Votes: c.Votes, Comments: c.Comments, Members: c.Members}, err
 }
 
 // WeeklyActivity buckets votes and new ideas into weeks of 7 days ending at `to`.
 // Index 0 is the oldest week. Weeks with no activity are zero, not missing.
 func (s *Store) WeeklyActivity(ctx context.Context, to int64, weeks int) (votes, ideas []int64, err error) {
-	const week = 7 * 86400
-	from := to - int64(weeks)*week
+	p := db.WeeklyVoteCountsParams{FromTs: to - int64(weeks)*7*86400, ToTs: to}
 	votes, ideas = make([]int64, weeks), make([]int64, weeks)
-	fill := func(query string, into []int64) error {
-		rows, err := s.DB.QueryContext(ctx, query, from, from, to)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var i, n int64
-			if err := rows.Scan(&i, &n); err != nil {
-				return err
-			}
-			if i >= 0 && i < int64(weeks) {
-				into[i] = n
-			}
-		}
-		return rows.Err()
-	}
-	if err = fill(`SELECT (created_at - ?) / 604800, COUNT(*) FROM votes WHERE created_at >= ? AND created_at < ? GROUP BY 1`, votes); err != nil {
+	vr, err := s.WeeklyVoteCounts(ctx, p)
+	if err != nil {
 		return nil, nil, err
 	}
-	if err = fill(`SELECT (created_at - ?) / 604800, COUNT(*) FROM posts WHERE merged_into_id IS NULL AND created_at >= ? AND created_at < ? GROUP BY 1`, ideas); err != nil {
+	for _, r := range vr {
+		if r.Week >= 0 && r.Week < int64(weeks) {
+			votes[r.Week] = r.N
+		}
+	}
+	ir, err := s.WeeklyIdeaCounts(ctx, db.WeeklyIdeaCountsParams(p))
+	if err != nil {
 		return nil, nil, err
+	}
+	for _, r := range ir {
+		if r.Week >= 0 && r.Week < int64(weeks) {
+			ideas[r.Week] = r.N
+		}
 	}
 	return votes, ideas, nil
 }

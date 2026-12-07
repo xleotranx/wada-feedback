@@ -73,3 +73,26 @@ DELETE FROM login_tokens WHERE email = ?;
 
 -- name: DeleteOldLoginTokens :exec
 DELETE FROM login_tokens WHERE expires_at <= ?;
+
+-- name: SetLoginCode :exec
+UPDATE login_tokens SET code_hash = @code_hash WHERE token_hash = @token_hash;
+
+-- name: GetLiveLoginCode :one
+SELECT token_hash, CAST(code_hash AS TEXT) AS code_hash, code_attempts FROM login_tokens
+WHERE email = @email AND intent_hash = @intent_hash AND used_at IS NULL AND expires_at > @now
+  AND code_hash IS NOT NULL
+ORDER BY created_at DESC, rowid DESC
+LIMIT 1;
+
+-- name: AddLoginCodeAttempt :exec
+UPDATE login_tokens SET code_attempts = code_attempts + 1 WHERE token_hash = ?;
+
+-- name: GetLoginCodeFailures :one
+SELECT failures, window_start FROM login_code_failures WHERE email = ?;
+
+-- name: SetLoginCodeFailures :exec
+INSERT INTO login_code_failures (email, failures, window_start) VALUES (@email, @failures, @window_start)
+ON CONFLICT (email) DO UPDATE SET failures = excluded.failures, window_start = excluded.window_start;
+
+-- name: DeleteOldLoginCodeFailures :exec
+DELETE FROM login_code_failures WHERE window_start < ?;

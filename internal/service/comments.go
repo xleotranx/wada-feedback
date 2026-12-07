@@ -56,11 +56,7 @@ func (s *Service) ListComments(ctx context.Context, postID, before int64) (*Comm
 		page.Next = strconv.FormatInt(rows[len(rows)-1].ID, 10)
 	}
 	byComment := make(map[int64][]Attachment)
-	edited := map[int64]int64{}
 	if len(rows) > 0 {
-		if edited, err = s.store.CommentsEditedAt(ctx, postID, rows[len(rows)-1].ID, rows[0].ID); err != nil {
-			return nil, err
-		}
 		attRows, err := s.store.ListCommentAttachmentsBetween(ctx, db.ListCommentAttachmentsBetweenParams{
 			PostID: postID, MinID: rows[len(rows)-1].ID, MaxID: rows[0].ID,
 		})
@@ -81,8 +77,8 @@ func (s *Service) ListComments(ctx context.Context, postID, before int64) (*Comm
 			Author:      Author{ID: r.AuthorID, Name: displayName(r.AuthorName), IsAdmin: r.AuthorRole == "admin"},
 			Attachments: byComment[r.ID],
 		}
-		if at, ok := edited[r.ID]; ok {
-			t := unix(at)
+		if r.EditedAt.Valid {
+			t := unix(r.EditedAt.Int64)
 			page.Comments[len(rows)-1-i].EditedAt = &t
 		}
 	}
@@ -243,7 +239,9 @@ func (s *Service) EditComment(ctx context.Context, u *User, id int64, body strin
 	if (meta.MergedIntoID.Valid || StatusKind(meta.Status).Closed()) && !u.Admin() {
 		return nil, ErrPostClosed
 	}
-	if err := s.store.EditComment(ctx, id, body, now.Unix()); err != nil {
+	if err := s.store.EditComment(ctx, db.EditCommentParams{
+		ID: id, Body: body, EditedAt: sql.NullInt64{Int64: now.Unix(), Valid: true},
+	}); err != nil {
 		return nil, err
 	}
 	page, err := s.ListComments(ctx, c.PostID, id+1)

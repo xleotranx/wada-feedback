@@ -33,7 +33,7 @@ func (s *Service) ExportCSV(ctx context.Context, admin *User, kind string, w io.
 		}
 		for _, r := range rows {
 			url := s.opts.BaseURL + "/p/" + strconv.FormatInt(r.ID, 10) + "-" + Slug(r.Title)
-			if err := cw.Write(safeCells(r.Title, r.Body, r.Status, r.Category, strconv.FormatInt(r.Votes, 10),
+			if err := cw.Write(safeCells(r.Title, r.Body, r.Status, r.Category, strconv.FormatInt(r.VoteCount, 10),
 				r.AuthorEmail, r.AuthorName, r.Response, exportTime(r.CreatedAt), url)); err != nil {
 				return err
 			}

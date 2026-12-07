@@ -134,7 +134,9 @@ func (s *Service) RequestLink(ctx context.Context, rawEmail, redirect, locale st
 	}); err != nil {
 		return "", err
 	}
-	if err := s.store.SetLoginCode(ctx, tokenHash, s.codeHash(tokenHash, code)); err != nil {
+	if err := s.store.SetLoginCode(ctx, db.SetLoginCodeParams{
+		TokenHash: tokenHash, CodeHash: sql.NullString{String: s.codeHash(tokenHash, code), Valid: true},
+	}); err != nil {
 		return "", err
 	}
 	q := url.Values{"token": {token}}
@@ -394,7 +396,7 @@ func (s *Service) Cleanup(ctx context.Context) error {
 	if err := s.store.DeleteOldLoginTokens(ctx, now-int64(24*time.Hour/time.Second)); err != nil {
 		return err
 	}
-	if err := s.store.DeleteOldCodeFailures(ctx, now-int64(24*time.Hour/time.Second)); err != nil {
+	if err := s.store.DeleteOldLoginCodeFailures(ctx, now-int64(24*time.Hour/time.Second)); err != nil {
 		return err
 	}
 	if err := s.cleanupOrphanAttachments(ctx); err != nil {

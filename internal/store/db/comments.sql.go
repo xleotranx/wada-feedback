@@ -7,11 +7,12 @@ package db
 
 import (
 	"context"
+	"database/sql"
 )
 
 const createComment = `-- name: CreateComment :one
 INSERT INTO comments (post_id, author_id, body) VALUES (?, ?, ?)
-RETURNING id, post_id, author_id, body, created_at
+RETURNING id, post_id, author_id, body, created_at, edited_at
 `
 
 type CreateCommentParams struct {
@@ -29,6 +30,7 @@ func (q *Queries) CreateComment(ctx context.Context, arg CreateCommentParams) (C
 		&i.AuthorID,
 		&i.Body,
 		&i.CreatedAt,
+		&i.EditedAt,
 	)
 	return i, err
 }
@@ -42,8 +44,23 @@ func (q *Queries) DeleteComment(ctx context.Context, id int64) error {
 	return err
 }
 
+const editComment = `-- name: EditComment :exec
+UPDATE comments SET body = ?1, edited_at = ?2 WHERE id = ?3
+`
+
+type EditCommentParams struct {
+	Body     string
+	EditedAt sql.NullInt64
+	ID       int64
+}
+
+func (q *Queries) EditComment(ctx context.Context, arg EditCommentParams) error {
+	_, err := q.db.ExecContext(ctx, editComment, arg.Body, arg.EditedAt, arg.ID)
+	return err
+}
+
 const getComment = `-- name: GetComment :one
-SELECT id, post_id, author_id, body, created_at FROM comments WHERE id = ?
+SELECT id, post_id, author_id, body, created_at, edited_at FROM comments WHERE id = ?
 `
 
 func (q *Queries) GetComment(ctx context.Context, id int64) (Comment, error) {
@@ -55,6 +72,7 @@ func (q *Queries) GetComment(ctx context.Context, id int64) (Comment, error) {
 		&i.AuthorID,
 		&i.Body,
 		&i.CreatedAt,
+		&i.EditedAt,
 	)
 	return i, err
 }
@@ -121,7 +139,7 @@ func (q *Queries) ListCommentSubscribers(ctx context.Context, postID int64) ([]L
 }
 
 const listComments = `-- name: ListComments :many
-SELECT c.id, c.post_id, c.author_id, c.body, c.created_at, COALESCE(u.name, '') AS author_name, u.role AS author_role
+SELECT c.id, c.post_id, c.author_id, c.body, c.created_at, c.edited_at, COALESCE(u.name, '') AS author_name, u.role AS author_role
 FROM comments c
 JOIN users u ON u.id = c.author_id
 WHERE c.post_id = ?1
@@ -142,6 +160,7 @@ type ListCommentsRow struct {
 	AuthorID   int64
 	Body       string
 	CreatedAt  int64
+	EditedAt   sql.NullInt64
 	AuthorName string
 	AuthorRole string
 }
@@ -161,6 +180,7 @@ func (q *Queries) ListComments(ctx context.Context, arg ListCommentsParams) ([]L
 			&i.AuthorID,
 			&i.Body,
 			&i.CreatedAt,
+			&i.EditedAt,
 			&i.AuthorName,
 			&i.AuthorRole,
 		); err != nil {

@@ -10,6 +10,15 @@ import (
 	"database/sql"
 )
 
+const addLoginCodeAttempt = `-- name: AddLoginCodeAttempt :exec
+UPDATE login_tokens SET code_attempts = code_attempts + 1 WHERE token_hash = ?
+`
+
+func (q *Queries) AddLoginCodeAttempt(ctx context.Context, tokenHash string) error {
+	_, err := q.db.ExecContext(ctx, addLoginCodeAttempt, tokenHash)
+	return err
+}
+
 const countAdmins = `-- name: CountAdmins :one
 SELECT COUNT(*) FROM users WHERE role = 'admin'
 `
@@ -125,6 +134,15 @@ func (q *Queries) DeleteLoginTokensForEmail(ctx context.Context, email string) e
 	return err
 }
 
+const deleteOldLoginCodeFailures = `-- name: DeleteOldLoginCodeFailures :exec
+DELETE FROM login_code_failures WHERE window_start < ?
+`
+
+func (q *Queries) DeleteOldLoginCodeFailures(ctx context.Context, windowStart int64) error {
+	_, err := q.db.ExecContext(ctx, deleteOldLoginCodeFailures, windowStart)
+	return err
+}
+
 const deleteOldLoginTokens = `-- name: DeleteOldLoginTokens :exec
 DELETE FROM login_tokens WHERE expires_at <= ?
 `
@@ -164,6 +182,49 @@ type ExtendSessionParams struct {
 func (q *Queries) ExtendSession(ctx context.Context, arg ExtendSessionParams) error {
 	_, err := q.db.ExecContext(ctx, extendSession, arg.ExpiresAt, arg.TokenHash)
 	return err
+}
+
+const getLiveLoginCode = `-- name: GetLiveLoginCode :one
+SELECT token_hash, CAST(code_hash AS TEXT) AS code_hash, code_attempts FROM login_tokens
+WHERE email = ?1 AND intent_hash = ?2 AND used_at IS NULL AND expires_at > ?3
+  AND code_hash IS NOT NULL
+ORDER BY created_at DESC, rowid DESC
+LIMIT 1
+`
+
+type GetLiveLoginCodeParams struct {
+	Email      string
+	IntentHash sql.NullString
+	Now        int64
+}
+
+type GetLiveLoginCodeRow struct {
+	TokenHash    string
+	CodeHash     string
+	CodeAttempts int64
+}
+
+func (q *Queries) GetLiveLoginCode(ctx context.Context, arg GetLiveLoginCodeParams) (GetLiveLoginCodeRow, error) {
+	row := q.db.QueryRowContext(ctx, getLiveLoginCode, arg.Email, arg.IntentHash, arg.Now)
+	var i GetLiveLoginCodeRow
+	err := row.Scan(&i.TokenHash, &i.CodeHash, &i.CodeAttempts)
+	return i, err
+}
+
+const getLoginCodeFailures = `-- name: GetLoginCodeFailures :one
+SELECT failures, window_start FROM login_code_failures WHERE email = ?
+`
+
+type GetLoginCodeFailuresRow struct {
+	Failures    int64
+	WindowStart int64
+}
+
+func (q *Queries) GetLoginCodeFailures(ctx context.Context, email string) (GetLoginCodeFailuresRow, error) {
+	row := q.db.QueryRowContext(ctx, getLoginCodeFailures, email)
+	var i GetLoginCodeFailuresRow
+	err := row.Scan(&i.Failures, &i.WindowStart)
+	return i, err
 }
 
 const getSessionUser = `-- name: GetSessionUser :one
@@ -327,6 +388,36 @@ func (q *Queries) ListUsers(ctx context.Context) ([]ListUsersRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const setLoginCode = `-- name: SetLoginCode :exec
+UPDATE login_tokens SET code_hash = ?1 WHERE token_hash = ?2
+`
+
+type SetLoginCodeParams struct {
+	CodeHash  sql.NullString
+	TokenHash string
+}
+
+func (q *Queries) SetLoginCode(ctx context.Context, arg SetLoginCodeParams) error {
+	_, err := q.db.ExecContext(ctx, setLoginCode, arg.CodeHash, arg.TokenHash)
+	return err
+}
+
+const setLoginCodeFailures = `-- name: SetLoginCodeFailures :exec
+INSERT INTO login_code_failures (email, failures, window_start) VALUES (?1, ?2, ?3)
+ON CONFLICT (email) DO UPDATE SET failures = excluded.failures, window_start = excluded.window_start
+`
+
+type SetLoginCodeFailuresParams struct {
+	Email       string
+	Failures    int64
+	WindowStart int64
+}
+
+func (q *Queries) SetLoginCodeFailures(ctx context.Context, arg SetLoginCodeFailuresParams) error {
+	_, err := q.db.ExecContext(ctx, setLoginCodeFailures, arg.Email, arg.Failures, arg.WindowStart)
+	return err
 }
 
 const setUserLang = `-- name: SetUserLang :one

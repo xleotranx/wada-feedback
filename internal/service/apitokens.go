@@ -2,8 +2,11 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"strings"
 	"time"
+
+	"wada-feedback/internal/store/db"
 )
 
 const (
@@ -60,7 +63,9 @@ func (s *Service) CreateAPIToken(ctx context.Context, admin *User, name, scope s
 	}
 	raw := apiTokenPrefix + newToken()
 	prefix := raw[:len(apiTokenPrefix)+6]
-	row, err := s.store.CreateAPIToken(ctx, name, s.hashToken(raw), prefix, scope, admin.ID)
+	row, err := s.store.CreateAPIToken(ctx, db.CreateAPITokenParams{
+		Name: name, TokenHash: s.hashToken(raw), Prefix: prefix, Scope: scope, UserID: admin.ID,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -94,11 +99,11 @@ func (s *Service) RevokeAPIToken(ctx context.Context, admin *User, id int64) err
 	if err := requireSessionAdmin(admin); err != nil {
 		return err
 	}
-	ok, err := s.store.RevokeAPIToken(ctx, id, s.Now().Unix())
+	n, err := s.store.RevokeAPIToken(ctx, db.RevokeAPITokenParams{ID: id, Now: sql.NullInt64{Int64: s.Now().Unix(), Valid: true}})
 	if err != nil {
 		return err
 	}
-	if !ok {
+	if n == 0 {
 		return newErr(KindNotFound, "not_found", "Not found.")
 	}
 	return nil
@@ -107,14 +112,19 @@ func (s *Service) RevokeAPIToken(ctx context.Context, admin *User, id int64) err
 // APITokenUser resolves a bearer API token to the user who created it, with
 // that user's current role. A read token may only make safe (GET/HEAD) requests.
 func (s *Service) APITokenUser(ctx context.Context, raw, method string) (*User, error) {
-	userID, scope, err := s.store.UseAPIToken(ctx, s.hashToken(raw), s.Now().Unix())
+	tok, err := s.store.GetLiveAPIToken(ctx, s.hashToken(raw))
+	if isNoRows(err) {
+		return nil, ErrInvalidAPIToken
+	}
 	if err != nil {
 		return nil, err
 	}
-	if userID == 0 {
-		return nil, ErrInvalidAPIToken
+	// Recorded at most once a minute, so busy scripts don't write on every call.
+	if err := s.store.TouchAPIToken(ctx, db.TouchAPITokenParams{ID: tok.ID, Now: sql.NullInt64{Int64: s.Now().Unix(), Valid: true}}); err != nil {
+		return nil, err
 	}
-	row, err := s.store.GetUserByID(ctx, userID)
+	scope := tok.Scope
+	row, err := s.store.GetUserByID(ctx, tok.UserID)
 	if isNoRows(err) {
 		return nil, ErrInvalidAPIToken
 	}
