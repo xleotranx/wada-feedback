@@ -1,13 +1,12 @@
-import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, Redirect, useLocation } from 'wouter'
-import { activityQuery, meQuery, useLogoutAll, useUpdateMe } from '../api/queries'
+import { meQuery, useLogoutAll, useUpdateMe } from '../api/queries'
 import { Avatar } from '../components/Avatar'
 import { Button, buttonClass } from '../components/Button'
 import { Input } from '../components/Field'
 import { ArrowLeftIcon, MonitorIcon, MoonIcon, SunIcon } from '../components/Icons'
 import { LanguageSwitch } from '../components/LanguageSwitch'
-import { PostRow } from '../components/PostRow'
 import { toast } from '../components/Toast'
 import { useT, type MessageKey } from '../i18n'
 import { buildUrl, useDocumentTitle } from '../router'
@@ -15,8 +14,6 @@ import { useTheme, type ThemePreference } from '../theme'
 import { useUnsavedChanges } from '../useUnsavedChanges'
 import s from './settings.module.css'
 
-type ActivityTab = 'submitted' | 'voted'
-const ACTIVITY_LIMIT = 50
 const THEME_OPTIONS: Array<{ value: ThemePreference; label: MessageKey; icon: ReactNode }> = [
   { value: 'system', label: 'settings.themeSystem', icon: <MonitorIcon size={15} /> },
   { value: 'light', label: 'settings.themeLight', icon: <SunIcon size={15} /> },
@@ -31,15 +28,12 @@ export function Settings() {
   const [, navigate] = useLocation()
   const { preference, setPreference } = useTheme()
   const user = me.user
-  const [name, setName] = useState(user?.name ?? ''), [notify, setNotify] = useState(user?.notify ?? true), [tab, setTab] = useState<ActivityTab>('submitted')
-  const activity = useQuery({ ...activityQuery, enabled: Boolean(user) })
+  const [name, setName] = useState(user?.name ?? ''), [notify, setNotify] = useState(user?.notify ?? true)
+  const [confirmLogoutAll, setConfirmLogoutAll] = useState(false)
   useDocumentTitle(t('settings.pageTitle'))
   const dirty = user !== null && (normalizeName(name) !== user.name || notify !== user.notify)
   useUnsavedChanges(dirty, t('common.unsavedLeave'))
   if (!user) return <Redirect to={buildUrl('/signin', { redirect: '/settings' })} replace />
-
-  const submitted = activity.data?.submitted ?? [], voted = activity.data?.voted ?? []
-  const activePosts = tab === 'submitted' ? submitted : voted
 
   return (
     <div className={`${s.page} wide`}>
@@ -103,48 +97,31 @@ export function Settings() {
           </div>
         </section>
 
+        <section className={s.card} aria-labelledby="settings-activity">
+          <div className={s.cardRow}>
+            <div className={s.prefCopy}>
+              <h2 id="settings-activity" className={s.sectionTitle}>{t('settings.activity')}</h2>
+              <p className="muted small">{t('settings.activityHint')}</p>
+            </div>
+            <Link href="/?mine=1" className={buttonClass('secondary')}>{t('settings.activityLink')}</Link>
+          </div>
+        </section>
+
         <section className={s.card} aria-labelledby="settings-sessions">
           <h2 id="settings-sessions" className={s.sectionTitle}>{t('settings.sessions')}</h2>
           <p className="muted small">{t('settings.sessionsHint')}</p>
-          <Button type="button" variant="secondary" loading={logoutAll.isPending}
-            onClick={() => {
-              if (typeof window.confirm === 'function' && !window.confirm(t('settings.signOutAllConfirm'))) return
-              logoutAll.mutate(undefined, { onSuccess: () => navigate('/'), onError: (e) => toast.error(e.message) })
-            }}>
-            {t('settings.signOutAll')}
-          </Button>
-        </section>
-
-        <section className={s.activitySection} aria-labelledby="settings-activity">
-          <div className={s.activityHead}>
-            <div><h2 id="settings-activity" className={s.sectionTitle}>{t('settings.activity')}</h2><p className="muted small">{t('settings.activityHint')}</p></div>
-            <div className={s.segmented} role="tablist" aria-label={t('settings.activityTabs')}>
-              {([['submitted', 'settings.yourIdeas', submitted.length], ['voted', 'settings.voted', voted.length]] as const).map(([key, label, cnt]) => (
-                <button key={key} type="button" role="tab" aria-selected={tab === key}
-                  className={`${s.segment} ${tab === key ? s.segmentActive : ''}`} onClick={() => setTab(key)}>
-                  <span>{t(label)}</span>{activity.data && <span className={s.count}>{cnt}</span>}
-                </button>
-              ))}
+          {confirmLogoutAll ? (
+            <div className={s.confirm} role="group" aria-label={t('settings.signOutAll')}>
+              <span className={s.confirmText}>{t('settings.signOutAllConfirm')}</span>
+              <Button type="button" variant="danger" size="sm" loading={logoutAll.isPending}
+                onClick={() => logoutAll.mutate(undefined, { onSuccess: () => navigate('/'), onError: (e) => toast.error(e.message) })}>
+                {t('settings.signOutAll')}
+              </Button>
+              <Button type="button" variant="ghost" size="sm" autoFocus onClick={() => setConfirmLogoutAll(false)}>{t('common.cancel')}</Button>
             </div>
-          </div>
-          {activity.isPending ? (
-            <div className={s.skeleton} role="status" aria-busy="true" aria-label={t('settings.loadingActivity')}>
-              <div className="skel-bar" style={{ width: '100%', height: 64 }} /><div className="skel-bar" style={{ width: '100%', height: 64 }} />
-            </div>
-          ) : activity.isError ? <div className={s.emptyCard}><p className="error-text" role="alert">{activity.error.message}</p></div>
-            : activePosts.length === 0 ? (
-              <div className={s.emptyCard}>
-                <p className="muted">{tab === 'submitted' ? t('settings.noSubmitted') : t('settings.noVoted')}</p>
-                <Link href={tab === 'submitted' ? '/new' : '/'} className={buttonClass('secondary')}>
-                  {tab === 'submitted' ? t('board.shareIdea') : t('settings.browseIdeas')}
-                </Link>
-              </div>
-            ) : (
-              <>
-                <div className={s.listCard}>{activePosts.map((post) => <PostRow key={post.id} post={post} />)}</div>
-                {activePosts.length >= ACTIVITY_LIMIT && <p className="muted small">{t('settings.showingLatest', { n: ACTIVITY_LIMIT })}</p>}
-              </>
-            )}
+          ) : (
+            <Button type="button" variant="secondary" onClick={() => setConfirmLogoutAll(true)}>{t('settings.signOutAll')}</Button>
+          )}
         </section>
       </div>
     </div>

@@ -4,14 +4,18 @@ import { t } from './i18n'
 export const useDocumentTitle = (title: string) => { useEffect(() => { document.title = title }, [title]) }
 
 const RETURN_PATHS = new Set(['/', '/roadmap', '/changelog', '/notifications'])
-let returnPath = '/'
-export const rememberReturnPath = (path: string) => { if (RETURN_PATHS.has(path)) returnPath = path }
+let returnTarget: { path: string; href: string } = { path: '/', href: '/' }
+export const rememberReturnPath = (path: string, search = '') => {
+  if (!RETURN_PATHS.has(path)) return
+  const qs = search ? (search.startsWith('?') ? search : `?${search}`) : ''
+  returnTarget = { path, href: `${path}${qs}` }
+}
 
 export function getReturnLink(): { href: string; label: string } {
-  if (returnPath === '/roadmap') return { href: '/roadmap', label: t('common.roadmap') }
-  if (returnPath === '/changelog') return { href: '/changelog', label: t('common.changelog') }
-  if (returnPath === '/notifications') return { href: '/notifications', label: t('notifications.pageTitle') }
-  return { href: '/', label: t('common.allIdeas') }
+  if (returnTarget.path === '/roadmap') return { href: returnTarget.href, label: t('common.roadmap') }
+  if (returnTarget.path === '/changelog') return { href: returnTarget.href, label: t('common.changelog') }
+  if (returnTarget.path === '/notifications') return { href: returnTarget.href, label: t('notifications.pageTitle') }
+  return { href: returnTarget.href, label: t('common.allIdeas') }
 }
 
 export function buildUrl(path: string, search?: Record<string, string | undefined>): string {

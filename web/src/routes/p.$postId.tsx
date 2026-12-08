@@ -4,7 +4,7 @@ import { Link, useLocation, useParams } from 'wouter'
 import { ApiError } from '../api/client'
 import {
   commentsQuery, meQuery, postQuery, useCreateComment, useDeleteComment, useDeletePost,
-  useEditComment, useSetChangelogPublished, useToggleFollow, useUpdatePost,
+  useEditComment, useToggleFollow, useUpdatePost,
 } from '../api/queries'
 import { isClosed, type Attachment, type Category, type Post, type StatusDef } from '../api/types'
 import { AdminActions } from '../components/AdminActions'
@@ -16,10 +16,11 @@ import { ArrowLeftIcon, BellIcon, ChevronDownIcon, LockIcon, SlidersIcon, Sparkl
 import { ImageGallery } from '../components/ImageGallery'
 import { ImagePicker, useImageUpload } from '../components/ImagePicker'
 import { Markdown } from '../components/Markdown'
+import { openSignInModal } from '../components/SignInModal'
 import { StatusBadge } from '../components/StatusBadge'
 import { toast } from '../components/Toast'
 import { VoteButton } from '../components/VoteButton'
-import { formatDate, postParam, timeAgo } from '../components/text'
+import { postParam, timeAgo } from '../components/text'
 import { errorText, useT } from '../i18n'
 import { buildUrl, getReturnLink, useDocumentTitle } from '../router'
 import { useUnsavedChanges } from '../useUnsavedChanges'
@@ -31,6 +32,14 @@ export function parsePostId(param: string): number {
   const n = Number.parseInt(param, 10)
   if (!Number.isFinite(n) || n <= 0) throw new ApiError(404, 'not_found', errorText('post_not_found'))
   return n
+}
+
+const commentDraftKey = (postId: number) => `wada_comment_draft:${postId}`
+function loadCommentDraft(postId: number): string {
+  try { return localStorage.getItem(commentDraftKey(postId)) ?? '' } catch { return '' }
+}
+function saveCommentDraft(postId: number, text: string) {
+  try { text.trim() ? localStorage.setItem(commentDraftKey(postId), text) : localStorage.removeItem(commentDraftKey(postId)) } catch {}
 }
 
 export function PostDetail() {
@@ -54,7 +63,7 @@ export function PostDetail() {
 
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [commentBody, setCommentBody] = useState('')
+  const [commentBody, setCommentBody] = useState(() => loadCommentDraft(post.id))
   const [commentImages, setCommentImages] = useState<Attachment[]>([])
   const commentUpload = useImageUpload(commentImages, setCommentImages, 2)
   useUnsavedChanges(!editing && (commentBody.trim() !== '' || commentImages.length > 0 || commentUpload.uploading > 0), t('common.unsavedLeave'))
@@ -67,6 +76,7 @@ export function PostDetail() {
     const body = commentBody, imageIDs = commentImages.map((a) => a.id)
     createComment.mutate({ body, attachmentIds: imageIDs }, {
       onSuccess: () => {
+        saveCommentDraft(post.id, '')
         setCommentBody((c) => (c === body ? '' : c))
         setCommentImages((c) => (c.length === imageIDs.length && c.every((a) => imageIDs.includes(a.id)) ? [] : c))
       },
@@ -91,7 +101,7 @@ export function PostDetail() {
                 <span className={s.authorWrap}><Avatar name={post.author.name} size="sm" isAdmin={post.author.isAdmin} /><span>{post.author.name}</span></span>
                 <span className={s.dot} aria-hidden="true">·</span>
                 <span>{timeAgo(post.createdAt)}</span>
-                {user && !post.mergedInto && (
+                {user && !post.mergedInto && !post.voted && (
                   <Button variant="ghost" size="sm" loading={follow.isPending}
                     onClick={() => { if (!follow.isPending) follow.mutate(undefined, { onError: (e) => toast.error(e.message) }) }}>
                     <BellIcon size={13} /><span>{post.following ? t('follow.following') : t('follow.follow')}</span>
@@ -159,17 +169,23 @@ export function PostDetail() {
         <div className={s.commentForm}>
           {closed && !user?.isAdmin ? (
             <p className={s.closedNote}><LockIcon size={14} /><span>{t('post.closedNote')}</span></p>
-          ) : !user ? (
-            <p className="muted small">
-              <Link href={buildUrl('/signin', { redirect: `/p/${postParam(post)}`, intent: 'comment' })}>{t('post.signInPrefix')}</Link>
-              {t('post.signInSuffix')}
-            </p>
           ) : (
-            <form className={s.composer} onSubmit={(e) => { e.preventDefault(); submitComment() }} onPaste={commentUpload.onPaste}>
+            <form className={s.composer} onSubmit={(e) => {
+              e.preventDefault()
+              if (!commentBody.trim()) return
+              if (!user) {
+                saveCommentDraft(post.id, commentBody)
+                const redirect = `/p/${postParam(post)}`
+                const opened = openSignInModal({ intent: 'comment', redirect, onSignedIn: () => submitComment() })
+                if (!opened) navigate(buildUrl('/signin', { redirect, intent: 'comment' }))
+                return
+              }
+              submitComment()
+            }} onPaste={user ? commentUpload.onPaste : undefined}>
               <Textarea label={<span className="visually-hidden">{t('post.commentLabel')}</span>} placeholder={t('post.commentPlaceholder')}
                 value={commentBody} onChange={(e) => setCommentBody(e.target.value)} maxLength={2000} counter style={{ minHeight: 96 }}
-                onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); submitComment() } }} />
-              <ImagePicker upload={commentUpload} items={commentImages} max={2} compact />
+                onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
+              {user && <ImagePicker upload={commentUpload} items={commentImages} max={2} compact />}
               <div className={s.composerFoot}>
                 <span className={s.shortcutHint} aria-hidden="true"><kbd className="kbd">{modKey}</kbd><kbd className="kbd">↵</kbd><span>{t('post.sendHint')}</span></span>
                 <Button type="submit" loading={createComment.isPending} disabled={!commentBody.trim() || commentUpload.uploading > 0}>
@@ -189,6 +205,7 @@ function EditForm({ post, categories, onDone }: { post: Post; categories: Catego
   const [title, setTitle] = useState(post.title), [body, setBody] = useState(post.body ?? '')
   const [categoryId, setCategoryId] = useState(post.category ? String(post.category.id) : '')
   const [attachments, setAttachments] = useState<Attachment[]>(post.attachments ?? [])
+  const [confirmCancel, setConfirmCancel] = useState(false)
   const upload = useImageUpload(attachments, setAttachments, 3), update = useUpdatePost(post.id)
   const dirty = upload.uploading > 0 || title !== post.title || body !== (post.body ?? '') ||
     categoryId !== (post.category ? String(post.category.id) : '') ||
@@ -203,63 +220,49 @@ function EditForm({ post, categories, onDone }: { post: Post; categories: Catego
   }
   return (
     <form className="stack" onSubmit={onSubmit}>
-      <Input label={t('new.titleLabel')} value={title} onChange={(e) => setTitle(e.target.value)} minLength={5} maxLength={120} counter required autoFocus
+      <Input label={t('new.titleLabel')} value={title} onChange={(e) => { setTitle(e.target.value); setConfirmCancel(false) }} minLength={5} maxLength={120} counter required autoFocus
         hint={title.trim() && title.trim().length < 5 ? t('new.titleMin') : undefined} />
       {categories.length > 0 && (
         <div>
           <label className="small muted" htmlFor="edit-category" style={{ display: 'block', marginBottom: 6 }}>{t('new.categoryLabel')}</label>
-          <select id="edit-category" className={fieldClass} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+          <select id="edit-category" className={fieldClass} value={categoryId} onChange={(e) => { setCategoryId(e.target.value); setConfirmCancel(false) }}>
             <option value="">{t('new.categoryNone')}</option>
             {categories.map((c) => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
           </select>
         </div>
       )}
-      <Textarea label={t('post.detailsLabel')} hint={t('new.bodyHint')} value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} counter />
+      <Textarea label={t('post.detailsLabel')} hint={t('new.bodyHint')} value={body} onChange={(e) => { setBody(e.target.value); setConfirmCancel(false) }} maxLength={5000} counter />
       <ImagePicker upload={upload} items={attachments} max={3} deferDelete />
       {update.error && <p className="error-text" role="alert">{update.error.message}</p>}
-      <div className={s.actions}>
-        <Button variant="secondary" onClick={() => { if (!dirty || typeof window.confirm !== 'function' || window.confirm(t('common.unsavedLeave'))) onDone() }}>{t('comment.cancel')}</Button>
-        <Button type="submit" loading={update.isPending} disabled={title.trim().length < 5 || upload.uploading > 0}>
-          {t(upload.uploading > 0 ? 'images.uploading' : 'common.save')}
-        </Button>
-      </div>
+      {confirmCancel ? (
+        <div className={s.confirm} role="group" aria-label={t('post.discardConfirm')}>
+          <p className={s.confirmText}>{t('post.discardConfirm')}</p>
+          <Button type="button" variant="danger" size="sm" onClick={onDone}>{t('post.discardYes')}</Button>
+          <Button type="button" variant="ghost" size="sm" autoFocus onClick={() => setConfirmCancel(false)}>{t('post.keepEditing')}</Button>
+        </div>
+      ) : (
+        <div className={s.actions}>
+          <Button type="button" variant="secondary" onClick={() => (dirty ? setConfirmCancel(true) : onDone())}>{t('comment.cancel')}</Button>
+          <Button type="submit" loading={update.isPending} disabled={title.trim().length < 5 || upload.uploading > 0}>
+            {t(upload.uploading > 0 ? 'images.uploading' : 'common.save')}
+          </Button>
+        </div>
+      )}
     </form>
   )
 }
 
 function AdminBox({ post, categories, statuses }: { post: Post; categories: Category[]; statuses: StatusDef[] }) {
   const t = useT()
-  const [dirty, setDirty] = useState(false)
   return (
-    <details className={s.admin} onToggle={(e) => {
-      if (!e.currentTarget.open && dirty && typeof window.confirm === 'function' && !window.confirm(t('common.unsavedLeave'))) e.currentTarget.open = true
-    }}>
+    <details className={s.admin}>
       <summary className={s.adminSummary}>
         <span className={s.adminTitle}><SlidersIcon size={14} /><span>{t('admin.box')}</span></span>
         <ChevronDownIcon size={15} className={s.chevron} />
       </summary>
       <div className={s.adminForm}>
-        <AdminActions key={post.id} post={post} categories={categories} statuses={statuses} onDirtyChange={setDirty} />
-        {post.changelogPublishedAt && <ChangelogControl post={post} />}
+        <AdminActions key={post.id} post={post} categories={categories} statuses={statuses} />
       </div>
     </details>
-  )
-}
-
-function ChangelogControl({ post }: { post: Post }) {
-  const t = useT()
-  const setPublished = useSetChangelogPublished(post.id)
-  const published = Boolean(post.changelogPublishedAt)
-  return (
-    <div className={s.changelogBox}>
-      <div><p className={s.changelogTitle}>{t('admin.changelogLabel')}</p><p className="muted small">{t('admin.changelogHint')}</p></div>
-      <Button type="button" variant="secondary" size="sm" loading={setPublished.isPending} onClick={() => {
-        if (!setPublished.isPending) setPublished.mutate(!published, {
-          onSuccess: (p) => toast.info(t(p.changelogPublishedAt ? 'admin.changelogPublished' : 'admin.changelogUnpublished')),
-          onError: (err) => toast.error(err.message),
-        })
-      }}>{published ? t('admin.changelogUnpublish') : t('admin.changelogPublish')}</Button>
-      {published && post.changelogPublishedAt && <p className="muted small">{t('changelog.pageTitle')} · {formatDate(post.changelogPublishedAt)}</p>}
-    </div>
   )
 }

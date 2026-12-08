@@ -1,0 +1,41 @@
+.backdrop {
+  position: fixed; inset: 0; z-index: 55;
+  display: flex; align-items: center; justify-content: center; padding: var(--sp-4);
+  background: color-mix(in srgb, var(--gray-900) 55%, transparent);
+  animation: fadeIn var(--dur-fast) var(--ease);
+}
+@keyframes fadeIn { from { opacity: 0; } }
+
+.dialog {
+  position: relative; width: 100%; max-width: 400px; padding: var(--sp-6);
+  background: var(--surface-elevated); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
+}
+
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-4); }
+.emblem {
+  display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px;
+  margin-bottom: var(--sp-3); border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--border); color: var(--ink);
+}
+.title { font-size: var(--fs-title); letter-spacing: -0.025em; line-height: 1.2; }
+.lead { margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.close {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 32px; height: 32px; margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-1)) 0 0;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); cursor: pointer;
+}
+.close:hover { color: var(--text); background: var(--surface-2); }
+
+.codeRow { display: flex; gap: var(--sp-2); }
+.codeInput {
+  flex: 1; min-width: 0; height: 42px; padding: 0 var(--sp-3);
+  font: inherit; font-size: var(--fs-lg); font-variant-numeric: tabular-nums; letter-spacing: 0.3em;
+  color: var(--text); background: var(--surface-elevated); border: 1px solid var(--border-control); border-radius: var(--radius);
+}
+.codeInput:hover { border-color: var(--border-hover); }
+.codeInput:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+.codeInput[aria-invalid='true'] { border-color: var(--danger); }
+
+.note { margin-top: var(--sp-3); font-size: var(--fs-xs); color: var(--muted); line-height: 1.5; }
+.footerActions { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--border); }

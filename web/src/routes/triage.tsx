@@ -62,7 +62,7 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
     params.bucket && BUCKETS.some((b) => b.key === params.bucket) ? (params.bucket as BucketKey) : BUCKETS.find((b) => counts[b.key] > 0)?.key ?? 'new')
   const [selectedId, setSelectedId] = useState<number | null>(() => { const id = Number(params.post); return Number.isInteger(id) && id > 0 ? id : null })
   const [detailOpen, setDetailOpen] = useState(selectedId !== null)
-  const adminDirty = useRef(false), closeRef = useRef<HTMLButtonElement>(null), panelRef = useRef<HTMLElement>(null)
+  const adminDirty = useRef(false), closeRef = useRef<HTMLButtonElement>(null), panelRef = useRef<HTMLElement>(null), panelBodyRef = useRef<HTMLDivElement>(null)
   const [searchText, setSearchText] = useState(''), [q, setQ] = useState('')
   useEffect(() => { const id = setTimeout(() => setQ(searchText.trim()), 250); return () => clearTimeout(id) }, [searchText])
 
@@ -80,57 +80,75 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
   const allSelected = visibleIds.length > 0 && selectedVisible.length === visibleIds.length
   const statusOptions = statuses.length ? statuses : DEFAULT_STATUSES
   const [bulkStatus, setBulkStatus] = useState('')
+  const [confirmBulk, setConfirmBulk] = useState(false)
+  const [pendingDiscard, setPendingDiscard] = useState<(() => void) | null>(null)
+  const pendingDiscardRef = useRef<(() => void) | null>(null)
+  pendingDiscardRef.current = pendingDiscard
   const bulk = useBulkSetStatus()
+
+  useEffect(() => { if (selectedVisible.length === 0) setConfirmBulk(false) }, [selectedVisible.length])
+  useEffect(() => { if (pendingDiscard) panelBodyRef.current?.scrollTo({ top: 0 }) }, [pendingDiscard])
 
   const syncUrl = (b: BucketKey, postId?: number | null) =>
     window.history.replaceState(null, '', buildUrl('/admin', { bucket: b === 'new' ? undefined : b, post: postId ? String(postId) : undefined }))
-  const canDiscard = () => !adminDirty.current || typeof window.confirm !== 'function' || window.confirm(t('common.unsavedLeave'))
+  const guardDiscard = (action: () => void) => {
+    if (!adminDirty.current) { action(); return }
+    setPendingDiscard(() => action)
+  }
   const total = counts.new + counts.needsReply + counts.stale + counts.ready
   const activeId = detailOpen ? selectedId : null
   const activeIndex = activeId === null ? -1 : currentPosts.findIndex((p) => p.id === activeId)
 
   function chooseBucket(next: BucketKey) {
-    if (!canDiscard()) return
-    setSelected(new Set()); setSearchText(''); setQ(''); setBucket(next); setSelectedId(null); setDetailOpen(false); adminDirty.current = false; syncUrl(next)
+    guardDiscard(() => {
+      setSelected(new Set()); setSearchText(''); setQ(''); setBucket(next); setSelectedId(null); setDetailOpen(false)
+      setPendingDiscard(null); setConfirmBulk(false); adminDirty.current = false; syncUrl(next)
+    })
   }
   function selectPost(id: number) {
-    if (id !== selectedId && !canDiscard()) return
-    if (id !== selectedId) adminDirty.current = false
-    setSelectedId(id); setDetailOpen(true); syncUrl(bucket, id)
+    if (id === selectedId) { setDetailOpen(true); syncUrl(bucket, id); return }
+    guardDiscard(() => {
+      adminDirty.current = false; setPendingDiscard(null); setSelectedId(id); setDetailOpen(true); syncUrl(bucket, id)
+    })
   }
   function closePanel(focus: 'row' | 'tab' = 'row', force = false) {
-    if (!force && !canDiscard()) return
-    const id = selectedId
-    setDetailOpen(false); setSelectedId(null); adminDirty.current = false; syncUrl(bucket)
-    requestAnimationFrame(() => {
-      const target = focus === 'row' && id ? document.querySelector<HTMLElement>(`[data-post-id="${id}"]`) : null
-      ;(target ?? document.querySelector<HTMLElement>(`[data-bucket="${bucket}"]`))?.focus()
-    })
+    const run = () => {
+      const id = selectedId
+      setDetailOpen(false); setSelectedId(null); setPendingDiscard(null); adminDirty.current = false; syncUrl(bucket)
+      requestAnimationFrame(() => {
+        const target = focus === 'row' && id ? document.querySelector<HTMLElement>(`[data-post-id="${id}"]`) : null
+        ;(target ?? document.querySelector<HTMLElement>(`[data-bucket="${bucket}"]`))?.focus()
+      })
+    }
+    if (force) run(); else guardDiscard(run)
   }
   function advance(id: number) {
     const idx = currentPosts.findIndex((p) => p.id === id)
     const next = currentPosts[idx + 1]?.id ?? currentPosts[idx - 1]?.id ?? null
     if (!next) { closePanel('tab', true); return }
-    adminDirty.current = false; setSelectedId(next); syncUrl(bucket, next)
+    adminDirty.current = false; setPendingDiscard(null); setSelectedId(next); syncUrl(bucket, next)
   }
+
+  const selectPostRef = useRef(selectPost)
+  selectPostRef.current = selectPost
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.key !== 'j' && e.key !== 'k') || e.metaKey || e.ctrlKey || e.altKey) return
+      if ((e.key !== 'j' && e.key !== 'k') || e.metaKey || e.ctrlKey || e.altKey || pendingDiscardRef.current) return
       const tg = e.target as HTMLElement | null
       if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.tagName === 'SELECT' || tg.isContentEditable)) return
       const ids = currentPosts.map((p) => p.id)
       if (!ids.length) return
       const step = e.key === 'j' ? 1 : -1
       e.preventDefault()
-      if (detailOpen && selectedId !== null) { const next = ids[ids.indexOf(selectedId) + step]; if (next !== undefined) selectPost(next); return }
+      if (detailOpen && selectedId !== null) { const next = ids[ids.indexOf(selectedId) + step]; if (next !== undefined) selectPostRef.current(next); return }
       const rows = [...document.querySelectorAll<HTMLElement>('[data-post-id]')]
       const at = rows.findIndex((el) => el === document.activeElement)
       rows[at === -1 ? (step > 0 ? 0 : rows.length - 1) : at + step]?.focus()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  })
+  }, [currentPosts, detailOpen, selectedId])
 
   useEffect(() => {
     if (!detailOpen) return
@@ -139,7 +157,10 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
     const unlock = lockPageScroll()
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return
-      if (event.key === 'Escape') { closePanel(); return }
+      if (event.key === 'Escape') {
+        if (pendingDiscardRef.current) { setPendingDiscard(null); return }
+        closePanel(); return
+      }
       if (event.key !== 'Tab' || !panel) return
       const items = [...panel.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])')].filter((el) => el.offsetParent !== null)
       const first = items[0], last = items[items.length - 1]
@@ -181,24 +202,35 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
           </div>
           {selectedVisible.length > 0 && (
             <div className={s.bulkBar} role="region" aria-label={t('triage.bulkRegion')}>
-              <span className={s.bulkCount}>{t('triage.selected', { n: selectedVisible.length })}</span>
-              <select className={s.bulkSelect} value={bulkStatus} aria-label={t('triage.bulkStatus')} onChange={(e) => setBulkStatus(e.target.value)}>
-                <option value="">{t('triage.bulkChoose')}</option>
-                {statusOptions.map((st) => <option key={st.slug} value={st.slug}>{st.name.trim() || t(`status.${st.kind}`)}</option>)}
-              </select>
-              <Button type="button" size="sm" disabled={!bulkStatus} loading={bulk.isPending} onClick={() => {
+              {confirmBulk && bulkStatus ? (() => {
                 const target = statusOptions.find((st) => st.slug === bulkStatus)
                 const name = target?.name.trim() || (target ? t(`status.${target.kind}`) : bulkStatus)
-                if (typeof window.confirm === 'function' && !window.confirm(t('triage.bulkConfirm', { n: selectedVisible.length, status: name }))) return
-                bulk.mutate({ ids: selectedVisible, status: bulkStatus }, {
-                  onSuccess: (res) => {
-                    setSelected(new Set()); setBulkStatus('')
-                    toast.info(res.failed.length ? t('triage.bulkPartial', { n: res.updated.length, failed: res.failed.length }) : t('triage.bulkDone', { n: res.updated.length, notified: res.notified }))
-                  },
-                  onError: (e) => toast.error(e.message),
-                })
-              }}>{t('triage.bulkApply')}</Button>
-              <Button type="button" variant="ghost" size="sm" onClick={() => setSelected(new Set())}>{t('triage.bulkClear')}</Button>
+                return (
+                  <>
+                    <span className={s.bulkCount}>{t('triage.bulkConfirm', { n: selectedVisible.length, status: name })}</span>
+                    <Button type="button" size="sm" loading={bulk.isPending} onClick={() => {
+                      bulk.mutate({ ids: selectedVisible, status: bulkStatus }, {
+                        onSuccess: (res) => {
+                          setSelected(new Set()); setBulkStatus(''); setConfirmBulk(false)
+                          toast.info(res.failed.length ? t('triage.bulkPartial', { n: res.updated.length, failed: res.failed.length }) : t('triage.bulkDone', { n: res.updated.length, notified: res.notified }))
+                        },
+                        onError: (e) => toast.error(e.message),
+                      })
+                    }}>{t('triage.bulkApply')}</Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmBulk(false)}>{t('common.cancel')}</Button>
+                  </>
+                )
+              })() : (
+                <>
+                  <span className={s.bulkCount}>{t('triage.selected', { n: selectedVisible.length })}</span>
+                  <select className={s.bulkSelect} value={bulkStatus} aria-label={t('triage.bulkStatus')} onChange={(e) => { setBulkStatus(e.target.value); setConfirmBulk(false) }}>
+                    <option value="">{t('triage.bulkChoose')}</option>
+                    {statusOptions.map((st) => <option key={st.slug} value={st.slug}>{st.name.trim() || t(`status.${st.kind}`)}</option>)}
+                  </select>
+                  <Button type="button" size="sm" disabled={!bulkStatus} onClick={() => setConfirmBulk(true)}>{t('triage.bulkApply')}</Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => { setSelected(new Set()); setConfirmBulk(false) }}>{t('triage.bulkClear')}</Button>
+                </>
+              )}
             </div>
           )}
           <section className={s.queue} aria-label={t(BUCKETS.find((b) => b.key === bucket)!.label)}>
@@ -212,7 +244,7 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
             ) : (
               <div className={s.list}>
                 <div className={s.rowWrap}>
-                  <label className={s.check}><input type="checkbox" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(visibleIds))} aria-label={t('triage.selectAll')} /></label>
+                  <label className={s.check}><input type="checkbox" checked={allSelected} onChange={() => { setConfirmBulk(false); setSelected(allSelected ? new Set() : new Set(visibleIds)) }} aria-label={t('triage.selectAll')} /></label>
                   <div className={s.listHead} aria-hidden="true">
                     <span>{t('triage.colIdea')}</span><span>{t('triage.colStatus')}</span><span>{t('triage.colVotes')}</span><span>{t('triage.colComments')}</span><span>{t('triage.colAge')}</span><span />
                   </div>
@@ -221,7 +253,7 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
                   <div key={p.id} className={s.rowWrap}>
                     <label className={s.check}>
                       <input type="checkbox" checked={selected.has(p.id)} aria-label={t('triage.selectIdea', { title: p.title })}
-                        onChange={() => setSelected((prev) => { const next = new Set(prev); next.has(p.id) ? next.delete(p.id) : next.add(p.id); return next })} />
+                        onChange={() => { setConfirmBulk(false); setSelected((prev) => { const next = new Set(prev); next.has(p.id) ? next.delete(p.id) : next.add(p.id); return next }) }} />
                     </label>
                     <button type="button" data-post-id={p.id} className={`${s.row} ${p.id === activeId ? s.rowActive : ''}`}
                       onClick={() => selectPost(p.id)} aria-current={p.id === activeId ? 'true' : undefined}>
@@ -271,8 +303,18 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
                     <button ref={closeRef} type="button" className={s.panelClose} onClick={() => closePanel()} aria-label={t('triage.closePanel')}><XIcon size={18} /></button>
                   </div>
                 </header>
-                <div key={activeId} className={s.panelBody}>
-                  <TriageDetail id={activeId} categories={categories} statuses={statuses} onMerged={advance} onDirtyChange={(d) => { adminDirty.current = d }} />
+                <div key={activeId} ref={panelBodyRef} className={s.panelBody}>
+                  {pendingDiscard && (
+                    <div className={s.discardBanner} role="alert" aria-label={t('triage.unsavedBanner')}>
+                      <span className={s.discardText}>{t('triage.unsavedBanner')}</span>
+                      <Button type="button" variant="danger" size="sm" onClick={() => { const fn = pendingDiscard; setPendingDiscard(null); adminDirty.current = false; fn() }}>
+                        {t('triage.discardChanges')}
+                      </Button>
+                      <Button type="button" variant="ghost" size="sm" autoFocus onClick={() => setPendingDiscard(null)}>{t('post.keepEditing')}</Button>
+                    </div>
+                  )}
+                  <TriageDetail id={activeId} categories={categories} statuses={statuses} onMerged={advance}
+                    onDirtyChange={(d) => { adminDirty.current = d; if (!d) setPendingDiscard(null) }} />
                 </div>
               </aside>
             </>

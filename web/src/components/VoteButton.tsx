@@ -7,6 +7,7 @@ import { useT } from '../i18n'
 import { savePendingVote } from '../pendingVote'
 import { buildUrl } from '../router'
 import { TriangleUpIcon } from './Icons'
+import { openSignInModal } from './SignInModal'
 import { toast } from './Toast'
 import s from './VoteButton.module.css'
 
@@ -21,9 +22,11 @@ export function VoteButton({ post, size = 'md', showLabel = true }: {
   function onClick() {
     if (closed) return
     if (!me?.user) {
-      if (window.self !== window.top) { openEmbedSignIn(); return }
       savePendingVote(post.id)
-      navigate(buildUrl('/signin', { redirect: window.location.pathname + window.location.search, intent: 'vote' }))
+      if (window.self !== window.top) { openEmbedSignIn(); return }
+      const redirect = window.location.pathname + window.location.search
+      const opened = openSignInModal({ intent: 'vote', redirect })
+      if (!opened) navigate(buildUrl('/signin', { redirect, intent: 'vote' }))
       return
     }
     vote.mutate(post.id, { onError: (e) => toast.error(e.message) })

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"time"
 
@@ -119,8 +118,8 @@ func (h *Handler) VerifyLink(w http.ResponseWriter, r *http.Request) {
 		h.error(w, r, service.ErrInvalidLink)
 		return
 	}
-	token, user, isNew, err := h.svc.VerifyLink(r.Context(), in.Token, c.Value)
-	h.finishOrErr(w, r, token, user, isNew, in.Redirect, "verify link", err)
+	token, _, _, err := h.svc.VerifyLink(r.Context(), in.Token, c.Value)
+	h.finishOrErr(w, r, token, in.Redirect, "verify link", err)
 }
 
 func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
@@ -134,11 +133,11 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 		h.error(w, r, service.ErrInvalidCode)
 		return
 	}
-	token, user, isNew, err := h.svc.VerifyCode(r.Context(), in.Email, in.Code, c.Value)
-	h.finishOrErr(w, r, token, user, isNew, in.Redirect, "verify code", err)
+	token, _, _, err := h.svc.VerifyCode(r.Context(), in.Email, in.Code, c.Value)
+	h.finishOrErr(w, r, token, in.Redirect, "verify code", err)
 }
 
-func (h *Handler) finishOrErr(w http.ResponseWriter, r *http.Request, token string, user *service.User, isNew bool, rawRedirect, label string, err error) {
+func (h *Handler) finishOrErr(w http.ResponseWriter, r *http.Request, token string, rawRedirect, label string, err error) {
 	if err != nil {
 		h.logNonServiceErr(label, err)
 		h.error(w, r, err)
@@ -147,9 +146,6 @@ func (h *Handler) finishOrErr(w http.ResponseWriter, r *http.Request, token stri
 	h.setSessionCookie(w, token)
 	h.clearLoginIntentCookie(w)
 	redirect := service.SafeRedirect(rawRedirect)
-	if isNew || user.Name == "" {
-		redirect = "/welcome?redirect=" + url.QueryEscape(redirect)
-	}
 	writeJSON(w, http.StatusOK, map[string]string{"redirect": redirect})
 }
 

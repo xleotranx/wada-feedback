@@ -797,7 +797,7 @@ func TestLanguageFollowsTheAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	signInMail := fm.sent[len(fm.sent)-1]
-	if !strings.Contains(signInMail.Subject, "Liên kết đăng nhập") || !strings.Contains(signInMail.Body, "Xin chào") {
+	if !strings.Contains(signInMail.Subject, "Mã đăng nhập") || !strings.Contains(signInMail.Body, "Hoặc nhấn liên kết") {
 		t.Fatalf("sign-in email not in Vietnamese: %+v", signInMail)
 	}
 	_, lan, _, err := svc.VerifyLink(ctx, fm.lastToken(t), intent)

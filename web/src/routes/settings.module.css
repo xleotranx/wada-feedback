@@ -24,12 +24,8 @@
 .segment { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 30px; padding: 0 var(--sp-3); border: none; border-radius: var(--radius-sm); background: transparent; font-size: var(--fs-sm); font-weight: 500; color: var(--muted); cursor: pointer; transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
 .segment:hover { color: var(--text); }
 .segmentActive { background: var(--surface-elevated); color: var(--text); font-weight: 600; box-shadow: var(--shadow-xs); }
-.count { font-size: var(--fs-xs); color: var(--subtle); font-variant-numeric: tabular-nums; }
-.activitySection { display: flex; flex-direction: column; gap: var(--sp-4); }
-.activityHead { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; }
-.listCard { background: var(--surface-elevated); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); overflow: hidden; }
-.emptyCard { display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); padding: var(--sp-8) var(--sp-6); background: var(--surface-elevated); border: 1px solid var(--border); border-radius: var(--radius-lg); text-align: center; }
-.skeleton { display: flex; flex-direction: column; gap: var(--sp-3); }
+.confirm { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-3); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); background: var(--danger-soft); border: 1px solid var(--danger-border); border-radius: var(--radius); font-size: var(--fs-sm); }
+.confirmText { flex: 1; min-width: 12rem; color: var(--text); }
 @media (max-width: 560px) {
   .card { padding: var(--sp-5); }
   .segment { min-height: 36px; }

@@ -54,8 +54,6 @@ describe('Triage drawer', () => {
   })
 
   it('does not discard an edited official response on Escape', async () => {
-    const confirm = vi.fn(() => false)
-    vi.stubGlobal('confirm', confirm)
     renderTriage()
 
     fireEvent.click(await screen.findByRole('button', { name: /CSV export/ }))
@@ -64,10 +62,16 @@ describe('Triage drawer', () => {
 
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.getByRole('dialog', { name: 'Idea detail' })).toBeTruthy()
-    expect(confirm).toHaveBeenCalled()
+    expect(await screen.findByRole('alert', { name: 'You have unsaved changes.' })).toBeTruthy()
 
-    confirm.mockReturnValue(true)
+    // Second Escape dismisses only the discard banner, keeping edits intact.
     fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('alert', { name: 'You have unsaved changes.' })).toBeNull())
+    expect(screen.getByRole('dialog', { name: 'Idea detail' })).toBeTruthy()
+
+    // Trigger again and explicitly discard to close.
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 })

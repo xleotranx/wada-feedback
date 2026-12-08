@@ -39,4 +39,3 @@ export const LockIcon = svg(<><rect x="3.5" y="7.25" width="9" height="6" rx="1.
 export const SlidersIcon = svg(<><path d="M2.5 4.75h11M2.5 11.25h11" /><circle cx="5.5" cy="4.75" r="1.5" fill="var(--surface)" /><circle cx="10.5" cy="11.25" r="1.5" fill="var(--surface)" /></>)
 export const PencilIcon = svg(<path d="m10.25 3 2.75 2.75M3 13l.75-2.75 6.5-6.5 2.75 2.75-6.5 6.5L3 13Z" />)
 export const ImageIcon = svg(<><rect x="2.25" y="3" width="11.5" height="10" rx="1.75" /><circle cx="5.75" cy="6.25" r="1" fill="currentColor" stroke="none" /><path d="m2.75 11.25 3.25-3 2.25 2 2-1.75 3 2.75" /></>)
-export const MoreIcon = svg(<><circle cx="3.5" cy="8" r="1" fill="currentColor" stroke="none" /><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none" /><circle cx="12.5" cy="8" r="1" fill="currentColor" stroke="none" /></>)

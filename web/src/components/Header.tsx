@@ -6,9 +6,9 @@ import { useT } from '../i18n'
 import { buildUrl } from '../router'
 import { useTheme } from '../theme'
 import { Avatar } from './Avatar'
-import { Button } from './Button'
-import { BellIcon, BrandMark, ChevronDownIcon, MoonIcon, MoreIcon, SunIcon } from './Icons'
+import { BellIcon, BrandMark, ChevronDownIcon, MoonIcon, SunIcon } from './Icons'
 import { LanguageSwitch } from './LanguageSwitch'
+import { openSignInModal } from './SignInModal'
 import { toast } from './Toast'
 import s from './Header.module.css'
 
@@ -19,28 +19,24 @@ export function Header() {
   const [location] = useLocation()
   const search = useSearch()
   const { resolved: theme, toggle: toggleTheme } = useTheme()
-  const accountRef = useRef<HTMLDetailsElement>(null), moreRef = useRef<HTMLDetailsElement>(null)
+  const accountRef = useRef<HTMLDetailsElement>(null)
   const user = me?.user
-  const signInHref = buildUrl('/signin', { redirect: location === '/signin' || location === '/signin/check' ? undefined : search ? `${location}?${search}` : location })
+  const currentPath = location === '/signin' || location === '/signin/check' ? undefined : search ? `${location}?${search}` : location
+  const signInHref = buildUrl('/signin', { redirect: currentPath })
   const { data: notes } = useInfiniteQuery({ ...notificationsQuery, enabled: Boolean(user), refetchInterval: 60_000 })
   const unread = notes?.pages[0]?.unread ?? 0
   const active = (path: string) => (location === path ? 'active' : undefined)
   const themeLabel = theme === 'dark' ? t('header.themeLight') : t('header.themeDark')
 
   useEffect(() => {
-    const menus = [accountRef, moreRef]
-    const onPointerDown = (e: PointerEvent) => menus.forEach((r) => { if (r.current?.open && !r.current.contains(e.target as Node)) r.current.open = false })
+    const onPointerDown = (e: PointerEvent) => { if (accountRef.current?.open && !accountRef.current.contains(e.target as Node)) accountRef.current.open = false }
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      menus.forEach((r) => { if (r.current?.open) { r.current.open = false; r.current.querySelector('summary')?.focus() } })
+      if (e.key === 'Escape' && accountRef.current?.open) { accountRef.current.open = false; accountRef.current.querySelector('summary')?.focus() }
     }
     document.addEventListener('pointerdown', onPointerDown); document.addEventListener('keydown', onKeyDown)
     return () => { document.removeEventListener('pointerdown', onPointerDown); document.removeEventListener('keydown', onKeyDown) }
   }, [])
-  useEffect(() => {
-    if (accountRef.current) accountRef.current.open = false
-    if (moreRef.current) moreRef.current.open = false
-  }, [location])
+  useEffect(() => { if (accountRef.current) accountRef.current.open = false }, [location])
 
   const closeAccount = () => { if (accountRef.current) accountRef.current.open = false }
 
@@ -57,13 +53,15 @@ export function Header() {
               <Link key={href} href={href} className={s.link} data-status={active(href)} aria-current={location === href ? 'page' : undefined}>{t(label)}</Link>
             ))}
           </div>
-          {!user && <Link href={signInHref} className={s.signInLink} data-status={active('/signin')} aria-current={location === '/signin' ? 'page' : undefined}>{t('common.signIn')}</Link>}
-          <div className={s.prefs}>
-            <LanguageSwitch compact />
-            <Button variant="ghost" iconOnly onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}>
-              {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
-            </Button>
-          </div>
+          {!user && (
+            <Link href={signInHref} className={s.signInLink} data-status={active('/signin')} aria-current={location === '/signin' ? 'page' : undefined}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0 || location === '/signin' || location === '/signin/check') return
+                if (openSignInModal({ intent: 'default', redirect: currentPath })) e.preventDefault()
+              }}>
+              {t('common.signIn')}
+            </Link>
+          )}
           {user && (
             <Link href="/notifications" className={s.bell} aria-label={unread ? t('header.notificationsUnread', { n: unread }) : t('header.notifications')}
               title={t('header.notifications')} aria-current={location === '/notifications' ? 'page' : undefined}>
@@ -89,22 +87,19 @@ export function Header() {
                   {user.isAdmin && <Link href="/admin" className={s.accountItem} aria-current={location === '/admin' || location.startsWith('/admin/') ? 'page' : undefined} onClick={closeAccount}>{t('common.admin')}</Link>}
                   <Link href="/?mine=1" className={s.accountItem} onClick={closeAccount}>{t('header.myIdeas')}</Link>
                   <Link href="/settings" className={s.accountItem} aria-current={location === '/settings' ? 'page' : undefined} onClick={closeAccount}>{t('common.settings')}</Link>
+                </div>
+                <div className={s.accountPrefs}>
+                  <LanguageSwitch compact />
+                  <button type="button" className={s.themeBtn} onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}>
+                    {theme === 'dark' ? <SunIcon size={14} /> : <MoonIcon size={14} />}
+                  </button>
+                </div>
+                <div className={s.accountItems}>
                   <button type="button" className={s.accountItem} onClick={() => { closeAccount(); logout.mutate(undefined, { onError: (e) => toast.error(e.message) }) }}>{t('common.signOut')}</button>
                 </div>
               </div>
             </details>
           )}
-          <details className={s.more} ref={moreRef}>
-            <summary className={s.moreTrigger} aria-label={t('header.moreMenu')} title={t('header.moreMenu')}><MoreIcon size={18} /></summary>
-            <div className={s.accountPanel}>
-              <div className={s.morePrefs}><span className={s.moreLabel}>{t('settings.language')}</span><LanguageSwitch compact /></div>
-              <div className={s.accountItems}>
-                <button type="button" className={s.accountItem} onClick={toggleTheme}>
-                  {theme === 'dark' ? <SunIcon size={15} /> : <MoonIcon size={15} />}<span>{themeLabel}</span>
-                </button>
-              </div>
-            </div>
-          </details>
         </nav>
       </div>
     </header>

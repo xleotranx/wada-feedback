@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"strings"
 	"testing"
 
 	"wada-feedback/internal/service"
 )
 
-var codeRe = regexp.MustCompile(`code on the sign-in page: (\d{6})`)
+var codeRe = regexp.MustCompile(`Your sign-in code: (\d{6})`)
 
 func lastCode(t *testing.T, fm *fakeMail) string {
 	t.Helper()
@@ -99,5 +100,37 @@ func TestSignInCodeGuessLimits(t *testing.T) {
 	}
 	if _, _, _, err := svc.VerifyLink(ctx, fm.lastToken(t), intent); err != nil {
 		t.Fatalf("link must still work when codes are locked: %v", err)
+	}
+}
+
+func TestEmailToneAndSignInCodePlacement(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+
+	if _, err := svc.RequestLink(ctx, "lan@example.com", "/", "en"); err != nil {
+		t.Fatal(err)
+	}
+	mail := fm.sent[len(fm.sent)-1]
+	code := lastCode(t, fm)
+	if !strings.Contains(mail.Subject, code) {
+		t.Fatalf("expected code %s in subject %q", code, mail.Subject)
+	}
+	firstLine, _, _ := strings.Cut(mail.Body, "\n")
+	if !strings.Contains(firstLine, code) {
+		t.Fatalf("expected code %s on first line %q", code, firstLine)
+	}
+
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	author := signIn(t, svc, fm, "author@example.com")
+	p, err := svc.CreatePost(ctx, author, service.CreatePostInput{Title: "Add declined email tone test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDeclined, "Out of scope."); err != nil {
+		t.Fatal(err)
+	}
+	declinedMail := fm.sent[len(fm.sent)-1]
+	if strings.Contains(declinedMail.Body, "Good news") || strings.Contains(declinedMail.Body, "Great news") || strings.Contains(declinedMail.Body, "Tin vui") {
+		t.Fatalf("declined status email should not say good news: %s", declinedMail.Body)
 	}
 }

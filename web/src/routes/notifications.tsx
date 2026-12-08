@@ -56,7 +56,13 @@ function NotificationList() {
                           ? <><span>{t('notifications.status')}</span> <StatusBadge status={n.status} name={n.statusName} kind={n.statusKind} /> <span>{t('notifications.on')}</span> </>
                           : <><span>{t('notifications.response')}</span> <span>{t('notifications.on')}</span> </>
                         ) : <><strong>{n.commentAuthor || t('notifications.someone')}</strong> <span>{t('notifications.commented')}</span> </>}
-                        <Link href={`/p/${postParam({ id: n.postId, slug: n.postSlug })}`}>{n.postTitle}</Link>
+                        <Link href={`/p/${postParam({ id: n.postId, slug: n.postSlug })}`}
+                          onClick={(e) => {
+                            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+                            if (!n.read && unread === 1 && !markRead.isPending) markRead.mutate()
+                          }}>
+                          {n.postTitle}
+                        </Link>
                       </p>
                       {n.kind === 'comment' && n.commentBody && <p className={s.body}><Linkify text={n.commentBody} /></p>}
                       <time className={s.time} dateTime={n.createdAt}>{timeAgo(n.createdAt)}</time>

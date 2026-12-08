@@ -10,11 +10,12 @@ export function PendingVote() {
   const t = useT(), qc = useQueryClient(), { data: me } = useQuery(meQuery), vote = useVote(), done = useRef(false)
   const signedIn = Boolean(me?.user)
   useEffect(() => {
-    if (!signedIn || done.current) return
+    if (!signedIn) { done.current = false; return }
+    if (done.current) return
     done.current = true
     const id = takePendingVote()
     if (id === null) return
-    qc.fetchQuery(postQuery(id)).then((post) => {
+    qc.fetchQuery({ ...postQuery(id), staleTime: 0 }).then((post) => {
       if (post.voted || isClosed(post.status, post.statusKind) || post.mergedInto) return
       vote.mutate(post.id, { onSuccess: () => toast.info(t('vote.pendingDone', { title: post.title })), onError: (e) => toast.error(e.message) })
     }).catch(() => {})

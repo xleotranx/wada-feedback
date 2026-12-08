@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { similarQuery, useMergePost, useRefreshPost, useSetStatus } from '../api/queries'
+import { similarQuery, useMergePost, useRefreshPost, useSetChangelogPublished, useSetStatus } from '../api/queries'
 import { DEFAULT_STATUSES, isStatusKind, type Category, type Post, type Status, type StatusDef, type StatusResult } from '../api/types'
 import { useT } from '../i18n'
 import { useUnsavedChanges } from '../useUnsavedChanges'
@@ -24,7 +24,7 @@ export function AdminActions({ post, categories, statuses, submitLabel, defaultP
   const [mergeQuery, setMergeQuery] = useState('')
   const [confirmMerge, setConfirmMerge] = useState<{ id: number; title: string } | null>(null)
   const prevPublished = useRef(Boolean(post.changelogPublishedAt)), publishTouched = useRef(false)
-  const save = useSetStatus(post.id), refreshPost = useRefreshPost(), merge = useMergePost(post.id)
+  const save = useSetStatus(post.id), refreshPost = useRefreshPost(), merge = useMergePost(post.id), setPublished = useSetChangelogPublished(post.id)
   const { data: candidates = [] } = useQuery(similarQuery(mergeQuery))
   const mergeCandidates = candidates.filter((c) => c.id !== post.id)
   const published = Boolean(post.changelogPublishedAt)
@@ -92,7 +92,17 @@ export function AdminActions({ post, categories, statuses, submitLabel, defaultP
             <span><span>{t('admin.publishChangelog')}</span><span className="muted small">{canPublish ? t('admin.publishHint') : t('admin.publishNeedsResponse')}</span></span>
           </label>
         )}
-        {isDone && published && <p className={`small muted ${s.published}`}>{t('admin.publishedNote')}{!canPublish && ` ${t('admin.publishNeedsResponse')}`}</p>}
+        {isDone && published && (
+          <div className={s.published}>
+            <p className="small muted">{t('admin.publishedNote')}{!canPublish && ` ${t('admin.publishNeedsResponse')}`}</p>
+            <Button type="button" variant="ghost" size="sm" loading={setPublished.isPending} onClick={() => {
+              if (!setPublished.isPending) setPublished.mutate(false, {
+                onSuccess: () => toast.info(t('admin.changelogUnpublished')),
+                onError: (err) => toast.error(err.message),
+              })
+            }}>{t('admin.changelogUnpublish')}</Button>
+          </div>
+        )}
         {save.error && <p className="error-text" role="alert">{save.error.message}</p>}
         <div className={s.actions}><Button type="submit" loading={save.isPending}>{submitLabel ?? t('admin.saveStatus')}</Button></div>
       </form>

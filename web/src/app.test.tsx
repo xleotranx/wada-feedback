@@ -6,11 +6,14 @@ import { toggleVoted } from './api/queries'
 import { App } from './App'
 import { AdminActions } from './components/AdminActions'
 import { ImageGallery } from './components/ImageGallery'
+import { PendingVote } from './components/PendingVote'
+import { SignInModalHost, openSignInModal } from './components/SignInModal'
 import { ToastHost } from './components/Toast'
+import { VoteButton } from './components/VoteButton'
 import { Linkify } from './components/text'
 import { errorText, getLang, setLang, t } from './i18n'
 import { getReturnLink, rememberReturnPath, safeRedirect } from './router'
-import { validateBoardSearch } from './routes/index'
+import { Board, validateBoardSearch } from './routes/index'
 import { RoadmapPage, columnLink, moveTargets } from './routes/roadmap'
 import { AdminPage } from './routes/admin'
 import { ChangelogPage } from './routes/changelog'
@@ -132,6 +135,8 @@ describe('getReturnLink', () => {
     expect(getReturnLink()).toEqual({ href: '/changelog', label: "What's new" })
     rememberReturnPath('/notifications')
     expect(getReturnLink()).toEqual({ href: '/notifications', label: 'Notifications' })
+    rememberReturnPath('/', '?status=planned&q=csv')
+    expect(getReturnLink()).toEqual({ href: '/?status=planned&q=csv', label: 'All ideas' })
     rememberReturnPath('/')
     expect(getReturnLink()).toEqual({ href: '/', label: 'All ideas' })
   })
@@ -562,21 +567,9 @@ describe('roadmap states', () => {
 })
 
 describe('Settings page', () => {
-  const post = (id: number, title: string) => ({
-    id,
-    slug: `idea-${id}`,
-    title,
-    status: id === 2 ? 'planned' : 'open',
-    votes: id,
-    comments: 0,
-    voted: true,
-    author: { id: 9, name: 'Lan' },
-    createdAt: '2026-01-01T00:00:00Z',
-  })
-
   let patched: unknown
 
-  function stubSettings(activity: { submitted: unknown[]; voted: unknown[] }) {
+  function stubSettings() {
     patched = undefined
     vi.stubGlobal(
       'fetch',
@@ -589,7 +582,6 @@ describe('Settings page', () => {
             siteName: 'Acme',
           })
         }
-        if (url === '/api/me/activity') return json(activity)
         throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
       }),
     )
@@ -602,10 +594,8 @@ describe('Settings page', () => {
     setLang('en')
   })
 
-  it('switches appearance between System, Light, and Dark and shows user activity tabs', async () => {
-    const submittedPost = post(1, 'Keyboard shortcuts')
-    const votedPost = post(2, 'Slack webhooks')
-    stubSettings({ submitted: [submittedPost], voted: [votedPost, submittedPost] })
+  it('switches appearance between System, Light, and Dark and links to user activity on the board', async () => {
+    stubSettings()
 
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -615,10 +605,10 @@ describe('Settings page', () => {
       </QueryClientProvider>,
     )
 
-    // Profile + Admin badge + workspace shortcut + Submitted idea render.
+    // Profile + Admin badge + workspace shortcut + board activity link render.
     expect(await screen.findByText('Admin')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Manage workspace' }).getAttribute('href')).toBe('/admin/settings')
-    expect(await screen.findByText('Keyboard shortcuts')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'View on the board' }).getAttribute('href')).toBe('/?mine=1')
 
     // Save stays off until the form actually differs from the account.
     const saveButton = screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement
@@ -626,10 +616,6 @@ describe('Settings page', () => {
     fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Lan Pham' } })
     expect(saveButton.disabled).toBe(false)
     expect(screen.getByText('You have unsaved changes.')).toBeTruthy()
-
-    // Switch to Voted tab.
-    fireEvent.click(screen.getByRole('tab', { name: /Voted/ }))
-    expect(await screen.findByText('Slack webhooks')).toBeTruthy()
 
     // Appearance selector updates dataset.theme and resets to system.
     fireEvent.click(screen.getByRole('radio', { name: 'Dark' }))
@@ -643,26 +629,8 @@ describe('Settings page', () => {
     // Language switch re-renders the page in Vietnamese, and stores it on the account.
     fireEvent.click(screen.getByRole('radio', { name: 'Tiếng Việt' }))
     expect(await screen.findByText('Cài đặt')).toBeTruthy()
-    expect(screen.getByRole('tab', { name: /Đã bình chọn/ })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Xem trên bảng ý tưởng' }).getAttribute('href')).toBe('/?mine=1')
     await waitFor(() => expect(patched).toEqual({ lang: 'vi' }))
-
-    // Under the cap, no truncation hint.
-    expect(screen.queryByText(/Showing the latest/)).toBeNull()
-  })
-
-  it('hints when an activity list hits the 50-item cap', async () => {
-    const many = Array.from({ length: 50 }, (_, i) => post(i + 1, `Idea ${i + 1}`))
-    stubSettings({ submitted: many, voted: [] })
-
-    render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <Suspense fallback={<p>loading</p>}>
-          <Settings />
-        </Suspense>
-      </QueryClientProvider>,
-    )
-
-    expect(await screen.findByText('Showing the latest 50 only.')).toBeTruthy()
   })
 
   it('ignores whitespace-only edits that the server normalizes away', async () => {
@@ -672,7 +640,6 @@ describe('Settings page', () => {
       vi.fn(async (url: string) => {
         const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
         if (url === '/api/me') return json({ user, siteName: 'Acme' })
-        if (url === '/api/me/activity') return json({ submitted: [], voted: [] })
         throw new Error(`unexpected ${url}`)
       }),
     )
@@ -731,7 +698,9 @@ describe('ImageGallery', () => {
 
 describe('AdminPage', () => {
   afterEach(() => {
+    cleanup()
     vi.unstubAllGlobals()
+    window.history.pushState({}, '', '/')
   })
 
   it('loads workspace settings, categories, and team and saves updated copy', async () => {
@@ -826,6 +795,7 @@ describe('AdminPage', () => {
     expect(savedSettings).not.toHaveProperty('privateBoard')
     expect(savedSettings).not.toHaveProperty('webhookUrl')
     await waitFor(() => expect(scope.queryByText('Unsaved changes in this section.')).toBeNull())
+    fireEvent.click(scope.getByRole('tab', { name: 'Sharing & Access' }))
     expect(scope.getByText(/widget\.js/)).toBeTruthy()
   })
 
@@ -944,6 +914,7 @@ describe('AdminPage', () => {
     )
     const scope = within(view.container)
 
+    fireEvent.click(await scope.findByRole('tab', { name: 'Integrations & Data' }))
     const input = (await scope.findByLabelText('Ideas CSV (required)')) as HTMLInputElement
     const file = new File([csv], 'ideas.csv', { type: 'text/csv' })
     Object.defineProperty(file, 'text', { value: () => Promise.resolve(csv) })
@@ -1540,5 +1511,298 @@ describe('PostDetail merged banner', () => {
     expect(link.getAttribute('href')).toBe('/p/2-better-idea')
     const voteBtn = scope.getByRole('button', { name: /voting closed/ })
     expect((voteBtn as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('SignInModal inline flow', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('sends magic link, verifies 6-digit code in place, and invokes onSignedIn', async () => {
+    let signedIn = false
+    const calls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') return json({ user: signedIn ? { id: 7, email: 'lan@example.com', name: 'Lan' } : null, siteName: 'Acme' })
+        if (url === '/api/auth/magic-link' && init?.method === 'POST') { calls.push('magic-link'); return json({ ok: true }) }
+        if (url === '/api/auth/verify-code' && init?.method === 'POST') {
+          calls.push('verify-code')
+          signedIn = true
+          return json({ redirect: '/' })
+        }
+        throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
+      }),
+    )
+
+    const onSignedIn = vi.fn()
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SignInModalHost />
+      </QueryClientProvider>,
+    )
+
+    expect(openSignInModal({ intent: 'vote', redirect: '/', onSignedIn })).toBe(true)
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByRole('heading', { name: 'Sign in to vote' })).toBeTruthy()
+
+    fireEvent.change(within(dialog).getByLabelText('Email address'), { target: { value: 'lan@example.com' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }))
+
+    const codeInput = await within(dialog).findByLabelText('6-digit code')
+    fireEvent.change(codeInput, { target: { value: '123456' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sign in' }))
+
+    await waitFor(() => expect(onSignedIn).toHaveBeenCalledTimes(1))
+    expect(calls).toEqual(['magic-link', 'verify-code'])
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('closes on Escape and backdrop click', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/me') return new Response(JSON.stringify({ user: null, siteName: 'Acme' }), { status: 200 })
+        throw new Error(`unexpected ${url}`)
+      }),
+    )
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SignInModalHost />
+      </QueryClientProvider>,
+    )
+
+    expect(openSignInModal({ intent: 'default' })).toBe(true)
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    expect(openSignInModal({ intent: 'default' })).toBe(true)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(dialog.parentElement!)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+})
+
+describe('Vote + SignInModal + PendingVote integration', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
+
+  const post = {
+    id: 1,
+    slug: 'dark-mode',
+    title: 'Dark mode',
+    status: 'open' as const,
+    votes: 3,
+    voted: false,
+    author: { id: 2, name: 'Lan' },
+    createdAt: '2026-01-01T00:00:00Z',
+  }
+
+  it('casts the pending vote exactly once after inline code sign-in and skips if already voted', async () => {
+    let signedIn = false
+    let serverVoted = false
+    let voteCalls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') return json({ user: signedIn ? { id: 7, email: 'lan@example.com', name: 'Lan' } : null, siteName: 'Acme' })
+        if (url === '/api/auth/magic-link' && init?.method === 'POST') return json({ ok: true })
+        if (url === '/api/auth/verify-code' && init?.method === 'POST') { signedIn = true; return json({ redirect: '/' }) }
+        if (url === '/api/posts/1' && (!init?.method || init.method === 'GET')) return json({ ...post, voted: serverVoted })
+        if (url === '/api/posts/1/vote' && init?.method === 'POST') {
+          voteCalls++
+          serverVoted = !serverVoted
+          return json({ voted: serverVoted, votes: serverVoted ? 4 : 3 })
+        }
+        throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
+      }),
+    )
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const view = render(
+      <QueryClientProvider client={qc}>
+        <VoteButton post={post} />
+        <SignInModalHost />
+        <PendingVote />
+      </QueryClientProvider>,
+    )
+
+    const voteBtn = screen.getByRole('button', { name: 'Vote for Dark mode (3)' }) as HTMLButtonElement
+    await waitFor(() => expect(voteBtn.disabled).toBe(false))
+    fireEvent.click(voteBtn)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Email address'), { target: { value: 'lan@example.com' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }))
+    fireEvent.change(await within(dialog).findByLabelText('6-digit code'), { target: { value: '123456' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sign in' }))
+
+    await waitFor(() => expect(voteCalls).toBe(1))
+    expect(serverVoted).toBe(true)
+    view.unmount()
+
+    // Returning voter who already voted on the server must NOT be toggled off.
+    signedIn = false
+    serverVoted = true
+    voteCalls = 0
+    const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc2}>
+        <VoteButton post={post} />
+        <SignInModalHost />
+        <PendingVote />
+      </QueryClientProvider>,
+    )
+    const voteBtn2 = screen.getByRole('button', { name: 'Vote for Dark mode (3)' }) as HTMLButtonElement
+    await waitFor(() => expect(voteBtn2.disabled).toBe(false))
+    fireEvent.click(voteBtn2)
+    const dialog2 = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog2).getByLabelText('Email address'), { target: { value: 'lan@example.com' } })
+    fireEvent.click(within(dialog2).getByRole('button', { name: 'Continue' }))
+    fireEvent.change(await within(dialog2).findByLabelText('6-digit code'), { target: { value: '123456' } })
+    fireEvent.click(within(dialog2).getByRole('button', { name: 'Sign in' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await new Promise((r) => setTimeout(r, 30))
+    expect(voteCalls).toBe(0)
+  })
+})
+
+describe('NewIdea autosubmit and AdminPage hash routing', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+    window.history.pushState({}, '', '/')
+  })
+
+  it('does not autosubmit when typing from empty draft, and prefers guest draft over old user draft', async () => {
+    let createdTitles: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') {
+          return json({
+            user: { id: 7, email: 'user@example.com', name: 'User', isAdmin: false, notify: true, lang: 'en' },
+            siteName: 'Acme',
+            site: { siteName: 'Acme', privateBoard: false, categories: [] },
+          })
+        }
+        if (url === '/api/posts' && init?.method === 'POST') {
+          const body = JSON.parse(String(init.body)) as { title: string }
+          createdTitles.push(body.title)
+          return json({ id: 10, slug: 'fresh-guest', title: body.title, status: 'open', votes: 1, comments: 0, voted: true, author: { id: 7, name: 'User' }, createdAt: '2026-01-01T00:00:00Z' })
+        }
+        if (url.startsWith('/api/posts/similar')) return json({ posts: [] })
+        throw new Error(`unexpected ${init?.method ?? 'GET'} ${url}`)
+      }),
+    )
+
+    // Case 1: Empty storage + ?resume=1&autosubmit=1 -> typing 5 chars must NOT autosubmit.
+    window.history.pushState({}, '', '/new?resume=1&autosubmit=1')
+    const first = render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <NewIdea />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+    const titleInput = await within(first.container).findByLabelText('Title')
+    fireEvent.change(titleInput, { target: { value: 'Hello' } })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(createdTitles).toEqual([])
+    first.unmount()
+
+    // Case 2: Both old user draft and fresh guest draft exist -> fresh guest draft autosubmits once.
+    localStorage.setItem('wada_new_draft:7', JSON.stringify({ title: 'Old stale draft', body: '', categoryId: '' }))
+    localStorage.setItem('wada_new_draft', JSON.stringify({ title: 'Fresh guest idea', body: '', categoryId: '' }))
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <NewIdea />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(createdTitles).toEqual(['Fresh guest idea']))
+  })
+
+  it('opens the Integrations & Data tab when loaded with #integrations', async () => {
+    window.history.pushState({}, '', '/admin/settings#integrations')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') return json({ user: { id: 1, email: 'boss@acme.com', name: 'Boss', isAdmin: true }, siteName: 'Acme', site: { siteName: 'Acme', categories: [] } })
+        if (url === '/api/admin/settings') return json({ siteName: 'Acme', heroTitle: '', heroLead: '', webhookUrl: '', webhookSecretSet: false, notifyAdminsNewPost: true, privateBoard: false, allowedDomains: '', embedOrigins: '' })
+        if (url === '/api/admin/users') return json({ users: [] })
+        throw new Error(`unexpected ${url}`)
+      }),
+    )
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <AdminPage />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    const integrationsTab = await screen.findByRole('tab', { name: 'Integrations & Data' })
+    expect(integrationsTab.getAttribute('aria-selected')).toBe('true')
+  })
+})
+
+describe('Board inline QuickIdeaComposer', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('surfaces similar ideas with one-click Vote buttons while typing', async () => {
+    const existing = {
+      id: 5,
+      slug: 'dark-mode',
+      title: 'Dark mode',
+      status: 'open',
+      votes: 12,
+      comments: 1,
+      voted: false,
+      author: { id: 2, name: 'Lan' },
+      createdAt: '2026-01-01T00:00:00Z',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+        if (url === '/api/me') return json({ user: null, siteName: 'Acme', site: { siteName: 'Acme', privateBoard: false, categories: [] } })
+        if (url.startsWith('/api/posts/similar')) return json({ posts: [existing] })
+        if (url.startsWith('/api/posts')) return json({ posts: [existing] })
+        throw new Error(`unexpected ${url}`)
+      }),
+    )
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Suspense fallback={<p>loading</p>}>
+          <Board />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+
+    const input = await screen.findByPlaceholderText('Have an idea? Share it here…')
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: 'Dark mode theme' } })
+
+    const similar = await screen.findByRole('complementary', { name: 'Similar ideas already posted' })
+    expect(within(similar).getByRole('link', { name: 'Dark mode' })).toBeTruthy()
+    expect(within(similar).getByRole('button', { name: 'Vote for Dark mode (12)' })).toBeTruthy()
   })
 })

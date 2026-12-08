@@ -1,5 +1,5 @@
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Redirect, useLocation } from 'wouter'
 import { meQuery, similarQuery, useCreatePost, useRequestLink } from '../api/queries'
 import type { Attachment } from '../api/types'
@@ -9,28 +9,10 @@ import { ArrowLeftIcon, ChevronUpIcon, SparkleIcon } from '../components/Icons'
 import { ImagePicker, useImageUpload } from '../components/ImagePicker'
 import { StatusBadge } from '../components/StatusBadge'
 import { postParam } from '../components/text'
+import { clearDraft, DRAFT_KEY, draftKey, loadDraft, saveDraft } from '../draft'
 import { getLang, useT } from '../i18n'
 import { buildUrl, useDocumentTitle, useSearchParams } from '../router'
 import s from './new.module.css'
-
-const DRAFT_KEY = 'wada_new_draft'
-const draftKey = (userID?: number) => (userID ? `${DRAFT_KEY}:${userID}` : DRAFT_KEY)
-interface Draft { title: string; body: string; categoryId: string }
-
-function loadDraft(key: string): Draft | null {
-  try {
-    const raw = localStorage.getItem(key)
-    if (!raw) return null
-    const p = JSON.parse(raw) as Partial<Draft>
-    if (typeof p.title !== 'string' && typeof p.body !== 'string') return null
-    const title = typeof p.title === 'string' ? p.title : '', body = typeof p.body === 'string' ? p.body : '', categoryId = typeof p.categoryId === 'string' ? p.categoryId : ''
-    return title || body || categoryId ? { title, body, categoryId } : null
-  } catch { return null }
-}
-function saveDraft(key: string, d: Draft) {
-  try { !d.title && !d.body && !d.categoryId ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(d)) } catch {}
-}
-const clearDraft = (key: string) => { try { localStorage.removeItem(key) } catch {} }
 
 export function NewIdea() {
   const t = useT()
@@ -38,23 +20,42 @@ export function NewIdea() {
   const [, navigate] = useLocation()
   const create = useCreatePost(), requestLink = useRequestLink()
   const key = draftKey(me.user?.id), params = useSearchParams()
-  const [initialDraft] = useState(() => {
+  const wantsAutoSubmit = Boolean(me.user && params.resume === '1' && params.autosubmit === '1')
+  const [draftState] = useState(() => {
+    if (wantsAutoSubmit) {
+      const guest = loadDraft(DRAFT_KEY)
+      if (guest) {
+        clearDraft(DRAFT_KEY)
+        return { draft: guest, autoSubmit: guest.title.trim().length >= 5 }
+      }
+    }
     const own = loadDraft(key)
-    if (own || !me.user || params.resume !== '1') return own
+    if (own || !me.user || params.resume !== '1') return { draft: own, autoSubmit: false }
     const guest = loadDraft(DRAFT_KEY)
     if (guest) clearDraft(DRAFT_KEY)
-    return guest
+    return { draft: guest, autoSubmit: false }
   })
+  const initialDraft = draftState.draft
   const [title, setTitle] = useState(initialDraft?.title ?? ''), [body, setBody] = useState(initialDraft?.body ?? ''), [categoryId, setCategoryId] = useState(initialDraft?.categoryId ?? '')
-  const [restored, setRestored] = useState(Boolean(me.user && initialDraft))
+  const [restored, setRestored] = useState(Boolean(me.user && initialDraft && !draftState.autoSubmit))
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [email, setEmail] = useState(''), [onBehalfEmail, setOnBehalfEmail] = useState(''), [onBehalfName, setOnBehalfName] = useState('')
   const [attachments, setAttachments] = useState<Attachment[]>([]), [debounced, setDebounced] = useState('')
   const imageUpload = useImageUpload(attachments, setAttachments, 3)
   const categories = me.site?.categories ?? []
+  const autoSubmitted = useRef(false)
 
-  useEffect(() => saveDraft(key, { title, body, categoryId }), [title, body, categoryId])
+  useEffect(() => saveDraft(key, { title, body, categoryId }), [key, title, body, categoryId])
   useEffect(() => { const id = setTimeout(() => setDebounced(title.trim()), 300); return () => clearTimeout(id) }, [title])
   useEffect(() => { if (categoryId && !categories.some((c) => String(c.id) === categoryId)) setCategoryId('') }, [categories, categoryId])
+  useEffect(() => {
+    if (autoSubmitted.current || !me.user) return
+    autoSubmitted.current = true
+    if (!draftState.autoSubmit || !initialDraft || initialDraft.title.trim().length < 5) return
+    const validCat = categories.some((c) => String(c.id) === initialDraft.categoryId) ? Number(initialDraft.categoryId) : null
+    create.mutate({ title: initialDraft.title, body: initialDraft.body, categoryId: validCat },
+      { onSuccess: (p) => { clearDraft(key); navigate(`/p/${postParam(p)}`) } })
+  }, [me.user, draftState.autoSubmit, initialDraft, categories, create, key, navigate])
 
   const { data: similar = [] } = useQuery(similarQuery(debounced))
   useDocumentTitle(t('new.pageTitle'))
@@ -83,13 +84,17 @@ export function NewIdea() {
       <form className={`stack ${s.formCard}`} onSubmit={onSubmit} onPaste={me.user ? imageUpload.onPaste : undefined}>
         {restored && (
           <div className={s.draftBanner} role="status">
-            <span>{t('new.draftRestored')}</span>
-            <Button type="button" variant="ghost" size="sm" onClick={() => {
-              if (typeof window.confirm === 'function' && !window.confirm(t('new.discardConfirm'))) return
-              clearDraft(key); setTitle(''); setBody(''); setCategoryId(''); setRestored(false)
-            }}>
-              {t('new.discardDraft')}
-            </Button>
+            <span>{confirmDiscard ? t('new.discardConfirm') : t('new.draftRestored')}</span>
+            {confirmDiscard ? (
+              <div className="row">
+                <Button type="button" variant="danger" size="sm" onClick={() => {
+                  clearDraft(key); setTitle(''); setBody(''); setCategoryId(''); setRestored(false); setConfirmDiscard(false)
+                }}>{t('new.discardDraft')}</Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDiscard(false)}>{t('common.cancel')}</Button>
+              </div>
+            ) : (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDiscard(true)}>{t('new.discardDraft')}</Button>
+            )}
           </div>
         )}
         <Input label={t('new.titleLabel')} placeholder={t('new.titlePlaceholder')}
@@ -123,7 +128,7 @@ export function NewIdea() {
         )}
         <Textarea label={t('new.bodyLabel')} placeholder={t('new.bodyPlaceholder')} hint={t('new.bodyHint')}
           value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} counter />
-        {me.user ? <ImagePicker upload={imageUpload} items={attachments} max={3} /> : <p className="muted small">{t('new.imagesNeedSignIn')}</p>}
+        {me.user && <ImagePicker upload={imageUpload} items={attachments} max={3} />}
         {me.user ? (
           <>
             {me.user.isAdmin && (

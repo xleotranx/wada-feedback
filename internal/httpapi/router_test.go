@@ -156,7 +156,7 @@ func TestHTTPFlow(t *testing.T) {
 	if res, _ := do("POST", "/api/auth/magic-link", map[string]string{"email": "lan@example.com", "redirect": "/new"}); res.StatusCode != 200 {
 		t.Fatalf("magic-link: %d", res.StatusCode)
 	}
-	if redirect := completeSignIn(t, client, ts.URL, cm.last.Body); redirect != "/welcome?redirect="+url.QueryEscape("/new") {
+	if redirect := completeSignIn(t, client, ts.URL, cm.last.Body); redirect != "/new" {
 		t.Fatalf("verify redirect = %q", redirect)
 	}
 

@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { Suspense, useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { Link } from 'wouter'
 import { meQuery, postQuery, roadmapQuery, useRefreshPost, useSetStatus } from '../api/queries'
@@ -11,7 +11,7 @@ import { StatusBadge } from '../components/StatusBadge'
 import { toast } from '../components/Toast'
 import { VoteButton } from '../components/VoteButton'
 import { plainText, postParam } from '../components/text'
-import { useT } from '../i18n'
+import { statusText, useT } from '../i18n'
 import { buildUrl, useDocumentTitle } from '../router'
 import s from './roadmap.module.css'
 
@@ -30,7 +30,7 @@ export function RoadmapPage() {
 function RoadmapBoard() {
   const t = useT()
   const { data } = useSuspenseQuery(roadmapQuery)
-  const { data: me } = useQuery(meQuery)
+  const { data: me } = useSuspenseQuery(meQuery)
   const canMove = Boolean(me?.user?.isAdmin)
   const statuses = me?.site?.statuses?.length ? me.site.statuses : DEFAULT_STATUSES
   useDocumentTitle(t('common.roadmap'))
@@ -50,35 +50,39 @@ function RoadmapBoard() {
         <div className={s.grid}>
           {columns.map((col) => {
             const stDef = statuses.find((st) => st.kind === col.kind)
+            const colLabel = stDef?.name.trim() || t(`status.${col.kind}`)
             return (
-              <section key={col.kind} className={s.col} aria-label={stDef?.name.trim() || t(`status.${col.kind}`)}>
+              <section key={col.kind} className={s.col} aria-label={colLabel}>
                 <div className={s.colHead}>
                   <StatusBadge status={stDef?.slug ?? col.kind} name={stDef?.name} kind={col.kind} />
                   <span className={s.count} aria-label={t(count(col.kind) === 1 ? 'ideas.one' : 'ideas.other', { n: count(col.kind) })}>{count(col.kind)}</span>
                 </div>
                 <div className={s.colBody}>
-                  {col.posts.length === 0 ? <p className={`${s.empty} small`}>{t('roadmap.nothing')}</p> : col.posts.map((p) => (
-                    <article key={p.id} className={s.card}>
-                      <div className={s.cardTop}>
-                        <div className={s.cardMain}>
-                          <Link href={`/p/${postParam(p)}`} className={s.title}>{p.title}</Link>
-                          {(p.statusName || p.comments > 0) && (
-                            <span className={s.cardMeta}>
-                              {p.statusName && <StatusBadge status={p.status} name={p.statusName} kind={p.statusKind} />}
-                              {p.comments > 0 && (
-                                <span className={s.comments} aria-label={t(p.comments === 1 ? 'comments.one' : 'comments.other', { n: p.comments })}>
-                                  <CommentIcon size={12} /><span>{p.comments}</span>
-                                </span>
-                              )}
-                            </span>
-                          )}
+                  {col.posts.length === 0 ? <p className={`${s.empty} small`}>{t('roadmap.nothing')}</p> : col.posts.map((p) => {
+                    const customStatus = statusText(p.statusName, p.statusKind ?? col.kind) !== colLabel
+                    return (
+                      <article key={p.id} className={s.card}>
+                        <div className={s.cardTop}>
+                          <div className={s.cardMain}>
+                            <Link href={`/p/${postParam(p)}`} className={s.title}>{p.title}</Link>
+                            {(customStatus || p.comments > 0) && (
+                              <span className={s.cardMeta}>
+                                {customStatus && <StatusBadge status={p.status} name={p.statusName} kind={p.statusKind} />}
+                                {p.comments > 0 && (
+                                  <span className={s.comments} aria-label={t(p.comments === 1 ? 'comments.one' : 'comments.other', { n: p.comments })}>
+                                    <CommentIcon size={12} /><span>{p.comments}</span>
+                                  </span>
+                                )}
+                              </span>
+                            )}
+                          </div>
+                          <VoteButton post={p} showLabel={false} />
                         </div>
-                        <VoteButton post={p} showLabel={false} />
-                      </div>
-                      {p.response && <ResponsePreview text={p.response} />}
-                      {canMove && <MoveControl post={p} statuses={statuses} />}
-                    </article>
-                  ))}
+                        {p.response && <ResponsePreview text={p.response} />}
+                        {canMove && <MoveControl post={p} statuses={statuses} />}
+                      </article>
+                    )
+                  })}
                 </div>
                 {col.posts.length > 0 && <Link href={columnLink(col.kind)} className={s.seeAll}>{t(columnLinkLabel(col.kind))}</Link>}
               </section>
@@ -120,7 +124,7 @@ function MoveControl({ post, statuses }: { post: Post; statuses: StatusDef[] }) 
   const qc = useQueryClient()
   const setStatus = useSetStatus(post.id), refreshPost = useRefreshPost()
   const details = useRef<HTMLDetailsElement>(null), moving = useRef(false)
-  const [draft, setDraft] = useState<string | null>(null), [stored, setStored] = useState(''), [pending, setPending] = useState<StatusDef | null>(null)
+  const [draft, setDraft] = useState<string | null>(null), [stored, setStored] = useState(post.response ?? ''), [pending, setPending] = useState<StatusDef | null>(null)
   const kind = post.statusKind ?? (isStatusKind(post.status) ? post.status : 'open')
   const targets = moveTargets(kind, statuses)
 
@@ -136,7 +140,7 @@ function MoveControl({ post, statuses }: { post: Post; statuses: StatusDef[] }) 
     const el = e.currentTarget; if (!el.open) return
     setPending(null)
     if (draft === null) {
-      setStored('')
+      setStored(post.response ?? '')
       void qc.ensureQueryData(postQuery(post.id)).then((p) => setStored(p.response ?? '')).catch((err: Error) => toast.error(err.message))
     }
     el.querySelector('textarea')?.focus()

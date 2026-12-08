@@ -26,19 +26,20 @@ function useEditable(comment: Comment, isOwn: boolean): boolean {
 export function CommentItem({ comment, canDelete, onDelete, isOwn = false, onEdit }: {
   comment: Comment; canDelete: boolean; onDelete: () => void; isOwn?: boolean; onEdit?: (body: string) => Promise<unknown>
 }) {
-  const [confirmDelete, setConfirmDelete] = useState(false), [editing, setEditing] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false), [editing, setEditing] = useState(false), [confirmCancel, setConfirmCancel] = useState(false)
   const [draft, setDraft] = useState(comment.body), [saving, setSaving] = useState(false), [editError, setEditError] = useState('')
   const canEdit = useEditable(comment, isOwn) && Boolean(onEdit)
   const t = useT()
   const cancelEdit = () => {
-    if (draft.trim() === comment.body.trim() || typeof window.confirm !== 'function' || window.confirm(t('common.unsavedLeave'))) setEditing(false)
+    if (draft.trim() === comment.body.trim()) { setEditing(false); setConfirmCancel(false) }
+    else setConfirmCancel(true)
   }
 
   async function saveEdit(e: FormEvent) {
     e.preventDefault(); if (!onEdit || saving) return
     if (draft.trim() === comment.body.trim()) return setEditing(false)
     setSaving(true); setEditError('')
-    try { await onEdit(draft); setEditing(false) }
+    try { await onEdit(draft); setEditing(false); setConfirmCancel(false) }
     catch (err) { setEditError(err instanceof Error ? err.message : t('error.unknown')) }
     finally { setSaving(false) }
   }
@@ -56,7 +57,7 @@ export function CommentItem({ comment, canDelete, onDelete, isOwn = false, onEdi
         </div>
         <div className={s.tools}>
           {canEdit && !editing && !confirmDelete && (
-            <Button variant="ghost" size="sm" onClick={() => { setDraft(comment.body); setEditError(''); setEditing(true) }} aria-label={t('comment.editAria')}>{t('comment.edit')}</Button>
+            <Button variant="ghost" size="sm" onClick={() => { setDraft(comment.body); setEditError(''); setConfirmCancel(false); setEditing(true) }} aria-label={t('comment.editAria')}>{t('comment.edit')}</Button>
           )}
           {canDelete && !confirmDelete && !editing && (
             <Button variant="ghost" size="sm" onClick={() => setConfirmDelete(true)} aria-label={t('comment.deleteAria')}>{t('comment.delete')}</Button>
@@ -65,13 +66,21 @@ export function CommentItem({ comment, canDelete, onDelete, isOwn = false, onEdi
       </div>
       {editing ? (
         <form className={s.editForm} onSubmit={saveEdit}>
-          <Textarea aria-label={t('comment.editAria')} value={draft} onChange={(e) => setDraft(e.target.value)}
+          <Textarea aria-label={t('comment.editAria')} value={draft} onChange={(e) => { setDraft(e.target.value); if (confirmCancel) setConfirmCancel(false) }}
             onKeyDown={(e) => { if (e.key === 'Escape') cancelEdit(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void saveEdit(e) }}
             maxLength={2000} counter rows={3} autoFocus error={editError || undefined} />
-          <div className={s.editActions}>
-            <Button variant="ghost" size="sm" type="button" onClick={cancelEdit}>{t('comment.cancel')}</Button>
-            <Button size="sm" type="submit" loading={saving} disabled={!draft.trim()}>{t('comment.save')}</Button>
-          </div>
+          {confirmCancel ? (
+            <div className={s.confirm} role="group" aria-label={t('post.discardConfirm')}>
+              <span className={s.confirmText}>{t('post.discardConfirm')}</span>
+              <Button variant="danger" size="sm" type="button" onClick={() => { setEditing(false); setConfirmCancel(false) }}>{t('post.discardYes')}</Button>
+              <Button variant="ghost" size="sm" type="button" autoFocus onClick={() => setConfirmCancel(false)}>{t('post.keepEditing')}</Button>
+            </div>
+          ) : (
+            <div className={s.editActions}>
+              <Button variant="ghost" size="sm" type="button" onClick={cancelEdit}>{t('comment.cancel')}</Button>
+              <Button size="sm" type="submit" loading={saving} disabled={!draft.trim()}>{t('comment.save')}</Button>
+            </div>
+          )}
         </form>
       ) : <div className={`${s.body} prose`}><Markdown text={comment.body} /></div>}
       <ImageGallery attachments={comment.attachments} />

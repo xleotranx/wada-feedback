@@ -23,18 +23,17 @@ import { useDocumentTitle } from '../router'
 import { useUnsavedChanges } from '../useUnsavedChanges'
 import s from './admin.module.css'
 
-const NAV: Array<{ id: string; label: MessageKey }> = [
-  { id: 'workspace', label: 'adminConsole.navWorkspace' },
-  { id: 'notifications', label: 'adminConsole.navNotifications' },
-  { id: 'access', label: 'adminConsole.navAccess' },
-  { id: 'topics', label: 'adminConsole.navTopics' },
-  { id: 'statuses', label: 'adminConsole.navStatuses' },
-  { id: 'import', label: 'adminConsole.navImport' },
-  { id: 'export', label: 'adminConsole.navExport' },
-  { id: 'deliveries', label: 'adminConsole.navDeliveries' },
-  { id: 'api', label: 'adminConsole.navApi' },
-  { id: 'team', label: 'adminConsole.navTeam' },
+type SettingsTab = 'general' | 'access' | 'integrations'
+const SETTINGS_TABS: Array<{ id: SettingsTab; label: MessageKey }> = [
+  { id: 'general', label: 'adminConsole.tabGeneral' },
+  { id: 'access', label: 'adminConsole.tabAccess' },
+  { id: 'integrations', label: 'adminConsole.tabIntegrations' },
 ]
+function tabForHash(hash: string): SettingsTab {
+  if (hash === 'access') return 'access'
+  if (hash === 'integrations' || hash === 'notifications' || hash === 'import' || hash === 'export' || hash === 'deliveries' || hash === 'api') return 'integrations'
+  return 'general'
+}
 const SECTION_TITLES = { workspace: 'adminConsole.branding', notifications: 'adminConsole.notifications', access: 'adminConsole.access' } as const
 type Section = keyof typeof SECTION_TITLES
 const ACCENT_PRESETS = ['#4f46e5', '#0ea5e9', '#0f766e', '#16a34a', '#ea580c', '#e11d48', '#9333ea', '#111827']
@@ -84,63 +83,70 @@ const Card = ({ id, title, children }: { id: string; title: string; children: Re
 
 function AdminContent({ categories, statuses, currentUserId }: { categories: Category[]; statuses: StatusDef[]; currentUserId: number }) {
   const t = useT(), { data: settings } = useSuspenseQuery(adminSettingsQuery), { data: users } = useSuspenseQuery(adminUsersQuery)
-  const mobileNav = useRef<HTMLDetailsElement>(null)
-  const [active, setActive] = useState(() => { const h = window.location.hash.slice(1); return NAV.some((i) => i.id === h) ? h : 'workspace' })
+  const [tab, setTab] = useState<SettingsTab>(() => tabForHash(window.location.hash.slice(1)))
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const sections = useAdminSettingsSections(settings)
 
   useEffect(() => {
-    const ids = NAV.map((i) => i.id)
-    const update = () => {
-      if (window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) {
-        setActive(ids[ids.length - 1] ?? 'workspace'); return
-      }
-      let cur = ids[0] ?? 'workspace'
-      for (const id of ids) { const el = document.getElementById(id); if (el && el.getBoundingClientRect().top <= 140) cur = id }
-      setActive(cur)
+    const syncFromHash = () => {
+      const h = window.location.hash.slice(1)
+      setTab(tabForHash(h))
+      if (h) requestAnimationFrame(() => document.getElementById(h)?.scrollIntoView({ block: 'start' }))
     }
-    update()
-    window.addEventListener('scroll', update, { passive: true }); window.addEventListener('resize', update)
-    return () => { window.removeEventListener('scroll', update); window.removeEventListener('resize', update) }
+    syncFromHash()
+    window.addEventListener('hashchange', syncFromHash)
+    return () => window.removeEventListener('hashchange', syncFromHash)
   }, [])
 
-  const jump = (id: string) => {
-    if (mobileNav.current) mobileNav.current.open = false
-    const target = document.getElementById(id)
-    target?.scrollIntoView({ block: 'start' }); target?.focus({ preventScroll: true })
-    window.history.replaceState(null, '', `#${id}`); setActive(id)
+  const selectTab = (next: SettingsTab) => {
+    setTab(next)
+    window.history.replaceState(null, '', next === 'general' ? window.location.pathname : `#${next}`)
   }
-  const links = NAV.map((item) => (
-    <a key={item.id} href={`#${item.id}`} className={`${s.navLink} ${active === item.id ? s.navLinkActive : ''}`}
-      aria-current={active === item.id ? 'location' : undefined} onClick={(e) => { e.preventDefault(); jump(item.id) }}>{t(item.label)}</a>
-  ))
 
   return (
     <div className={`${s.page} wide`}>
       <AdminTabs />
       <header className="page-head"><h1>{t('adminConsole.pageTitle')}</h1><p className="lead">{t('adminConsole.lead')}</p></header>
-      <div className={s.layout}>
-        <aside className={s.rail}>
-          <nav className={s.nav} aria-label={t('adminConsole.onThisPage')}><p className={s.navTitle}>{t('adminConsole.onThisPage')}</p>{links}</nav>
-          <details className={s.mobileNav} ref={mobileNav}>
-            <summary className={s.mobileSummary}>{t('adminConsole.onThisPage')}</summary>
-            <nav className={s.mobileLinks} aria-label={t('adminConsole.onThisPage')}>{links}</nav>
-          </details>
-        </aside>
-        <div className={s.content}>
-          <SettingsForm initial={settings} />
-          <CategoriesCard categories={categories} />
-          <StatusesCard statuses={statuses} />
-          <ImportCard statuses={statuses} />
-          <ExportCard />
-          <DeliveriesCard />
-          <ApiTokensCard />
-          <TeamCard users={users} settings={settings} currentUserId={currentUserId} />
-        </div>
+      <div className={s.subTabs} role="tablist" aria-label={t('adminConsole.pageTitle')}>
+        {SETTINGS_TABS.map((item, idx) => (
+          <button key={item.id} ref={(el) => { tabRefs.current[idx] = el }} id={`tab-${item.id}`} type="button" role="tab"
+            aria-selected={tab === item.id} aria-controls={`panel-${item.id}`} tabIndex={tab === item.id ? 0 : -1}
+            className={`${s.subTab} ${tab === item.id ? s.subTabActive : ''}`}
+            onClick={() => selectTab(item.id)}
+            onKeyDown={(e) => {
+              const last = SETTINGS_TABS.length - 1
+              const target = e.key === 'ArrowRight' ? (idx + 1) % SETTINGS_TABS.length
+                : e.key === 'ArrowLeft' ? (idx - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length
+                  : e.key === 'Home' ? 0 : e.key === 'End' ? last : -1
+              if (target < 0) return
+              e.preventDefault(); selectTab(SETTINGS_TABS[target]!.id); tabRefs.current[target]?.focus()
+            }}>
+            <span>{t(item.label)}</span>
+            {sections.dirty[item.id] && <span className={s.dirtyDot} aria-hidden="true" />}
+          </button>
+        ))}
+      </div>
+      <div id="panel-general" role="tabpanel" aria-labelledby="tab-general" hidden={tab !== 'general'} className={s.content}>
+        {sections.workspace}
+        <CategoriesCard categories={categories} />
+        <StatusesCard statuses={statuses} />
+        <TeamCard users={users} settings={settings} currentUserId={currentUserId} />
+      </div>
+      <div id="panel-access" role="tabpanel" aria-labelledby="tab-access" hidden={tab !== 'access'} className={s.content}>
+        {sections.access}
+      </div>
+      <div id="panel-integrations" role="tabpanel" aria-labelledby="tab-integrations" hidden={tab !== 'integrations'} className={s.content}>
+        {sections.notifications}
+        <ApiTokensCard />
+        <ImportCard statuses={statuses} />
+        <ExportCard />
+        <DeliveriesCard />
       </div>
     </div>
   )
 }
 
-function SettingsForm({ initial }: { initial: AdminSettings }) {
+function useAdminSettingsSections(initial: AdminSettings) {
   const t = useT()
   const [base, setBase] = useState(initial)
   const [f, setF] = useState(() => ({ ...initial, webhookSecret: '', clearSecret: false }))
@@ -196,8 +202,9 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
   }
   const submit = (sec: Section) => (e: FormEvent) => { e.preventDefault(); saveSection(sec) }
 
-  return (
-    <div className={s.group}><div className={s.formGroup}>
+  return {
+    dirty: { general: sectionDirty.workspace, access: sectionDirty.access, integrations: sectionDirty.notifications },
+    workspace: (
       <section id="workspace" className={s.card} tabIndex={-1} aria-labelledby="workspace-title">
         <form className={s.sectionForm} onSubmit={submit('workspace')}>
           <h2 id="workspace-title" className={s.sectionTitle}>{t('adminConsole.branding')}</h2>
@@ -214,7 +221,8 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
         </form>
         <LogoField logoUrl={base.logoUrl} onChange={(next) => setBase((b) => ({ ...b, logoUrl: next.logoUrl }))} />
       </section>
-
+    ),
+    notifications: (
       <section id="notifications" className={s.card} tabIndex={-1} aria-labelledby="notifications-title">
         <form className={s.sectionForm} onSubmit={submit('notifications')}>
           <h2 id="notifications-title" className={s.sectionTitle}>{t('adminConsole.notifications')}</h2>
@@ -242,7 +250,8 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
           {footer('notifications')}
         </form>
       </section>
-
+    ),
+    access: (
       <section id="access" className={s.card} tabIndex={-1} aria-labelledby="access-title">
         <form className={s.sectionForm} onSubmit={submit('access')}>
           <h2 id="access-title" className={s.sectionTitle}>{t('adminConsole.access')}</h2>
@@ -259,8 +268,8 @@ function SettingsForm({ initial }: { initial: AdminSettings }) {
           {footer('access')}
         </form>
       </section>
-    </div></div>
-  )
+    ),
+  }
 }
 
 function AccentField({ value, onChange }: { value: string; onChange: (v: string) => void }) {

@@ -33,7 +33,6 @@ export const notificationsQuery = infiniteQueryOptions({
   queryKey: ['notifications'], queryFn: ({ pageParam }) => api.get<NotificationPage>('/notifications', { before: pageParam }),
   initialPageParam: undefined as string | undefined, getNextPageParam: (last) => last.next,
 })
-export const activityQuery = queryOptions({ queryKey: ['activity'], queryFn: () => api.get<Activity>('/me/activity') })
 export const insightsQuery = queryOptions({ queryKey: ['admin', 'insights'], queryFn: () => api.get<Insights>('/admin/insights') })
 export const triageBucketQuery = (bucket: TriageBucketKey) => infiniteQueryOptions({
   queryKey: ['admin', 'triage', bucket], queryFn: ({ pageParam }) => api.get<TriageBucket>('/admin/triage', { bucket, cursor: pageParam }),
@@ -167,7 +166,16 @@ export function useUpdateAdminSettings() {
 export const deliveriesQuery = queryOptions({ queryKey: ['admin', 'deliveries'], queryFn: () => api.get<Deliveries>('/admin/deliveries') })
 export const useRetryMail = () => useMut<void, { retried: number }>(() => api.post('/admin/deliveries/retry-mail'), [['admin', 'deliveries']])
 export const useSendDigestPreview = () => useMut<void, { ok: boolean }>(() => api.post('/admin/digest/preview'), [['admin', 'deliveries']])
-export const useVerifyCode = () => useMut((input: { email: string; code: string; redirect: string }) => api.post<{ redirect: string }>('/auth/verify-code', input))
+export function useVerifyCode() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { email: string; code: string; redirect: string }) => api.post<{ redirect: string }>('/auth/verify-code', input),
+    onSuccess: async () => {
+      await qc.refetchQueries({ queryKey: ['me'] })
+      void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'me' })
+    },
+  })
+}
 export const verifyAuthToken = (input: { token: string; redirect: string }) => api.post<{ redirect: string }>('/auth/verify', input)
 export const confirmUnsubscribe = (input: { u: number; token: string }) => api.post<{ ok: boolean }>('/unsubscribe', input)
 export const useSetLogo = () => useMut(

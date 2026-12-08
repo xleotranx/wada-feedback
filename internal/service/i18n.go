@@ -52,11 +52,11 @@ func statusLabel(l lang, k StatusKind) string {
 
 func signInEmail(l lang, site, link, code string) (string, string) {
 	minutes := int(LoginTokenTTL / time.Minute)
-	return pickLang(l, "Your sign-in link for "+site, "Liên kết đăng nhập cho "+site),
+	return fmt.Sprintf(pickLang(l, "Your %s sign-in code: %s", "Mã đăng nhập %s: %s"), site, code),
 		fmt.Sprintf(pickLang(l,
-			"Hi!\n\nClick the link below to sign in to %s:\n\n%s\n\nOr enter this code on the sign-in page: %s\n\nThe link and code work once, in the browser you asked from, and expire in %d minutes.\nIf you didn't ask for it, you can safely ignore this email.\n",
-			"Xin chào!\n\nNhấn liên kết dưới đây để đăng nhập vào %s:\n\n%s\n\nHoặc nhập mã này trên trang đăng nhập: %s\n\nLiên kết và mã chỉ dùng được một lần, trên trình duyệt bạn đã yêu cầu, và hết hạn sau %d phút.\nNếu bạn không yêu cầu, hãy bỏ qua email này.\n"),
-			site, link, code, minutes)
+			"Your sign-in code: %s\n\nOr click this link to sign in to %s:\n\n%s\n\nThe link and code work once, in the browser you asked from, and expire in %d minutes.\nIf you didn't ask for it, you can safely ignore this email.\n",
+			"Mã đăng nhập của bạn: %s\n\nHoặc nhấn liên kết dưới đây để đăng nhập vào %s:\n\n%s\n\nLiên kết và mã chỉ dùng được một lần, trên trình duyệt bạn đã yêu cầu, và hết hạn sau %d phút.\nNếu bạn không yêu cầu, hãy bỏ qua email này.\n"),
+			code, site, link, minutes)
 }
 
 func statusEmail(l lang, site, title string, kind StatusKind, statusName, response, link, unsubscribe string) (string, string) {
@@ -64,9 +64,22 @@ func statusEmail(l lang, site, title string, kind StatusKind, statusName, respon
 	if label == "" {
 		label = statusLabel(l, kind)
 	}
-	body := fmt.Sprintf(pickLang(l,
-		"Good news: there's an update on an idea you care about.\n\n\"%s\" is now: %s\n",
-		"Tin vui: có cập nhật cho một ý tưởng bạn quan tâm.\n\n\"%s\" hiện là: %s\n"), title, label)
+	var intro string
+	switch kind {
+	case KindDone:
+		intro = pickLang(l,
+			"Great news: an idea you follow just shipped.\n\n\"%s\" is now: %s\n",
+			"Tin vui: một ý tưởng bạn theo dõi vừa hoàn thành.\n\n\"%s\" hiện là: %s\n")
+	case KindDeclined:
+		intro = pickLang(l,
+			"An update on an idea you follow.\n\n\"%s\" is now: %s\n",
+			"Cập nhật về một ý tưởng bạn theo dõi.\n\n\"%s\" hiện là: %s\n")
+	default:
+		intro = pickLang(l,
+			"There's an update on an idea you follow.\n\n\"%s\" is now: %s\n",
+			"Có cập nhật mới cho một ý tưởng bạn theo dõi.\n\n\"%s\" hiện là: %s\n")
+	}
+	body := fmt.Sprintf(intro, title, label)
 	if response != "" {
 		body += fmt.Sprintf(pickLang(l, "\nThe %s team says:\n\n%s\n", "\nNhóm %s cho biết:\n\n%s\n"), site, response)
 	}

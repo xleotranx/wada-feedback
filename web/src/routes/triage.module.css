@@ -74,6 +74,7 @@
   .rowMeta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
   .rowTitle { white-space: normal; }
   .rowChevron { display: none; }
+  .keysHint { display: none; }
 }
 .search { display: inline-flex; align-items: center; gap: var(--sp-2); height: 32px; width: min(280px, 100%); padding: 0 var(--sp-3); border: 1px solid var(--border-control); border-radius: var(--radius); background: var(--surface-elevated); color: var(--subtle); }
 .search:focus-within { border-color: var(--accent); }
@@ -82,6 +83,8 @@
 .bulkCount { margin-right: auto; font-size: var(--fs-sm); font-weight: 600; }
 .bulkSelect { height: 30px; padding: 0 var(--sp-2); border: 1px solid var(--border-control); border-radius: var(--radius-sm); background: var(--surface-elevated); color: var(--text); font: inherit; font-size: var(--fs-sm); }
 .keysHint { margin-top: var(--sp-3); }
+.discardBanner { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-3); padding: var(--sp-2) var(--sp-3); background: var(--danger-soft); border: 1px solid var(--danger-border); border-radius: var(--radius); font-size: var(--fs-sm); }
+.discardText { flex: 1; min-width: 10rem; color: var(--text); }
 @media (hover: none) and (pointer: coarse) {
   .keysHint { display: none; }
 }
