@@ -76,7 +76,8 @@ function Tile({ label, value, previous }: { label: string; value: number; previo
   )
 }
 
-const W = 480, H = 160, PAD_TOP = 8, PAD_BOTTOM = 22, PAD_LEFT = 28
+const W = 480, H = 160, PAD_TOP = 8, PAD_BOTTOM = 26, PAD_LEFT = 48
+const axisLabel = (v: number) => (v >= 1000 ? `${Number((v / 1000).toFixed(1))}k` : String(v))
 
 function BarChart({ title, labels, values, unit, one }: { title: string; labels: string[]; values: number[]; unit: MessageKey; one: MessageKey }) {
   const t = useT()
@@ -91,19 +92,23 @@ function BarChart({ title, labels, values, unit, one }: { title: string; labels:
         <span className={s.chartTotal}>{t('insights.twelveWeeks', { n: total.toLocaleString() })}</span>
       </figcaption>
       <div className={s.plot}>
-        <svg viewBox={`0 0 ${W} ${H}`} className={s.svg} aria-hidden onMouseLeave={() => setHover(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} className={s.svg} onMouseLeave={() => setHover(null)}>
           {[0, top / 2, top].map((v) => (
             <g key={v}>
               <line x1={PAD_LEFT} x2={W} y1={y(v)} y2={y(v)} className={v === 0 ? s.baseline : s.grid} />
-              <text x={PAD_LEFT - 6} y={y(v)} className={s.axis} textAnchor="end" dominantBaseline="middle">{v}</text>
+              <text x={PAD_LEFT - 6} y={y(v)} className={s.axis} textAnchor="end" dominantBaseline="middle">{axisLabel(v)}</text>
             </g>
           ))}
           {values.map((v, i) => {
             const x = PAD_LEFT + i * slot + 1
+            const valueLabel = t(v === 1 ? one : unit, { n: v })
             return (
               <g key={i}>
                 {v > 0 && <path d={barPath(x, y(0), barW, (v / top) * plotH)} className={hover === i ? s.barHover : s.bar} />}
-                <rect x={PAD_LEFT + i * slot} y={PAD_TOP} width={slot} height={plotH} className={s.hit} onMouseEnter={() => setHover(i)} />
+                <rect x={PAD_LEFT + i * slot} y={PAD_TOP} width={slot} height={plotH} className={s.hit} tabIndex={0} role="img"
+                  aria-label={`${t('insights.weekOf', { date: labels[i] ?? '' })}: ${valueLabel}`}
+                  onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}
+                  onClick={() => setHover((current) => (current === i ? null : i))} />
                 {(i % 3 === 0 || i === values.length - 1) && <text x={x + barW / 2} y={H - 6} className={s.axis} textAnchor="middle">{labels[i]}</text>}
               </g>
             )

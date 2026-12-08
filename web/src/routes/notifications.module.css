@@ -1,5 +1,8 @@
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; }
-.list { display: flex; flex-direction: column; background: var(--surface-elevated); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); overflow: hidden; }
+.list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; background: var(--surface-elevated); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); overflow: hidden; }
+.group + .group { margin-top: var(--sp-6); }
+.groupTitle { margin-bottom: var(--sp-2); color: var(--subtle); font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.more { display: flex; justify-content: center; margin-top: var(--sp-4); }
 .item { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-4); border-bottom: 1px solid var(--border); }
 .item:last-child { border-bottom: none; }
 .unread { background: var(--accent-soft); }

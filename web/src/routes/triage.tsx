@@ -8,7 +8,7 @@ import { AdminTabs } from '../components/AdminTabs'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../components/Button'
 import { EmptyState } from '../components/EmptyState'
-import { ArrowLeftIcon, ChevronDownIcon, CommentIcon, SearchIcon, SparkleIcon, TriangleUpIcon, XIcon } from '../components/Icons'
+import { ArrowLeftIcon, ArrowRightIcon, ChevronDownIcon, CommentIcon, SearchIcon, SparkleIcon, TriangleUpIcon, XIcon } from '../components/Icons'
 import { ImageGallery } from '../components/ImageGallery'
 import { Markdown } from '../components/Markdown'
 import { lockPageScroll } from '../components/scrollLock'
@@ -87,6 +87,7 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
   const canDiscard = () => !adminDirty.current || typeof window.confirm !== 'function' || window.confirm(t('common.unsavedLeave'))
   const total = counts.new + counts.needsReply + counts.stale + counts.ready
   const activeId = detailOpen ? selectedId : null
+  const activeIndex = activeId === null ? -1 : currentPosts.findIndex((p) => p.id === activeId)
 
   function chooseBucket(next: BucketKey) {
     if (!canDiscard()) return
@@ -201,7 +202,12 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
             </div>
           )}
           <section className={s.queue} aria-label={t(BUCKETS.find((b) => b.key === bucket)!.label)}>
-            {currentPosts.length === 0 ? (
+            {searching && searchQuery.isError ? (
+              <div className={s.empty} role="alert">
+                <p className="error-text small">{t('error.unknown')}</p>
+                <Button type="button" variant="secondary" size="sm" onClick={() => void searchQuery.refetch()}>{t('errorBoundary.retry')}</Button>
+              </div>
+            ) : currentPosts.length === 0 ? (
               <p className={`${s.empty} muted small`}>{searching ? (searchQuery.isPending ? '' : t('triage.searchEmpty')) : t('triage.bucketEmpty')}</p>
             ) : (
               <div className={s.list}>
@@ -253,7 +259,17 @@ function TriageBoard({ categories, statuses }: { categories: Category[]; statuse
               <aside ref={panelRef} className={s.panel} role="dialog" aria-modal="true" aria-label={t('triage.detail')}>
                 <header className={s.panelHead}>
                   <span className={s.panelTitle}>{t('triage.detail')}</span>
-                  <button ref={closeRef} type="button" className={s.panelClose} onClick={() => closePanel()} aria-label={t('triage.closePanel')}><XIcon size={18} /></button>
+                  <div className={s.panelNav}>
+                    <Button variant="ghost" size="sm" iconOnly disabled={activeIndex <= 0}
+                      onClick={() => selectPost(currentPosts[activeIndex - 1]!.id)} aria-label={t('triage.previous')}>
+                      <ArrowLeftIcon size={15} />
+                    </Button>
+                    <Button variant="ghost" size="sm" iconOnly disabled={activeIndex < 0 || activeIndex >= currentPosts.length - 1}
+                      onClick={() => selectPost(currentPosts[activeIndex + 1]!.id)} aria-label={t('triage.next')}>
+                      <ArrowRightIcon size={15} />
+                    </Button>
+                    <button ref={closeRef} type="button" className={s.panelClose} onClick={() => closePanel()} aria-label={t('triage.closePanel')}><XIcon size={18} /></button>
+                  </div>
                 </header>
                 <div key={activeId} className={s.panelBody}>
                   <TriageDetail id={activeId} categories={categories} statuses={statuses} onMerged={advance} onDirtyChange={(d) => { adminDirty.current = d }} />
@@ -292,7 +308,6 @@ function TriageDetail({ id, categories, statuses, onMerged, onDirtyChange }: {
       <div className={s.composer}>
         <AdminActions key={post.id} post={post} categories={categories} statuses={statuses}
           submitLabel={t('triage.save')} defaultPublish onMerged={() => onMerged(post.id)} onDirtyChange={onDirtyChange} />
-        <p className={`small muted ${s.notifyHint}`}>{t('triage.notifyHint')}</p>
       </div>
       {comments.length > 0 && (
         <section className={s.comments} aria-label={t('post.commentsAria')}>

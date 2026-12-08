@@ -14,6 +14,6 @@ interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
 export function Button({ variant = 'primary', block, size = 'md', iconOnly = false, loading, disabled, className, children, ...rest }: Props) {
   return (
     <button type="button" className={[buttonClass(variant, block, size, iconOnly), className].filter(Boolean).join(' ')}
-      disabled={disabled || loading} aria-busy={loading || undefined} {...rest}>{children}</button>
+      disabled={disabled || loading} aria-busy={loading || undefined} {...rest}>{loading && <span className={s.spinner} aria-hidden="true" />}{children}</button>
   )
 }

@@ -4,5 +4,7 @@
 .active { color: var(--text); border-bottom-color: var(--accent); }
 .active:hover { color: var(--text); }
 @media (max-width: 560px) {
-  .tab { flex: 1; text-align: center; }
+  .tabs { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab { flex: none; display: inline-flex; align-items: center; min-height: 44px; }
 }

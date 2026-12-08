@@ -33,7 +33,7 @@ export function Board() {
   const statuses = me?.site?.statuses?.length ? me.site.statuses : DEFAULT_STATUSES
   const knownStatus = !search.status || statuses.some((st) => st.slug === search.status)
   const querySearch = knownStatus ? search : { ...search, status: undefined }
-  const { data, isPending, isError, refetch, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = useInfiniteQuery(postsQuery(querySearch))
+  const { data, isPending, isError, refetch, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = useInfiniteQuery({ ...postsQuery(querySearch), placeholderData: (prev) => prev })
   const posts = data?.pages.flatMap((p) => p.posts) ?? []
 
   const searchRef = useRef<HTMLInputElement>(null)
@@ -139,8 +139,11 @@ export function Board() {
           )}
         </div>
       </div>
-      {isPending ? <p className="muted" role="status">{t('common.loading')}</p>
-        : isError ? <div className={s.emptyWrap}><EmptyState title={t('errorBoundary.title')} body={t('errorBoundary.body')} action={<Button variant="secondary" onClick={() => refetch()}>{t('errorBoundary.retry')}</Button>} /></div>
+      {isPending ? (
+        <div className="page-skeleton" role="status" aria-label={t('common.loading')}>
+          {[0, 1, 2].map((i) => <div key={i} className="skel-bar" style={{ height: 76 }} />)}
+        </div>
+      ) : isError && posts.length === 0 ? <div className={s.emptyWrap}><EmptyState title={t('errorBoundary.title')} body={t('errorBoundary.body')} action={<Button variant="secondary" onClick={() => refetch()}>{t('errorBoundary.retry')}</Button>} /></div>
           : posts.length === 0 ? (
             <div className={s.emptyWrap}>
               <EmptyState icon={filtered ? <SearchIcon size={18} /> : <SparkleIcon size={18} />}

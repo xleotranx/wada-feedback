@@ -135,7 +135,7 @@ export function PostDetail() {
         </article>
       )}
       {user?.isAdmin && !post.mergedInto && (
-        <AdminBox key={`${post.status}:${post.category?.id ?? 0}:${post.response ?? ''}`} post={post} categories={categories} statuses={statuses} />
+        <AdminBox post={post} categories={categories} statuses={statuses} />
       )}
       <section className={s.comments} aria-label={t('post.commentsAria')}>
         <div className={s.commentsHeader}>

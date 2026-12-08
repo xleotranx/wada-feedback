@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useT } from '../i18n'
 import { CheckIcon, XIcon } from './Icons'
 import s from './Toast.module.css'
@@ -13,19 +13,32 @@ export const toast = {
 }
 
 export function ToastHost() {
-  const t = useT(), [item, setItem] = useState<Item | null>(null)
-  useEffect(() => { listeners.add(setItem); return () => { listeners.delete(setItem) } }, [])
+  const t = useT(), [items, setItems] = useState<Item[]>([])
   useEffect(() => {
-    if (!item || item.kind === 'error') return
-    const id = setTimeout(() => setItem(null), 4000)
-    return () => clearTimeout(id)
-  }, [item])
-  if (!item) return null
+    const add = (item: Item) => setItems((prev) => [...prev, item].slice(-3))
+    listeners.add(add)
+    return () => { listeners.delete(add) }
+  }, [])
+  const dismiss = useCallback((id: number) => setItems((prev) => prev.filter((item) => item.id !== id)), [])
+  if (items.length === 0) return null
   return (
-    <div key={item.id} role={item.kind === 'error' ? 'alert' : 'status'} className={`${s.toast} ${item.kind === 'error' ? s.error : ''}`} onClick={() => setItem(null)}>
+    <div className={s.stack}>
+      {items.map((item) => <ToastItem key={item.id} item={item} onDismiss={dismiss} label={t('toast.dismiss')} />)}
+    </div>
+  )
+}
+
+function ToastItem({ item, onDismiss, label }: { item: Item; onDismiss: (id: number) => void; label: string }) {
+  useEffect(() => {
+    if (item.kind === 'error') return
+    const id = setTimeout(() => onDismiss(item.id), 4000)
+    return () => clearTimeout(id)
+  }, [item, onDismiss])
+  return (
+    <div role={item.kind === 'error' ? 'alert' : 'status'} className={`${s.toast} ${item.kind === 'error' ? s.error : ''}`}>
       {item.kind === 'info' ? <CheckIcon size={14} className={s.icon} /> : <span className={s.dot} aria-hidden="true" />}
-      <span>{item.text}</span>
-      {item.kind === 'error' && <button type="button" className={s.close} onClick={() => setItem(null)} aria-label={t('toast.dismiss')}><XIcon size={12} /></button>}
+      <span className={s.text}>{item.text}</span>
+      <button type="button" className={s.close} onClick={() => onDismiss(item.id)} aria-label={label}><XIcon size={12} /></button>
     </div>
   )
 }

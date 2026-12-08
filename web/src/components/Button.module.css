@@ -18,3 +18,9 @@
 .danger:hover:not(:disabled) { background: var(--danger-soft); }
 .danger:disabled { color: var(--subtle); }
 .block { width: 100%; }
+@media (pointer: coarse) {
+  .sm { min-height: 44px; padding-inline: var(--sp-3); }
+  .iconOnly, .iconOnly.sm { width: 44px; min-height: 44px; }
+}
+.spinner { width: 14px; height: 14px; flex: none; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

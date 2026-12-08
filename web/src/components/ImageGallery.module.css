@@ -5,4 +5,8 @@
 .backdrop { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: var(--sp-6); background: color-mix(in srgb, var(--gray-900) 78%, transparent); }
 .dialog { position: relative; max-width: 92vw; max-height: 90vh; }
 .fullImg { display: block; max-width: 90vw; max-height: 86vh; border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); background: var(--surface-elevated); }
-.closeBtn { position: absolute; top: var(--sp-2); right: var(--sp-2); width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); border: 1px solid var(--border-strong); background: var(--surface-elevated); color: var(--text); cursor: pointer; box-shadow: var(--shadow-sm); }
+.closeBtn { position: absolute; top: var(--sp-2); right: var(--sp-2); width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); border: 1px solid var(--border-strong); background: var(--surface-elevated); color: var(--text); cursor: pointer; box-shadow: var(--shadow-sm); }
+.navBtn { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); border: 1px solid var(--border-strong); background: var(--surface-elevated); color: var(--text); cursor: pointer; box-shadow: var(--shadow-sm); }
+.navPrev { left: var(--sp-2); }
+.navNext { right: var(--sp-2); }
+.counter { position: absolute; top: var(--sp-3); left: var(--sp-4); padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-pill); background: var(--surface-elevated); color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; box-shadow: var(--shadow-xs); }

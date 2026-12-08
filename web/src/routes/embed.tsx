@@ -34,6 +34,12 @@ export function EmbedPage() {
     return () => ro.disconnect()
   }, [tab])
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') window.parent?.postMessage({ type: 'wada-feedback:close' }, '*') }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   if (me.site?.privateBoard && !me.user) {
     return (
       <div className={s.wrap}>

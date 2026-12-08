@@ -21,8 +21,8 @@
 .admin[open] .chevron { transform: rotate(180deg); }
 .adminForm { padding-top: var(--sp-3); padding-bottom: var(--sp-5); border-top: 1px solid var(--border); }
 .comments { margin-top: var(--sp-8); }
-.commentsHeader { margin-bottom: var(--sp-2); }
-.commentsTitle { font-size: var(--fs-md); font-weight: 600; }
+.commentsHeader { margin-bottom: var(--sp-4); }
+.commentsTitle { font-size: var(--fs-lg); font-weight: 600; }
 .noComments { padding-block: var(--sp-4); border-top: 1px solid var(--border); }
 .loadEarlier { display: flex; justify-content: center; padding-block: var(--sp-3); border-top: 1px solid var(--border); }
 .commentForm { margin-top: var(--sp-4); padding-top: var(--sp-5); border-top: 1px solid var(--border); }

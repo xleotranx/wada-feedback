@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'wouter'
-import { useVerifyCode, verifyAuthToken } from '../api/queries'
+import { useVerifyCode, useRequestLink, verifyAuthToken } from '../api/queries'
 import { Button, buttonClass } from '../components/Button'
 import { ArrowLeftIcon, MailIcon } from '../components/Icons'
-import { useT } from '../i18n'
+import { toast } from '../components/Toast'
+import { getLang, useT } from '../i18n'
 import { buildUrl, parseFragment, useDocumentTitle, useSearchParams } from '../router'
 import s from './auth.module.css'
 
@@ -66,8 +67,22 @@ export function CheckInbox() {
 function CodeForm({ email, redirect }: { email: string; redirect?: string }) {
   const t = useT()
   const [code, setCode] = useState('')
-  const verify = useVerifyCode()
+  const verify = useVerifyCode(), requestLink = useRequestLink(), inputRef = useRef<HTMLInputElement>(null)
+  const [cooldown, setCooldown] = useState(60)
   const digits = code.replace(/\D/g, '')
+  useEffect(() => { const id = requestAnimationFrame(() => inputRef.current?.focus()); return () => cancelAnimationFrame(id) }, [])
+  useEffect(() => {
+    if (cooldown <= 0) return
+    const id = window.setTimeout(() => setCooldown((n) => n - 1), 1000)
+    return () => window.clearTimeout(id)
+  }, [cooldown])
+  const resend = () => {
+    if (cooldown > 0 || requestLink.isPending) return
+    requestLink.mutate({ email, redirect, lang: getLang() }, {
+      onSuccess: () => { setCooldown(60); toast.info(t('check.resent')) },
+      onError: (err) => toast.error(err.message),
+    })
+  }
   const onSubmit = (e: FormEvent) => {
     e.preventDefault(); if (digits.length !== 6 || verify.isPending) return
     verify.mutate({ email, code: digits, redirect: redirect || '/' }, { onSuccess: (res) => window.location.replace(res.redirect) })
@@ -76,12 +91,18 @@ function CodeForm({ email, redirect }: { email: string; redirect?: string }) {
     <form className={s.codeForm} onSubmit={onSubmit} noValidate>
       <label htmlFor="signin-code" className={s.codeLabel}>{t('check.codeLabel')}</label>
       <div className={s.codeRow}>
-        <input id="signin-code" className={s.codeInput} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]*" maxLength={7}
-          placeholder="123456" value={code} onChange={(e) => setCode(e.target.value.replace(/[^\d ]/g, ''))}
+        <input ref={inputRef} id="signin-code" className={s.codeInput} inputMode="numeric" autoComplete="one-time-code"
+          placeholder="123456" value={code} onChange={(e) => { setCode(e.target.value.replace(/[^\d ]/g, '')); if (verify.isError) verify.reset() }}
           aria-invalid={verify.isError || undefined} aria-describedby={verify.isError ? 'signin-code-error' : undefined} />
         <Button type="submit" loading={verify.isPending} disabled={digits.length !== 6}>{t('check.codeSubmit')}</Button>
       </div>
       {verify.isError && <p id="signin-code-error" className="error-text small" role="alert">{verify.error.message}</p>}
+      <div className={s.actions}>
+        <Button type="button" variant="secondary" block loading={requestLink.isPending} disabled={cooldown > 0} onClick={resend}>
+          {cooldown > 0 ? t('check.resendIn', { n: cooldown }) : t('check.resend')}
+        </Button>
+        {requestLink.error && <p className="error-text small error-note" role="alert">{requestLink.error.message}</p>}
+      </div>
     </form>
   )
 }

@@ -14,3 +14,6 @@
 .changelogTitle:hover { color: var(--accent); text-decoration: none; }
 .changelogDate { flex-shrink: 0; color: var(--subtle); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .changelogResponse { margin-top: var(--sp-1); color: var(--muted); line-height: var(--lh-body); }
+@media (pointer: coarse) {
+  .tab { min-height: 44px; }
+}

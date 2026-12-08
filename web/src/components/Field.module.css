@@ -8,3 +8,6 @@ textarea.control { min-height: 120px; resize: vertical; line-height: var(--lh-bo
 .meta { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-xs); color: var(--muted); }
 .invalid, .invalid:hover { border-color: var(--danger); }
 .invalid:focus-visible { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 20%, transparent); }
+@media (max-width: 560px) {
+  .control { font-size: 1rem; }
+}

@@ -30,6 +30,9 @@ export function CommentItem({ comment, canDelete, onDelete, isOwn = false, onEdi
   const [draft, setDraft] = useState(comment.body), [saving, setSaving] = useState(false), [editError, setEditError] = useState('')
   const canEdit = useEditable(comment, isOwn) && Boolean(onEdit)
   const t = useT()
+  const cancelEdit = () => {
+    if (draft.trim() === comment.body.trim() || typeof window.confirm !== 'function' || window.confirm(t('common.unsavedLeave'))) setEditing(false)
+  }
 
   async function saveEdit(e: FormEvent) {
     e.preventDefault(); if (!onEdit || saving) return
@@ -63,10 +66,10 @@ export function CommentItem({ comment, canDelete, onDelete, isOwn = false, onEdi
       {editing ? (
         <form className={s.editForm} onSubmit={saveEdit}>
           <Textarea aria-label={t('comment.editAria')} value={draft} onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Escape') setEditing(false); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void saveEdit(e) }}
+            onKeyDown={(e) => { if (e.key === 'Escape') cancelEdit(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void saveEdit(e) }}
             maxLength={2000} counter rows={3} autoFocus error={editError || undefined} />
           <div className={s.editActions}>
-            <Button variant="ghost" size="sm" type="button" onClick={() => setEditing(false)}>{t('comment.cancel')}</Button>
+            <Button variant="ghost" size="sm" type="button" onClick={cancelEdit}>{t('comment.cancel')}</Button>
             <Button size="sm" type="submit" loading={saving} disabled={!draft.trim()}>{t('comment.save')}</Button>
           </div>
         </form>

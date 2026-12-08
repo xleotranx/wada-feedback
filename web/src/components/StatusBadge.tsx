@@ -4,5 +4,6 @@ import s from './StatusBadge.module.css'
 
 export function StatusBadge({ status, name, kind }: { status: Status; name?: string; kind?: StatusKind }) {
   const stage = kind ?? (isStatusKind(status) ? status : 'open')
-  return <span className={`${s.badge} ${s[stage]}`}>{statusText(name, stage)}</span>
+  const label = statusText(name, stage)
+  return <span className={`${s.badge} ${s[stage]}`} title={label}><span className={s.text}>{label}</span></span>
 }

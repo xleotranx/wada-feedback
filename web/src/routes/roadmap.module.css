@@ -1,6 +1,7 @@
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-6); align-items: start; }
 .col { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
-.colHead { display: flex; align-items: center; justify-content: space-between; padding-bottom: var(--sp-2); border-bottom: 1px solid var(--border); }
+.colHead { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-bottom: var(--sp-2); border-bottom: 1px solid var(--border); }
+.colHead > :first-child { min-width: 0; }
 .count { display: inline-flex; align-items: center; justify-content: center; min-width: var(--sp-5); height: var(--sp-5); padding: 0 var(--sp-1); border-radius: var(--radius-pill); background: var(--surface-2); font-size: var(--fs-xs); font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .colBody { display: flex; flex-direction: column; gap: var(--sp-2); }
 .card { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); background: var(--surface-elevated); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-xs); transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
@@ -26,6 +27,7 @@
 .moveNote, .confirmText { color: var(--subtle); }
 .confirm { display: flex; flex-direction: column; gap: var(--sp-2); }
 .moveTargets { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.moveTargets button { white-space: normal; text-align: left; }
 .skeletonCols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-6); }
 .skeletonCol { display: flex; flex-direction: column; gap: var(--sp-3); }
 @media (max-width: 800px) {

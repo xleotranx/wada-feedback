@@ -10,7 +10,7 @@ import { ImagePicker, useImageUpload } from '../components/ImagePicker'
 import { StatusBadge } from '../components/StatusBadge'
 import { postParam } from '../components/text'
 import { getLang, useT } from '../i18n'
-import { buildUrl, useDocumentTitle } from '../router'
+import { buildUrl, useDocumentTitle, useSearchParams } from '../router'
 import s from './new.module.css'
 
 const DRAFT_KEY = 'wada_new_draft'
@@ -37,8 +37,14 @@ export function NewIdea() {
   const { data: me } = useSuspenseQuery(meQuery)
   const [, navigate] = useLocation()
   const create = useCreatePost(), requestLink = useRequestLink()
-  const key = draftKey(me.user?.id)
-  const [initialDraft] = useState(() => loadDraft(key) ?? (me.user ? loadDraft(DRAFT_KEY) : null))
+  const key = draftKey(me.user?.id), params = useSearchParams()
+  const [initialDraft] = useState(() => {
+    const own = loadDraft(key)
+    if (own || !me.user || params.resume !== '1') return own
+    const guest = loadDraft(DRAFT_KEY)
+    if (guest) clearDraft(DRAFT_KEY)
+    return guest
+  })
   const [title, setTitle] = useState(initialDraft?.title ?? ''), [body, setBody] = useState(initialDraft?.body ?? ''), [categoryId, setCategoryId] = useState(initialDraft?.categoryId ?? '')
   const [restored, setRestored] = useState(Boolean(me.user && initialDraft))
   const [email, setEmail] = useState(''), [onBehalfEmail, setOnBehalfEmail] = useState(''), [onBehalfName, setOnBehalfName] = useState('')
@@ -78,14 +84,18 @@ export function NewIdea() {
         {restored && (
           <div className={s.draftBanner} role="status">
             <span>{t('new.draftRestored')}</span>
-            <Button type="button" variant="ghost" size="sm" onClick={() => { clearDraft(key); setTitle(''); setBody(''); setCategoryId(''); setRestored(false) }}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => {
+              if (typeof window.confirm === 'function' && !window.confirm(t('new.discardConfirm'))) return
+              clearDraft(key); setTitle(''); setBody(''); setCategoryId(''); setRestored(false)
+            }}>
               {t('new.discardDraft')}
             </Button>
           </div>
         )}
         <Input label={t('new.titleLabel')} placeholder={t('new.titlePlaceholder')}
           hint={title.trim() && title.trim().length < 5 ? t('new.titleMin') : t('new.titleHint')}
-          value={title} onChange={(e) => setTitle(e.target.value)} minLength={5} maxLength={120} counter required autoFocus />
+          value={title} onChange={(e) => setTitle(e.target.value)} minLength={5} maxLength={120} counter required autoFocus
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.form?.querySelector('textarea')?.focus() } }} />
         {similar.length > 0 && (
           <aside className={s.similar} aria-label={t('new.similarAria')}>
             <p className={s.heading}><SparkleIcon size={14} className={s.headingIcon} /><span>{t('new.similarNote')}</span></p>
@@ -104,7 +114,7 @@ export function NewIdea() {
         )}
         {categories.length > 0 && (
           <div>
-            <label className="small muted" htmlFor="new-category" style={{ display: 'block', marginBottom: 6 }}>{t('new.categoryLabel')}</label>
+            <label className={`small muted ${s.label}`} htmlFor="new-category">{t('new.categoryLabel')}</label>
             <select id="new-category" className={fieldClass} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
               <option value="">{t('new.categoryNone')}</option>
               {categories.map((c) => <option key={c.id} value={String(c.id)}>{c.name}</option>)}

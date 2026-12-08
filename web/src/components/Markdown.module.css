@@ -2,11 +2,13 @@
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .paragraph { white-space: pre-wrap; }
-.paragraph + .paragraph, .paragraph + .list, .paragraph + .quote, .paragraph + .code, .list + .paragraph, .quote + .paragraph, .code + .paragraph { margin-top: var(--sp-3); }
-.heading { margin-top: var(--sp-5); margin-bottom: var(--sp-2); font-size: var(--fs-lg); font-weight: 600; line-height: var(--lh-tight); }
+.paragraph + .paragraph, .paragraph + .list, .paragraph + .quote, .paragraph + .code, .list + .paragraph, .quote + .paragraph, .code + .paragraph { margin-top: var(--sp-4); }
+.heading { margin-top: var(--sp-6); margin-bottom: var(--sp-2); font-size: var(--fs-lg); font-weight: 600; line-height: var(--lh-tight); }
+.md h3.heading { font-size: var(--fs-md); }
+.md h4.heading { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .list { margin: var(--sp-2) 0; padding-left: var(--sp-5); }
 .list li + li { margin-top: var(--sp-1); }
-.quote { margin: var(--sp-3) 0; padding-left: var(--sp-3); border-left: 2px solid var(--border-strong); color: var(--muted); }
+.quote { margin: var(--sp-3) 0; padding-left: var(--sp-3); border-left: 2px solid var(--border-strong); color: var(--muted); white-space: pre-wrap; }
 .code { margin: var(--sp-3) 0; padding: var(--sp-3) var(--sp-4); overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); font-size: var(--fs-sm); line-height: 1.5; }
 .md :not(pre) > code { padding: 1px 4px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-xs); font-size: 0.9em; }
 .md pre code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }

@@ -7,3 +7,6 @@
 .compact .option:hover { color: var(--text); background: var(--surface-2); }
 .compact .active { background: transparent; box-shadow: none; }
 .divider { color: var(--subtle); font-size: var(--fs-xs); line-height: 1; user-select: none; }
+@media (pointer: coarse) {
+  .option, .compact .option { min-height: 44px; }
+}

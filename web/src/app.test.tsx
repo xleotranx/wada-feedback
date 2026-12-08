@@ -206,6 +206,7 @@ describe('check inbox', () => {
       </QueryClientProvider>,
     )
     expect(screen.getByLabelText('Or enter the 6-digit code from the email')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Resend in 60s' })).toBeTruthy()
     const link = screen.getByRole('link', { name: 'Use a different email' })
     const params = new URLSearchParams(link.getAttribute('href')?.split('?')[1] ?? '')
     expect(params.get('email')).toBe('lan@example.com')
@@ -1446,6 +1447,8 @@ describe('NewIdea draft-first flow', () => {
     const scope = within(view.container)
     const titleInput = await scope.findByLabelText('Title')
     fireEvent.change(titleInput, { target: { value: 'Add receipt photo upload' } })
+    fireEvent.keyDown(titleInput, { key: 'Enter' })
+    expect(linkPayload).toBeUndefined()
     fireEvent.change(scope.getByLabelText('Email address'), { target: { value: 'user@example.com' } })
     fireEvent.click(scope.getByRole('button', { name: 'Email link & continue' }))
 
@@ -1455,6 +1458,7 @@ describe('NewIdea draft-first flow', () => {
 
   it('restores a signed-out draft after sign-in', async () => {
     localStorage.setItem('wada_new_draft', JSON.stringify({ title: 'Guest idea', body: 'Body', categoryId: '' }))
+    window.history.pushState({}, '', '/new?resume=1')
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {

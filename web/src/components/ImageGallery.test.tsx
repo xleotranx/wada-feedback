@@ -28,4 +28,14 @@ describe('ImageGallery dialog', () => {
     expect(document.body.style.overflow).toBe('')
     expect(document.activeElement).toBe(trigger)
   })
+
+  it('moves between images with the buttons, arrow keys, and a counter', () => {
+    render(<ImageGallery attachments={[...attachments, { ...attachments[0]!, id: 12 }]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'View image 1' }))
+    expect(screen.getByText('1 / 2')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Next image' }))
+    expect(screen.getByText('2 / 2')).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(screen.getByText('1 / 2')).toBeTruthy()
+  })
 })

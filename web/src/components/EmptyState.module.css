@@ -1,5 +1,5 @@
 .empty { padding: var(--sp-12) var(--sp-6); text-align: center; background: var(--surface-elevated); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); color: var(--muted); }
 .iconWrap { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin-bottom: var(--sp-3); border-radius: var(--radius-pill); background: var(--surface); border: 1px solid var(--border); color: var(--muted); }
-.title { color: var(--text); font-size: var(--fs-md); font-weight: 600; margin: 0 0 var(--sp-1); }
+.title { color: var(--text); font-weight: 600; margin: 0 0 var(--sp-1); }
 .body { max-width: 40ch; margin-inline: auto; color: var(--muted); }
 .action { margin-top: var(--sp-5); }

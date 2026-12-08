@@ -55,11 +55,11 @@ export function ImagePicker({ upload, items, max, compact = false, deferDelete =
     <div className={s.wrap}>
       {items.length > 0 && (
         <div className={s.grid}>
-          {items.map((att) => (
+          {items.map((att, i) => (
             <div key={att.id} className={s.thumb}>
               <img src={att.url} alt="" loading="lazy" />
-              <button type="button" className={s.remove} aria-label={t('images.remove')} title={t('images.remove')}
-                onClick={() => { removeItem(att); if (!deferDelete) del.mutate(att.id, { onError: () => {} }) }}><XIcon size={12} /></button>
+              <button type="button" className={s.remove} aria-label={t('images.removeN', { n: i + 1 })} title={t('images.remove')}
+                onClick={() => { removeItem(att); if (!deferDelete) del.mutate(att.id, { onError: () => {} }) }}><XIcon size={14} /></button>
             </div>
           ))}
         </div>

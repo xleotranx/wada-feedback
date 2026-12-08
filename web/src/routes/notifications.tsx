@@ -22,6 +22,10 @@ function NotificationList() {
   const { data, hasNextPage, fetchNextPage, isFetchingNextPage } = useSuspenseInfiniteQuery(notificationsQuery)
   const markRead = useMarkNotificationsRead()
   const notes = data.pages.flatMap((page) => page.notifications), unread = data.pages[0]?.unread ?? 0
+  const groups = [
+    { key: 'unread', label: t('notifications.unreadGroup'), notes: notes.filter((n) => !n.read) },
+    { key: 'read', label: t('notifications.earlierGroup'), notes: notes.filter((n) => n.read) },
+  ].filter((group) => group.notes.length > 0)
   useDocumentTitle(t('notifications.pageTitle'))
   return (
     <div>
@@ -38,26 +42,33 @@ function NotificationList() {
         <EmptyState icon={<BellIcon size={18} />} title={t('notifications.emptyTitle')} body={t('notifications.emptyBody')}
           action={<Link href="/" className={buttonClass('secondary')}>{t('common.allIdeas')}</Link>} />
       ) : (
-        <div className={s.list}>
-          {notes.map((n) => (
-            <article key={n.id} className={n.read ? s.item : `${s.item} ${s.unread}`}>
-              <span className={s.icon}><BellIcon size={15} /></span>
-              <div className={s.content}>
-                <p className={s.line}>
-                  {n.kind === 'status' ? (n.status
-                    ? <><span>{t('notifications.status')}</span> <StatusBadge status={n.status} name={n.statusName} kind={n.statusKind} /> <span>{t('notifications.on')}</span> </>
-                    : <><span>{t('notifications.response')}</span> <span>{t('notifications.on')}</span> </>
-                  ) : <><strong>{n.commentAuthor || t('notifications.someone')}</strong> <span>{t('notifications.commented')}</span> </>}
-                  <Link href={`/p/${postParam({ id: n.postId, slug: n.postSlug })}`}>{n.postTitle}</Link>
-                </p>
-                {n.kind === 'comment' && n.commentBody && <p className={s.body}><Linkify text={n.commentBody} /></p>}
-                <time className={s.time} dateTime={n.createdAt}>{timeAgo(n.createdAt)}</time>
-              </div>
-              {!n.read && <span className={s.dot} aria-hidden="true" />}
-              {!n.read && <span className="visually-hidden">{t('notifications.unreadLabel')}</span>}
-            </article>
+        <div>
+          {groups.map((group) => (
+            <section key={group.key} className={s.group} aria-labelledby={`notes-${group.key}`}>
+              <h2 id={`notes-${group.key}`} className={s.groupTitle}>{group.label}</h2>
+              <ul className={s.list}>
+                {group.notes.map((n) => (
+                  <li key={n.id} className={n.read ? s.item : `${s.item} ${s.unread}`}>
+                    <span className={s.icon}><BellIcon size={15} /></span>
+                    <div className={s.content}>
+                      <p className={s.line}>
+                        {n.kind === 'status' ? (n.status
+                          ? <><span>{t('notifications.status')}</span> <StatusBadge status={n.status} name={n.statusName} kind={n.statusKind} /> <span>{t('notifications.on')}</span> </>
+                          : <><span>{t('notifications.response')}</span> <span>{t('notifications.on')}</span> </>
+                        ) : <><strong>{n.commentAuthor || t('notifications.someone')}</strong> <span>{t('notifications.commented')}</span> </>}
+                        <Link href={`/p/${postParam({ id: n.postId, slug: n.postSlug })}`}>{n.postTitle}</Link>
+                      </p>
+                      {n.kind === 'comment' && n.commentBody && <p className={s.body}><Linkify text={n.commentBody} /></p>}
+                      <time className={s.time} dateTime={n.createdAt}>{timeAgo(n.createdAt)}</time>
+                    </div>
+                    {!n.read && <span className={s.dot} aria-hidden="true" />}
+                    {!n.read && <span className="visually-hidden">{t('notifications.unreadLabel')}</span>}
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-          {hasNextPage && <Button variant="secondary" size="sm" loading={isFetchingNextPage} onClick={() => fetchNextPage()}>{t('notifications.loadMore')}</Button>}
+          {hasNextPage && <div className={s.more}><Button variant="secondary" size="sm" loading={isFetchingNextPage} onClick={() => fetchNextPage()}>{t('notifications.loadMore')}</Button></div>}
         </div>
       )}
     </div>

@@ -8,5 +8,6 @@
 .grid { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .thumb { position: relative; width: 84px; height: 84px; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--border-strong); background: var(--surface-2); }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.remove { position: absolute; top: var(--sp-1); right: var(--sp-1); width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); border: 1px solid var(--border-strong); background: var(--surface-elevated); color: var(--text); cursor: pointer; box-shadow: var(--shadow-xs); }
+.remove { position: absolute; top: var(--sp-1); right: var(--sp-1); width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); border: 1px solid var(--border-strong); background: var(--surface-elevated); color: var(--text); cursor: pointer; box-shadow: var(--shadow-xs); }
+.remove::after { content: ''; position: absolute; inset: -6px; }
 .remove:hover { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }

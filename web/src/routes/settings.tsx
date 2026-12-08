@@ -107,7 +107,10 @@ export function Settings() {
           <h2 id="settings-sessions" className={s.sectionTitle}>{t('settings.sessions')}</h2>
           <p className="muted small">{t('settings.sessionsHint')}</p>
           <Button type="button" variant="secondary" loading={logoutAll.isPending}
-            onClick={() => logoutAll.mutate(undefined, { onSuccess: () => navigate('/'), onError: (e) => toast.error(e.message) })}>
+            onClick={() => {
+              if (typeof window.confirm === 'function' && !window.confirm(t('settings.signOutAllConfirm'))) return
+              logoutAll.mutate(undefined, { onSuccess: () => navigate('/'), onError: (e) => toast.error(e.message) })
+            }}>
             {t('settings.signOutAll')}
           </Button>
         </section>

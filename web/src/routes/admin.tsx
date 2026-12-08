@@ -525,11 +525,14 @@ function ApiTokensCard() {
         e.preventDefault(); if (!name.trim() || create.isPending) return
         create.mutate({ name: name.trim(), scope }, { onSuccess: (tok) => { setFresh({ name: tok.name, token: tok.token }); setName('') }, onError: onErr })
       }}>
-        <Input aria-label={t('adminConsole.apiName')} placeholder={t('adminConsole.apiNamePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
-        <select className={`${fieldClass} ${s.tokenScope}`} aria-label={t('adminConsole.apiScope')} value={scope} onChange={(e) => setScope(e.target.value as 'read' | 'write')}>
-          <option value="read">{t('adminConsole.apiScopeRead')}</option><option value="write">{t('adminConsole.apiScopeWrite')}</option>
-        </select>
-        <Button type="submit" loading={create.isPending} disabled={!name.trim()}>{t('adminConsole.apiCreate')}</Button>
+        <Input label={t('adminConsole.apiName')} placeholder={t('adminConsole.apiNamePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
+        <div>
+          <label className={s.selectLabel} htmlFor="api-token-scope">{t('adminConsole.apiScope')}</label>
+          <select id="api-token-scope" className={fieldClass} value={scope} onChange={(e) => setScope(e.target.value as 'read' | 'write')}>
+            <option value="read">{t('adminConsole.apiScopeRead')}</option><option value="write">{t('adminConsole.apiScopeWrite')}</option>
+          </select>
+        </div>
+        <div className={s.actions}><Button type="submit" loading={create.isPending} disabled={!name.trim()}>{t('adminConsole.apiCreate')}</Button></div>
       </form>
       {isPending ? <p className="muted small">{t('common.loading')}</p> : isError ? <p className="error-text small">{t('error.unknown')}</p>
         : !data.tokens.length ? <p className="muted small">{t('adminConsole.apiNone')}</p> : (
@@ -694,10 +697,10 @@ function TeamCard({ users, settings, currentUserId }: { users: AdminUser[]; sett
       {members.length > 0 && (
         <div className={s.addAdmin}>
           <Button type="button" variant="secondary" size="sm" aria-expanded={adding} aria-controls="add-admin-panel" onClick={() => setAdding((o) => !o)}>{t('adminConsole.addAdmin')}</Button>
+          {seatsFull && <p className="muted small">{t('adminConsole.seatsFullHint')}</p>}
           {adding && (
             <div id="add-admin-panel" className={s.addAdminPanel}>
               <Input label={t('adminConsole.findMember')} placeholder={t('adminConsole.memberSearchPlaceholder')} hint={t('adminConsole.memberSearchHint')} value={query} onChange={(e) => setQuery(e.target.value)} />
-              {seatsFull && <p className="muted small">{t('adminConsole.seatsFullHint')}</p>}
               {match && (matches.length > 0 ? <div>{matches.map(renderUser)}</div> : <p className="muted small">{t('adminConsole.noMemberMatch')}</p>)}
             </div>
           )}
