@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { Suspense, type ReactNode } from 'react'
+import { StrictMode, Suspense, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { toggleVoted } from './api/queries'
 import { App } from './App'
@@ -13,7 +13,7 @@ import { VoteButton } from './components/VoteButton'
 import { Linkify } from './components/text'
 import { errorText, getLang, setLang, t } from './i18n'
 import { getReturnLink, rememberReturnPath, safeRedirect } from './router'
-import { Board, validateBoardSearch } from './routes/index'
+import { validateBoardSearch } from './routes/index'
 import { RoadmapPage, columnLink, moveTargets } from './routes/roadmap'
 import { AdminPage } from './routes/admin'
 import { ChangelogPage } from './routes/changelog'
@@ -1427,8 +1427,9 @@ describe('NewIdea draft-first flow', () => {
     expect(JSON.parse(localStorage.getItem('wada_new_draft') ?? '{}').title).toBe('Add receipt photo upload')
   })
 
-  it('restores a signed-out draft after sign-in', async () => {
+  it('restores the draft just verified instead of an older account draft', async () => {
     localStorage.setItem('wada_new_draft', JSON.stringify({ title: 'Guest idea', body: 'Body', categoryId: '' }))
+    localStorage.setItem('wada_new_draft:7', JSON.stringify({ title: 'Older idea', body: '', categoryId: '' }))
     window.history.pushState({}, '', '/new?resume=1')
     vi.stubGlobal(
       'fetch',
@@ -1447,14 +1448,18 @@ describe('NewIdea draft-first flow', () => {
 
     const view = render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <Suspense fallback={<p>loading</p>}>
-          <NewIdea />
-        </Suspense>
+        <StrictMode>
+          <Suspense fallback={<p>loading</p>}>
+            <NewIdea />
+          </Suspense>
+        </StrictMode>
       </QueryClientProvider>,
     )
 
     const titleInput = await within(view.container).findByLabelText('Title')
     expect((titleInput as HTMLInputElement).value).toBe('Guest idea')
+    expect(JSON.parse(localStorage.getItem('wada_new_draft:7') ?? '{}').title).toBe('Guest idea')
+    expect(localStorage.getItem('wada_new_draft')).toBeNull()
   })
 })
 
@@ -1760,13 +1765,16 @@ describe('NewIdea autosubmit and AdminPage hash routing', () => {
   })
 })
 
-describe('Board inline QuickIdeaComposer', () => {
+describe('Board to idea form', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
+    localStorage.clear()
+    window.history.replaceState({}, '', '/')
   })
 
-  it('surfaces similar ideas with one-click Vote buttons while typing', async () => {
+  it('provides a board vote and suggests existing ideas in the share form', async () => {
+    window.history.replaceState({}, '', '/')
     const existing = {
       id: 5,
       slug: 'dark-mode',
@@ -1791,18 +1799,43 @@ describe('Board inline QuickIdeaComposer', () => {
 
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <Suspense fallback={<p>loading</p>}>
-          <Board />
-        </Suspense>
+        <App />
       </QueryClientProvider>,
     )
 
-    const input = await screen.findByPlaceholderText('Have an idea? Share it here…')
-    fireEvent.focus(input)
+    expect(await screen.findByRole('button', { name: 'Vote for Dark mode (12)' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('link', { name: 'Share an idea' }))
+    const input = await screen.findByRole('textbox', { name: 'Title' })
     fireEvent.change(input, { target: { value: 'Dark mode theme' } })
 
     const similar = await screen.findByRole('complementary', { name: 'Similar ideas already posted' })
     expect(within(similar).getByRole('link', { name: 'Dark mode' })).toBeTruthy()
-    expect(within(similar).getByRole('button', { name: 'Vote for Dark mode (12)' })).toBeTruthy()
+  })
+
+  it('keeps the search when a request fails and lets the customer retry', async () => {
+    window.history.replaceState({}, '', '/?q=csv')
+    let requests = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/me') return Response.json({ user: null, siteName: 'Acme' })
+      if (url === '/api/posts?q=csv') {
+        requests++
+        if (requests === 1) return Response.json({ error: { message: 'Unavailable' } }, { status: 503 })
+        return Response.json({ posts: [] })
+      }
+      throw new Error(`unexpected ${url}`)
+    }))
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <App />
+      </QueryClientProvider>,
+    )
+
+    const search = await screen.findByRole<HTMLInputElement>('searchbox', { name: 'Search ideas' })
+    expect(search.value).toBe('csv')
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { name: 'No matching ideas.' })).toBeTruthy()
+    expect(search.value).toBe('csv')
+    expect(requests).toBe(2)
   })
 })

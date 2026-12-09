@@ -1,5 +1,5 @@
 import { QueryErrorResetBoundary, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import { Component, Suspense, useEffect, useRef, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useEffect, useRef, type ReactNode } from 'react'
 import { Link, Redirect, Route, Switch, useLocation, useSearch } from 'wouter'
 import { ApiError } from './api/client'
 import { meQuery } from './api/queries'
@@ -16,12 +16,10 @@ import { saveEmbedToken } from './embedAuth'
 import { t, useT } from './i18n'
 import { buildUrl, rememberReturnPath, useDocumentTitle } from './router'
 import { useTheme } from './theme'
-import { AdminPage } from './routes/admin'
 import { ChangelogPage } from './routes/changelog'
 import { EmbedPage } from './routes/embed'
 import { EmbedAuth } from './routes/embed-auth'
 import { Board } from './routes/index'
-import { InsightsPage } from './routes/insights'
 import { NewIdea } from './routes/new'
 import { NotificationsPage } from './routes/notifications'
 import { PostDetail } from './routes/p.$postId'
@@ -29,9 +27,12 @@ import { RoadmapPage } from './routes/roadmap'
 import { Settings } from './routes/settings'
 import { SignIn } from './routes/signin'
 import { CheckInbox } from './routes/signin_.check'
-import { TriagePage } from './routes/triage'
 import { Unsubscribed } from './routes/unsubscribed'
 import { Welcome } from './routes/welcome'
+
+const AdminPage = lazy(() => import('./routes/admin').then(({ AdminPage }) => ({ default: AdminPage })))
+const InsightsPage = lazy(() => import('./routes/insights').then(({ InsightsPage }) => ({ default: InsightsPage })))
+const TriagePage = lazy(() => import('./routes/triage').then(({ TriagePage }) => ({ default: TriagePage })))
 
 const scrollY = new Map<string, number>()
 let lastScroll = 0

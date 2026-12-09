@@ -2,69 +2,102 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Redirect, useLocation } from 'wouter'
 import { meQuery, similarQuery, useCreatePost, useRequestLink } from '../api/queries'
-import type { Attachment } from '../api/types'
+import type { Attachment, Me } from '../api/types'
 import { Button } from '../components/Button'
 import { fieldClass, Input, Textarea } from '../components/Field'
-import { ArrowLeftIcon, ChevronUpIcon, SparkleIcon } from '../components/Icons'
+import { ArrowLeftIcon, ChevronDownIcon } from '../components/Icons'
 import { ImagePicker, useImageUpload } from '../components/ImagePicker'
 import { StatusBadge } from '../components/StatusBadge'
 import { postParam } from '../components/text'
+import { toast } from '../components/Toast'
+import { VoteButton } from '../components/VoteButton'
 import { clearDraft, DRAFT_KEY, draftKey, loadDraft, saveDraft } from '../draft'
 import { getLang, useT } from '../i18n'
-import { buildUrl, useDocumentTitle, useSearchParams } from '../router'
+import { buildUrl, getReturnLink, useDocumentTitle, useSearchParams } from '../router'
+import { useUnsavedChanges } from '../useUnsavedChanges'
 import s from './new.module.css'
 
 export function NewIdea() {
-  const t = useT()
   const { data: me } = useSuspenseQuery(meQuery)
-  const [, navigate] = useLocation()
-  const create = useCreatePost(), requestLink = useRequestLink()
-  const key = draftKey(me.user?.id), params = useSearchParams()
-  const wantsAutoSubmit = Boolean(me.user && params.resume === '1' && params.autosubmit === '1')
-  const [draftState] = useState(() => {
-    if (wantsAutoSubmit) {
-      const guest = loadDraft(DRAFT_KEY)
-      if (guest) {
-        clearDraft(DRAFT_KEY)
-        return { draft: guest, autoSubmit: guest.title.trim().length >= 5 }
-      }
-    }
-    const own = loadDraft(key)
-    if (own || !me.user || params.resume !== '1') return { draft: own, autoSubmit: false }
-    const guest = loadDraft(DRAFT_KEY)
-    if (guest) clearDraft(DRAFT_KEY)
-    return { draft: guest, autoSubmit: false }
-  })
-  const initialDraft = draftState.draft
-  const [title, setTitle] = useState(initialDraft?.title ?? ''), [body, setBody] = useState(initialDraft?.body ?? ''), [categoryId, setCategoryId] = useState(initialDraft?.categoryId ?? '')
-  const [restored, setRestored] = useState(Boolean(me.user && initialDraft && !draftState.autoSubmit))
-  const [confirmDiscard, setConfirmDiscard] = useState(false)
-  const [email, setEmail] = useState(''), [onBehalfEmail, setOnBehalfEmail] = useState(''), [onBehalfName, setOnBehalfName] = useState('')
-  const [attachments, setAttachments] = useState<Attachment[]>([]), [debounced, setDebounced] = useState('')
-  const imageUpload = useImageUpload(attachments, setAttachments, 3)
-  const categories = me.site?.categories ?? []
-  const autoSubmitted = useRef(false)
+  if (me.site?.privateBoard && !me.user) return <Redirect to={buildUrl('/signin', { redirect: '/new', intent: 'idea' })} replace />
+  return <IdeaForm key={draftKey(me.user?.id)} me={me} />
+}
 
-  useEffect(() => saveDraft(key, { title, body, categoryId }), [key, title, body, categoryId])
-  useEffect(() => { const id = setTimeout(() => setDebounced(title.trim()), 300); return () => clearTimeout(id) }, [title])
-  useEffect(() => { if (categoryId && !categories.some((c) => String(c.id) === categoryId)) setCategoryId('') }, [categories, categoryId])
+function IdeaForm({ me }: { me: Me }) {
+  const t = useT()
+  const [, navigate] = useLocation()
+  const create = useCreatePost()
+  const requestLink = useRequestLink()
+  const key = draftKey(me.user?.id)
+  const params = useSearchParams()
+  const categories = me.site?.categories ?? []
+  const back = getReturnLink()
+
+  const [initial] = useState(() => {
+    const guest = me.user && params.resume === '1' ? loadDraft(DRAFT_KEY) : null
+    const draft = guest ?? loadDraft(key)
+    const category = categories.find((cat) => String(cat.id) === draft?.categoryId)
+    return {
+      draft,
+      categoryId: category ? String(category.id) : '',
+      fromGuest: Boolean(guest),
+      autoSubmit: Boolean(guest && params.autosubmit === '1' && guest.title.trim().length >= 5),
+    }
+  })
+  const [title, setTitle] = useState(initial.draft?.title ?? '')
+  const [body, setBody] = useState(initial.draft?.body ?? '')
+  const [categoryId, setCategoryId] = useState(initial.categoryId)
+  const [restored, setRestored] = useState(Boolean(initial.draft && !initial.autoSubmit))
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [email, setEmail] = useState('')
+  const [onBehalfEmail, setOnBehalfEmail] = useState('')
+  const [onBehalfName, setOnBehalfName] = useState('')
+  const [attachments, setAttachments] = useState<Attachment[]>([])
+  const [debounced, setDebounced] = useState('')
+  const imageUpload = useImageUpload(attachments, setAttachments, 3)
+  const autoSubmitted = useRef(false)
+  const moveGuestDraft = useRef(initial.fromGuest)
+  const extrasRef = useRef<HTMLDetailsElement>(null)
+  const busy = create.isPending || requestLink.isPending
+
+  useDocumentTitle(t('new.pageTitle'))
+  useUnsavedChanges(attachments.length > 0 || imageUpload.uploading > 0 || Boolean(onBehalfEmail || onBehalfName), t('common.unsavedLeave'))
+
   useEffect(() => {
-    if (autoSubmitted.current || !me.user) return
+    if (saveDraft(key, { title, body, categoryId }) && moveGuestDraft.current) {
+      clearDraft(DRAFT_KEY)
+      moveGuestDraft.current = false
+    }
+  }, [key, title, body, categoryId])
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(title.trim()), 250)
+    return () => clearTimeout(timer)
+  }, [title])
+  useEffect(() => {
+    if (categoryId && !categories.some((cat) => String(cat.id) === categoryId)) setCategoryId('')
+  }, [categoryId, categories])
+  useEffect(() => {
+    if (extrasRef.current && (initial.categoryId || attachments.length > 0)) extrasRef.current.open = true
+  }, [initial.categoryId, attachments.length])
+  useEffect(() => {
+    // Links sent by the previous board composer can still post their saved draft.
+    if (autoSubmitted.current || !initial.autoSubmit || !initial.draft) return
     autoSubmitted.current = true
-    if (!draftState.autoSubmit || !initialDraft || initialDraft.title.trim().length < 5) return
-    const validCat = categories.some((c) => String(c.id) === initialDraft.categoryId) ? Number(initialDraft.categoryId) : null
-    create.mutate({ title: initialDraft.title, body: initialDraft.body, categoryId: validCat },
-      { onSuccess: (p) => { clearDraft(key); navigate(`/p/${postParam(p)}`) } })
-  }, [me.user, draftState.autoSubmit, initialDraft, categories, create, key, navigate])
+    create.mutate({ title: initial.draft.title, body: initial.draft.body, categoryId: Number(initial.categoryId) || null }, {
+      onSuccess: (post) => {
+        clearDraft(key)
+        toast.info(t('new.posted'))
+        navigate(`/p/${postParam(post)}`, { replace: true })
+      },
+    })
+  }, [initial, create, key, navigate, t])
 
   const { data: similar = [] } = useQuery(similarQuery(debounced))
-  useDocumentTitle(t('new.pageTitle'))
-
-  if (me.site?.privateBoard && !me.user) return <Redirect to={buildUrl('/signin', { redirect: '/new', intent: 'idea' })} replace />
+  const extrasLabel = categories.length > 0 ? 'new.topicAndImages' : 'new.images'
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (create.isPending || requestLink.isPending || imageUpload.uploading > 0) return
+    if (busy || title.trim().length < 5 || imageUpload.uploading > 0) return
     if (!me.user) {
       saveDraft(key, { title, body, categoryId })
       requestLink.mutate({ email, redirect: '/new?resume=1', lang: getLang() },
@@ -74,89 +107,112 @@ export function NewIdea() {
     create.mutate({
       title, body, categoryId: categoryId ? Number(categoryId) : null, attachmentIds: attachments.map((a) => a.id),
       ...(onBehalfEmail.trim() ? { onBehalfOfEmail: onBehalfEmail.trim(), onBehalfOfName: onBehalfName.trim() } : {}),
-    }, { onSuccess: (p) => { clearDraft(key); navigate(`/p/${postParam(p)}`) } })
+    }, {
+      onSuccess: (post) => {
+        clearDraft(key)
+        toast.info(t('new.posted'))
+        navigate(`/p/${postParam(post)}`, { replace: true })
+      },
+    })
   }
 
   return (
     <div className={s.wrap}>
-      <Link href="/" className="back"><ArrowLeftIcon size={15} /><span>{t('common.allIdeas')}</span></Link>
-      <header className="page-head"><h1>{t('new.pageTitle')}</h1><p className="lead">{t('new.lead')}</p></header>
-      <form className={`stack ${s.formCard}`} onSubmit={onSubmit} onPaste={me.user ? imageUpload.onPaste : undefined}>
-        {restored && (
-          <div className={s.draftBanner} role="status">
-            <span>{confirmDiscard ? t('new.discardConfirm') : t('new.draftRestored')}</span>
-            {confirmDiscard ? (
-              <div className="row">
-                <Button type="button" variant="danger" size="sm" onClick={() => {
-                  clearDraft(key); setTitle(''); setBody(''); setCategoryId(''); setRestored(false); setConfirmDiscard(false)
-                }}>{t('new.discardDraft')}</Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDiscard(false)}>{t('common.cancel')}</Button>
-              </div>
-            ) : (
-              <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDiscard(true)}>{t('new.discardDraft')}</Button>
-            )}
-          </div>
-        )}
-        <Input label={t('new.titleLabel')} placeholder={t('new.titlePlaceholder')}
-          hint={title.trim() && title.trim().length < 5 ? t('new.titleMin') : t('new.titleHint')}
-          value={title} onChange={(e) => setTitle(e.target.value)} minLength={5} maxLength={120} counter required autoFocus
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.form?.querySelector('textarea')?.focus() } }} />
-        {similar.length > 0 && (
-          <aside className={s.similar} aria-label={t('new.similarAria')}>
-            <p className={s.heading}><SparkleIcon size={14} className={s.headingIcon} /><span>{t('new.similarNote')}</span></p>
-            <ul className={s.list}>
-              {similar.map((p) => (
-                <li key={p.id} className={s.item}>
-                  <div className={s.itemMain}>
-                    <span className={s.votes}><ChevronUpIcon size={12} /><span>{p.votes}</span></span>
-                    <Link href={`/p/${postParam(p)}`} className={s.itemLink}>{p.title}</Link>
-                  </div>
-                  <StatusBadge status={p.status} name={p.statusName} kind={p.statusKind} />
-                </li>
-              ))}
-            </ul>
-          </aside>
-        )}
-        {categories.length > 0 && (
-          <div>
-            <label className={`small muted ${s.label}`} htmlFor="new-category">{t('new.categoryLabel')}</label>
-            <select id="new-category" className={fieldClass} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-              <option value="">{t('new.categoryNone')}</option>
-              {categories.map((c) => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
-            </select>
-          </div>
-        )}
-        <Textarea label={t('new.bodyLabel')} placeholder={t('new.bodyPlaceholder')} hint={t('new.bodyHint')}
-          value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} counter />
-        {me.user && <ImagePicker upload={imageUpload} items={attachments} max={3} />}
-        {me.user ? (
-          <>
-            {me.user.isAdmin && (
-              <details className={s.similar}>
-                <summary className="small muted" style={{ cursor: 'pointer', fontWeight: 500 }}>{t('new.onBehalfSummary')}</summary>
-                <div className="stack" style={{ marginTop: 12 }}>
-                  <Input label={t('new.onBehalfEmail')} type="email" placeholder="customer@example.com" value={onBehalfEmail} onChange={(e) => setOnBehalfEmail(e.target.value)} />
-                  <Input label={t('new.onBehalfName')} placeholder={t('settings.namePlaceholder')} value={onBehalfName} onChange={(e) => setOnBehalfName(e.target.value)} maxLength={50} />
+      <Link href={back.href} className="back"><ArrowLeftIcon size={15} /><span>{back.label}</span></Link>
+      <header className="page-head"><h1>{t('new.pageTitle')}</h1></header>
+      <form className={s.formCard} onSubmit={onSubmit} onPaste={me.user && !busy ? imageUpload.onPaste : undefined}>
+        <fieldset className={s.fields} disabled={busy}>
+          {restored && (
+            <div className={s.draftBanner}>
+              <span role="status">{t(confirmDiscard ? 'new.discardConfirm' : 'new.draftRestored')}</span>
+              {confirmDiscard ? (
+                <div className="row">
+                  <Button variant="danger" size="sm" disabled={imageUpload.uploading > 0} onClick={() => {
+                    clearDraft(key)
+                    setTitle('')
+                    setBody('')
+                    setCategoryId('')
+                    setAttachments([])
+                    setOnBehalfEmail('')
+                    setOnBehalfName('')
+                    setRestored(false)
+                    setConfirmDiscard(false)
+                  }}>{t('new.discardDraft')}</Button>
+                  <Button variant="ghost" size="sm" onClick={() => setConfirmDiscard(false)}>{t('common.cancel')}</Button>
                 </div>
-              </details>
-            )}
-            {create.error && <p className="error-text" role="alert">{create.error.message}</p>}
-            <div className={s.actions}>
-              <Button type="submit" loading={create.isPending} disabled={title.trim().length < 5 || imageUpload.uploading > 0}>
-                {t(imageUpload.uploading > 0 ? 'images.uploading' : 'new.submit')}
-              </Button>
+              ) : (
+                <Button variant="ghost" size="sm" onClick={() => setConfirmDiscard(true)}>{t('new.discardDraft')}</Button>
+              )}
             </div>
-          </>
-        ) : (
-          <div className={s.guestBox}>
-            <p className="small muted">{t('new.guestSignInLead')}</p>
-            <Input label={t('signin.emailLabel')} type="email" autoComplete="email" placeholder={t('signin.emailPlaceholder')}
-              value={email} onChange={(e) => setEmail(e.target.value)} error={requestLink.error?.message} required />
-            <div className={s.actions}>
-              <Button type="submit" loading={requestLink.isPending} disabled={title.trim().length < 5 || !email.trim()}>{t('new.guestSubmit')}</Button>
+          )}
+          <Input label={t('new.titleLabel')} placeholder={t('new.titlePlaceholder')}
+            hint={title.trim() && title.trim().length < 5 ? t('new.titleMin') : undefined}
+            value={title} onChange={(e) => setTitle(e.target.value)} minLength={5} maxLength={120} counter required
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                e.currentTarget.form?.querySelector('textarea')?.focus()
+              }
+            }} />
+          <Textarea label={t('new.bodyLabel')} placeholder={t('new.bodyPlaceholder')}
+            value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} counter className={s.description} />
+          {similar.length > 0 && (
+            <aside className={s.similar} aria-label={t('new.similarAria')}>
+              <p className={s.similarHeading}>{t('new.similarNote')}</p>
+              <ul className={s.list}>
+                {similar.slice(0, 3).map((post) => (
+                  <li key={post.id} className={s.item}>
+                    {me.user && <VoteButton post={post} size="sm" />}
+                    <Link href={`/p/${postParam(post)}`} className={s.itemLink}>{post.title}</Link>
+                    <StatusBadge status={post.status} name={post.statusName} kind={post.statusKind} />
+                  </li>
+                ))}
+              </ul>
+            </aside>
+          )}
+          <details className={s.extras} ref={extrasRef}>
+            <summary><ChevronDownIcon size={16} />{t(extrasLabel)}</summary>
+            <div className="stack">
+              {categories.length > 0 && (
+                <div>
+                  <label className={`small muted ${s.label}`} htmlFor="new-category">{t('new.categoryLabel')}</label>
+                  <select id="new-category" className={fieldClass} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+                    <option value="">{t('new.categoryNone')}</option>
+                    {categories.map((cat) => <option key={cat.id} value={String(cat.id)}>{cat.name}</option>)}
+                  </select>
+                </div>
+              )}
+              {me.user ? <ImagePicker upload={imageUpload} items={attachments} max={3} compact /> : <p className="small muted">{t('new.imagesNeedSignIn')}</p>}
             </div>
-          </div>
-        )}
+          </details>
+          {me.user?.isAdmin && (
+            <details className={s.extras}>
+              <summary><ChevronDownIcon size={16} />{t('new.onBehalfSummary')}</summary>
+              <div className="stack">
+                <Input label={t('new.onBehalfEmail')} type="email" placeholder="customer@example.com" value={onBehalfEmail} onChange={(e) => setOnBehalfEmail(e.target.value)} />
+                <Input label={t('new.onBehalfName')} placeholder={t('settings.namePlaceholder')} value={onBehalfName} onChange={(e) => setOnBehalfName(e.target.value)} maxLength={50} />
+              </div>
+            </details>
+          )}
+          {me.user ? (
+            <>
+              {create.error && <p className="error-text" role="alert">{create.error.message}</p>}
+              <div className={s.actions}>
+                <Button type="submit" loading={create.isPending} disabled={title.trim().length < 5 || imageUpload.uploading > 0}>
+                  {t(imageUpload.uploading > 0 ? 'images.uploading' : 'new.submit')}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <div className={s.guestBox}>
+              <Input label={t('signin.emailLabel')} type="email" autoComplete="email" placeholder={t('signin.emailPlaceholder')}
+                hint={t('new.guestSignInLead')} value={email} onChange={(e) => setEmail(e.target.value)} error={requestLink.error?.message} required />
+              <div className={s.actions}>
+                <Button type="submit" loading={requestLink.isPending} disabled={title.trim().length < 5 || !email.trim()}>{t('new.guestSubmit')}</Button>
+              </div>
+            </div>
+          )}
+        </fieldset>
       </form>
     </div>
   )

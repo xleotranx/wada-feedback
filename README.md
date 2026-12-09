@@ -9,8 +9,8 @@ file. No Redis, no queue, no external services.
 
 ## Features
 
-- **Board** — list of ideas with `Top` / `New` / `Trending` (most votes in the last 14 days) sorting, status & topic/category filters, a **Mine** filter (ideas you shared or voted for), and full-text search.
-- **Share an idea (draft-first)** — title + Markdown description + topic + up to 3 photos/screenshots (click, drop, or paste), with similar ideas suggested while typing. Visitors can write their draft first and verify by email at the bottom.
+- **Board** — full-text search, **My ideas & votes**, and one **Filters** control for status, topic, and sorting by Most votes, Newest, or Trending (most votes in the last 14 days).
+- **Share an idea (draft-first)** — start with a title, add optional details or a topic, and see similar ideas as you type. Text drafts are saved in the browser. Visitors verify by email and then come back to review and post. Signed-in members can attach up to 3 photos or screenshots (click, drop, or paste).
 - **Image attachments** — PNG, JPEG, and GIF uploads resized (≤1600 px) and re-encoded in pure Go (stripping EXIF metadata), stored alongside SQLite.
 - **Vote & Discuss** — one vote per member per idea with optimistic UI updates (a vote clicked while signed out is cast after sign-in), plus flat comments with optional image attachments; authors can edit a comment for 15 minutes after posting. Post bodies, comments, and official responses support a safe Markdown subset (bold, italic, links, lists, quotes, code, fenced code blocks).
 - **Follow & in-app inbox** — follow an idea without voting; replies, official responses, and status changes land in a notification inbox with an unread badge in the header.

@@ -41,15 +41,17 @@ describe('frontend architecture', () => {
 
   it('registers every route file in App.tsx', () => {
     const app = readFileSync(join(root, 'App.tsx'), 'utf8')
+    const lazyImports = [...app.matchAll(/const (\w+) = lazy\(\(\) => import\('([^']+)'\)\.then\(\(\{ \1 \}\) => \(\{ default: \1 \}\)\)\)/g)]
     for (const name of readdirSync(join(root, 'routes'))) {
       if (!name.endsWith('.tsx') || name.includes('.test.')) continue
       const base = name.slice(0, -'.tsx'.length)
       const spec = `./routes/${base}`
-      expect(app, `${name} is not imported by App.tsx`).toContain(`from '${spec}'`)
       const escaped = spec.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       const match = app.match(new RegExp(`import\\s*\\{([^}]+)\\}\\s*from\\s*'${escaped}'`))
-      expect(match, `${name} has no named import`).not.toBeNull()
-      const used = match![1]!
+      const lazyMatch = lazyImports.find(([, , path]) => path === spec)
+      const imports = match?.[1] ?? lazyMatch?.[1] ?? ''
+      expect(imports, `${name} has no named import`).not.toBe('')
+      const used = imports
         .split(',')
         .map((part) => part.trim().split(/\s+as\s+/).pop()!)
         .some((component) => app.includes(`<${component}`) || app.includes(`component={${component}}`))

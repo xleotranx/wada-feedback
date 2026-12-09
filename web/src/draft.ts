@@ -22,11 +22,14 @@ export function loadDraft(key: string): Draft | null {
   }
 }
 
-export function saveDraft(key: string, d: Draft) {
+export function saveDraft(key: string, d: Draft): boolean {
   try {
     if (!d.title && !d.body && !d.categoryId) localStorage.removeItem(key)
     else localStorage.setItem(key, JSON.stringify(d))
-  } catch {}
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function clearDraft(key: string) {
