@@ -167,6 +167,18 @@ func (h *Handler) RequireAdmin(next http.Handler) http.Handler {
 	})
 }
 
+// RequireSession keeps API tokens out of admin endpoints that expose PII,
+// secrets, or full exports; a leaked read token should not enumerate users.
+func (h *Handler) RequireSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if u := currentUser(r); u != nil && u.TokenScope != "" {
+			h.error(w, r, service.ErrSessionRequired)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (h *Handler) setCookie(w http.ResponseWriter, name, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", MaxAge: maxAge, HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode})
 }

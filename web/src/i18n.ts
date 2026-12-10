@@ -319,7 +319,7 @@ const dict = {
   'adminConsole.notifyAdmins': ['Email admins when new feedback is posted', 'Gửi email cho quản trị viên khi có góp ý mới'],
   'adminConsole.notifyAdminsHint': ['Admins with notifications enabled receive an email for each new post.', 'Quản trị viên đang bật thông báo sẽ nhận email khi có bài đăng mới.'],
   'adminConsole.webhookUrl': ['Webhook URL (Slack, Discord, Teams, n8n, Zapier)', 'URL Webhook (Slack, Discord, Teams, n8n, Zapier)'],
-  'adminConsole.webhookHint': ['Receives JSON events for post.created, comment.created, and post.status_changed.', 'Nhận sự kiện JSON cho post.created, comment.created và post.status_changed.'],
+  'adminConsole.webhookHint': ['Receives JSON events for post.created, comment.created, post.status_changed, and changelog.published.', 'Nhận sự kiện JSON cho post.created, comment.created, post.status_changed và changelog.published.'],
   'adminConsole.webhookSecret': ['Webhook signing secret (optional)', 'Khoá bí mật ký webhook (không bắt buộc)'],
   'adminConsole.webhookClear': ['Remove the saved secret', 'Xoá khoá đã lưu'],
   'adminConsole.webhookSecretHint': ['Leave blank to keep the current secret. Sent as X-Webhook-Signature.', 'Để trống để giữ khoá hiện tại. Gửi qua header X-Webhook-Signature.'],

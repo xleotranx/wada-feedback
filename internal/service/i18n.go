@@ -97,6 +97,14 @@ func responseEmail(l lang, site, title, response, link, unsubscribe string) (str
 			site, title, response, link, unsubscribe)
 }
 
+func changelogEmail(l lang, site, title, response, changelogLink, postLink, unsubscribe string) (string, string) {
+	return fmt.Sprintf(pickLang(l, `What's new: "%s"`, `Có gì mới: "%s"`), title),
+		fmt.Sprintf(pickLang(l,
+			"The %s team shipped \"%s\":\n\n%s\n\nWhat's new: %s\nSee the idea: %s\n\nDon't want these emails? Unsubscribe: %s\n",
+			"Nhóm %s vừa ra mắt \"%s\":\n\n%s\n\nCó gì mới: %s\nXem ý tưởng: %s\n\nKhông muốn nhận email này? Huỷ đăng ký: %s\n"),
+			site, title, response, changelogLink, postLink, unsubscribe)
+}
+
 func newPostAdminEmail(l lang, site, authorName, title, bodyText, link, unsubscribe string) (string, string) {
 	extra := ""
 	if bodyText != "" {

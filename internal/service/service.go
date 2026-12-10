@@ -224,6 +224,7 @@ var (
 	ErrCommentEditClosed  = newErr(KindInvalid, "comment_edit_closed", "Comments can only be edited for 15 minutes after posting.")
 	ErrInvalidAPIToken    = newErr(KindUnauthorized, "invalid_token", "This API token is invalid or has been revoked.")
 	ErrTokenReadOnly      = newErr(KindForbidden, "token_read_only", "This API token can only read. Create a read and write token to make changes.")
+	ErrSessionRequired    = newErr(KindForbidden, "session_required", "This endpoint is only available in an admin browser session.")
 	ErrInvalidCode        = newErr(KindInvalid, "invalid_code", "That code is wrong or has expired. Check the latest email, or use the link in it.")
 	ErrCodeLocked         = newErr(KindRateLimited, "code_locked", "Too many wrong codes. Use the link in the email instead.")
 	ErrInvalidUnsub       = newErr(KindInvalid, "invalid_unsubscribe", "This unsubscribe link is not valid.")

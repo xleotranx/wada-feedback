@@ -285,7 +285,7 @@ func TestFormalInvariantsStateMachine(t *testing.T) {
 
 		case 10: // SetPostCategory
 			if len(postIDs) > 0 {
-				_, _ = svc.SetPostCategory(ctx, boss, postIDs[rng.IntN(len(postIDs))], nil)
+				_, _ = setPostCategory(svc, ctx, boss, postIDs[rng.IntN(len(postIDs))], nil)
 			}
 
 		case 11: // Create / Delete Category
@@ -349,7 +349,7 @@ func TestCounterexample_I2_SetPostCategoryOnMergedSource(t *testing.T) {
 	if _, err := svc.MergePost(ctx, boss, src.ID, dst.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SetPostCategory(ctx, boss, src.ID, &cat.ID); !errors.Is(err, service.ErrPostMerged) {
+	if _, err := setPostCategory(svc, ctx, boss, src.ID, &cat.ID); !errors.Is(err, service.ErrPostMerged) {
 		t.Fatalf("SetPostCategory on merged source returned %v, want ErrPostMerged", err)
 	}
 }

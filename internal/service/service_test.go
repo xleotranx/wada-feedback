@@ -118,6 +118,27 @@ func signIn(t *testing.T, svc *service.Service, fm *fakeMail, email string) *ser
 	return u
 }
 
+func setStatus(svc *service.Service, ctx context.Context, admin *service.User, id int64, status service.Status, response string) (*service.Post, service.NotifyReport, error) {
+	return svc.UpdateStatus(ctx, admin, id, service.StatusUpdate{Status: status, Response: response})
+}
+
+func setStatusWithPublish(svc *service.Service, ctx context.Context, admin *service.User, id int64, status service.Status, response string, publish *bool) (*service.Post, service.NotifyReport, error) {
+	return svc.UpdateStatus(ctx, admin, id, service.StatusUpdate{Status: status, Response: response, PublishChangelog: publish})
+}
+
+func setPostCategory(svc *service.Service, ctx context.Context, admin *service.User, id int64, categoryID *int64) (*service.Post, error) {
+	p, err := svc.GetPost(ctx, admin, id)
+	if err != nil {
+		return nil, err
+	}
+	out, _, err := svc.UpdateStatus(ctx, admin, id, service.StatusUpdate{Status: p.Status, Response: p.Response, CategoryID: categoryID, CategorySet: true})
+	return out, err
+}
+
+func triage(svc *service.Service, ctx context.Context, admin *service.User) (*service.TriagePage, error) {
+	return svc.TriagePage(ctx, admin, service.TriageQuery{})
+}
+
 func assertCode(t *testing.T, err error, code string) {
 	t.Helper()
 	var se *service.Error
@@ -285,12 +306,12 @@ func TestPostLifecycleAndRules(t *testing.T) {
 	}
 
 	// Non-admin cannot change status.
-	_, _, err = svc.SetStatus(ctx, lan, p.ID, service.StatusPlanned, "sure")
+	_, _, err = setStatus(svc, ctx, lan, p.ID, service.StatusPlanned, "sure")
 	assertCode(t, err, "forbidden")
 
 	// Admin moves to planned → author and voter both get an email; author can no longer edit/delete.
 	before := len(fm.sent)
-	p, _, err = svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Starting in Q1!")
+	p, _, err = setStatus(svc, ctx, admin, p.ID, service.StatusPlanned, "Starting in Q1!")
 	if err != nil || p.Status != service.StatusPlanned || p.Response != "Starting in Q1!" {
 		t.Fatalf("set status: %+v err=%v", p, err)
 	}
@@ -303,7 +324,7 @@ func TestPostLifecycleAndRules(t *testing.T) {
 	assertCode(t, err, "post_not_editable")
 
 	// Closing the post (done/declined) locks voting and member comments.
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, "Shipped!"); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusDone, "Shipped!"); err != nil {
 		t.Fatal(err)
 	}
 	_, err = svc.ToggleVote(ctx, minh, p.ID)
@@ -402,18 +423,18 @@ func TestSetStatusWithPublish(t *testing.T) {
 	}
 
 	yes := true
-	if _, _, err := svc.SetStatusWithPublish(ctx, admin, p.ID, service.StatusPlanned, "Soon", &yes); err == nil {
+	if _, _, err := setStatusWithPublish(svc, ctx, admin, p.ID, service.StatusPlanned, "Soon", &yes); err == nil {
 		t.Fatal("publishing a non-done idea should fail")
 	} else {
 		assertCode(t, err, "post_not_done")
 	}
-	if _, _, err := svc.SetStatusWithPublish(ctx, admin, p.ID, service.StatusDone, "", &yes); err == nil {
+	if _, _, err := setStatusWithPublish(svc, ctx, admin, p.ID, service.StatusDone, "", &yes); err == nil {
 		t.Fatal("publishing a blank release note should fail")
 	} else {
 		assertCode(t, err, "empty_response")
 	}
 
-	p, report, err := svc.SetStatusWithPublish(ctx, admin, p.ID, service.StatusDone, "Shipped!", &yes)
+	p, report, err := setStatusWithPublish(svc, ctx, admin, p.ID, service.StatusDone, "Shipped!", &yes)
 	if err != nil || p.Status != service.StatusDone || p.ChangelogPublishedAt == nil || !report.ChangelogPublished {
 		t.Fatalf("publish status: post=%+v report=%+v err=%v", p, report, err)
 	}
@@ -423,21 +444,21 @@ func TestSetStatusWithPublish(t *testing.T) {
 	}
 
 	// A published entry cannot be blanked; it must keep its release note.
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, ""); err == nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusDone, ""); err == nil {
 		t.Fatal("clearing a published release note should fail")
 	} else {
 		assertCode(t, err, "empty_response")
 	}
 
 	// The old SetStatus path (no publish flag) keeps a live entry.
-	p, report, err = svc.SetStatus(ctx, admin, p.ID, service.StatusDone, "Shipped!")
+	p, report, err = setStatus(svc, ctx, admin, p.ID, service.StatusDone, "Shipped!")
 	if err != nil || p.ChangelogPublishedAt == nil || !report.ChangelogPublished {
 		t.Fatalf("nil publish flag should keep the entry: post=%+v report=%+v err=%v", p, report, err)
 	}
 
 	// false means "do not publish", not "unpublish".
 	no := false
-	p, report, err = svc.SetStatusWithPublish(ctx, admin, p.ID, service.StatusDone, "Shipped!", &no)
+	p, report, err = setStatusWithPublish(svc, ctx, admin, p.ID, service.StatusDone, "Shipped!", &no)
 	if err != nil || p.ChangelogPublishedAt == nil || !report.ChangelogPublished {
 		t.Fatalf("false publish flag should keep the entry: post=%+v report=%+v err=%v", p, report, err)
 	}
@@ -450,10 +471,10 @@ func TestSetStatusWithPublish(t *testing.T) {
 	}
 
 	// Moving back to a non-done status always removes the release note.
-	if _, _, err := svc.SetStatusWithPublish(ctx, admin, p.ID, service.StatusDone, "Shipped!", &yes); err != nil {
+	if _, _, err := setStatusWithPublish(svc, ctx, admin, p.ID, service.StatusDone, "Shipped!", &yes); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Reopened"); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusPlanned, "Reopened"); err != nil {
 		t.Fatal(err)
 	}
 	p, err = svc.GetPost(ctx, admin, p.ID)
@@ -469,15 +490,115 @@ func TestSetStatusWithPublish(t *testing.T) {
 	if _, err := svc.MergePost(ctx, admin, dupe.ID, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.SetStatusWithPublish(ctx, admin, dupe.ID, service.StatusDone, "Shipped!", &yes); err == nil {
+	if _, _, err := setStatusWithPublish(svc, ctx, admin, dupe.ID, service.StatusDone, "Shipped!", &yes); err == nil {
 		t.Fatal("publishing a merged idea should fail")
 	} else {
 		assertCode(t, err, "post_merged")
 	}
-	if _, _, err := svc.SetStatus(ctx, admin, dupe.ID, service.StatusPlanned, "Still hidden"); err == nil {
+	if _, _, err := setStatus(svc, ctx, admin, dupe.ID, service.StatusPlanned, "Still hidden"); err == nil {
 		t.Fatal("editing a merged idea should fail")
 	} else {
 		assertCode(t, err, "post_merged")
+	}
+}
+
+func TestChangelogPublishAnnounces(t *testing.T) {
+	svc, fm, fw := newTestServiceWithWebhook(t)
+	ctx := context.Background()
+	author := signIn(t, svc, fm, "lan@example.com")
+	voter := signIn(t, svc, fm, "minh@example.com")
+	follower := signIn(t, svc, fm, "theo@example.com")
+	admin := signIn(t, svc, fm, "boss@acme.com")
+
+	p, err := svc.CreatePost(ctx, author, service.CreatePostInput{Title: "Changelog email"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ToggleVote(ctx, voter, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ToggleFollow(ctx, follower, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusDone, "Shipped in v1.0."); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.MarkNotificationsRead(ctx, follower); err != nil {
+		t.Fatal(err)
+	}
+
+	beforeMail, beforeEvents := len(fm.sent), len(fw.events)
+	if _, err := svc.SetChangelogPublished(ctx, admin, p.ID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	// Author + voter get the release email; a follower only gets the inbox row.
+	sent := fm.sent[beforeMail:]
+	if len(sent) != 2 {
+		t.Fatalf("publish sent %d emails, want 2: %+v", len(sent), sent)
+	}
+	for _, m := range sent {
+		if !strings.Contains(m.Subject, "What's new") {
+			t.Fatalf("publish email subject = %q", m.Subject)
+		}
+	}
+	page, err := svc.Notifications(ctx, follower, 0)
+	if err != nil || page.Unread != 1 || len(page.Notifications) == 0 ||
+		page.Notifications[0].Kind != "status" || page.Notifications[0].Status != service.StatusDone {
+		t.Fatalf("follower inbox after publish: %+v err=%v", page, err)
+	}
+	if len(fw.events) != beforeEvents+1 || fw.events[len(fw.events)-1].Type != "changelog.published" {
+		t.Fatalf("publish webhooks = %+v", fw.events[beforeEvents:])
+	}
+
+	// Publishing an already published entry is a no-op.
+	beforeMail, beforeEvents = len(fm.sent), len(fw.events)
+	if _, err := svc.SetChangelogPublished(ctx, admin, p.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(fm.sent) != beforeMail || len(fw.events) != beforeEvents {
+		t.Fatalf("republish sent %d emails and %d webhooks", len(fm.sent)-beforeMail, len(fw.events)-beforeEvents)
+	}
+
+	// Unpublishing is silent.
+	beforeMail, beforeEvents = len(fm.sent), len(fw.events)
+	if _, err := svc.SetChangelogPublished(ctx, admin, p.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(fm.sent) != beforeMail || len(fw.events) != beforeEvents {
+		t.Fatalf("unpublish sent %d emails and %d webhooks", len(fm.sent)-beforeMail, len(fw.events)-beforeEvents)
+	}
+}
+
+func TestPublishWithStatusSendsOneEmail(t *testing.T) {
+	svc, fm, fw := newTestServiceWithWebhook(t)
+	ctx := context.Background()
+	author := signIn(t, svc, fm, "lan@example.com")
+	voter := signIn(t, svc, fm, "minh@example.com")
+	admin := signIn(t, svc, fm, "boss@acme.com")
+	p, err := svc.CreatePost(ctx, author, service.CreatePostInput{Title: "Ship and announce"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ToggleVote(ctx, voter, p.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	beforeMail, beforeEvents := len(fm.sent), len(fw.events)
+	yes := true
+	if _, _, err := svc.UpdateStatus(ctx, admin, p.ID, service.StatusUpdate{
+		Status: service.StatusDone, Response: "Shipped!", PublishChangelog: &yes,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(fm.sent) - beforeMail; got != 2 {
+		t.Fatalf("combined save sent %d emails, want 2: %+v", got, fm.sent[beforeMail:])
+	}
+	if strings.Contains(fm.sent[len(fm.sent)-1].Subject, "What's new") {
+		t.Fatalf("combined save sent a second changelog email: %+v", fm.sent[len(fm.sent)-1])
+	}
+	if got := fw.events[beforeEvents:]; len(got) != 2 || got[0].Type != "post.status_changed" || got[1].Type != "changelog.published" {
+		t.Fatalf("combined save webhooks = %+v", got)
 	}
 }
 
@@ -497,7 +618,7 @@ func TestResponseOnlyUpdateNotifies(t *testing.T) {
 
 	beforeMail := len(fm.sent)
 	beforeEvents := len(fw.events)
-	p, report, err := svc.SetStatus(ctx, admin, p.ID, service.StatusOpen, "We're looking into it.")
+	p, report, err := setStatus(svc, ctx, admin, p.ID, service.StatusOpen, "We're looking into it.")
 	if err != nil || p.Response != "We're looking into it." || p.Status != service.StatusOpen {
 		t.Fatalf("response-only update: %+v err=%v", p, err)
 	}
@@ -521,7 +642,7 @@ func TestResponseOnlyUpdateNotifies(t *testing.T) {
 
 	// Saving the identical response is a no-op: no email, no new inbox row.
 	beforeMail = len(fm.sent)
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusOpen, "We're looking into it."); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusOpen, "We're looking into it."); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(fm.sent) - beforeMail; got != 0 {
@@ -534,7 +655,7 @@ func TestResponseOnlyUpdateNotifies(t *testing.T) {
 	// Status and response changing together sends one email per subscriber,
 	// not one for each change.
 	beforeMail = len(fm.sent)
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Now planned."); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusPlanned, "Now planned."); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(fm.sent) - beforeMail; got != 2 {
@@ -563,12 +684,12 @@ func TestNoOpStatusSaveKeepsAttribution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.SetStatus(ctx, boss, p.ID, service.StatusPlanned, "We are on it."); err != nil {
+	if _, _, err := setStatus(svc, ctx, boss, p.ID, service.StatusPlanned, "We are on it."); err != nil {
 		t.Fatal(err)
 	}
 
 	before := len(fm.sent)
-	if _, _, err := svc.SetStatus(ctx, minh, p.ID, service.StatusPlanned, "We are on it."); err != nil {
+	if _, _, err := setStatus(svc, ctx, minh, p.ID, service.StatusPlanned, "We are on it."); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(fm.sent) - before; got != 0 {
@@ -621,7 +742,7 @@ func TestNoOpStatusSaveKeepsStale(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "On the list."); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusPlanned, "On the list."); err != nil {
 		t.Fatal(err)
 	}
 	old := time.Now().Add(-30 * 24 * time.Hour).Unix()
@@ -632,7 +753,7 @@ func TestNoOpStatusSaveKeepsStale(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := svc.Triage(ctx, admin)
+	page, err := triage(svc, ctx, admin)
 	if err != nil || page.Stale.Count != 1 || len(page.Stale.Posts) != 1 || page.Stale.Posts[0].ID != p.ID {
 		t.Fatalf("stale before no-op: %+v err=%v", page, err)
 	}
@@ -644,7 +765,7 @@ func TestNoOpStatusSaveKeepsStale(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	page, err = svc.Triage(ctx, admin)
+	page, err = triage(svc, ctx, admin)
 	if err != nil || page.Stale.Count != 1 || len(page.Stale.Posts) != 1 || page.Stale.Posts[0].ID != p.ID {
 		t.Fatalf("no-op should stay stale: %+v err=%v", page, err)
 	}
@@ -657,7 +778,7 @@ func TestNoOpStatusSaveKeepsStale(t *testing.T) {
 	if _, err := st.DB.ExecContext(ctx, "UPDATE posts SET changelog_published_at = ? WHERE id = ?", time.Now().Unix(), p.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "On the list."); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusPlanned, "On the list."); err != nil {
 		t.Fatal(err)
 	}
 	if after, err := svc.GetPost(ctx, admin, p.ID); err != nil || after.ChangelogPublishedAt != nil {
@@ -687,14 +808,14 @@ func TestTriageBuckets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.SetStatus(ctx, admin, stale.ID, service.StatusPlanned, ""); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, stale.ID, service.StatusPlanned, ""); err != nil {
 		t.Fatal(err)
 	}
 	ready, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Ready to announce"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.SetStatus(ctx, admin, ready.ID, service.StatusDone, "Shipped!"); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, ready.ID, service.StatusDone, "Shipped!"); err != nil {
 		t.Fatal(err)
 	}
 	published, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Already announced"})
@@ -702,13 +823,13 @@ func TestTriageBuckets(t *testing.T) {
 		t.Fatal(err)
 	}
 	yes := true
-	if _, _, err := svc.SetStatusWithPublish(ctx, admin, published.ID, service.StatusDone, "Shipped!", &yes); err != nil {
+	if _, _, err := setStatusWithPublish(svc, ctx, admin, published.ID, service.StatusDone, "Shipped!", &yes); err != nil {
 		t.Fatal(err)
 	}
 
 	// A day beyond the 14-day stale window makes the planned post stale.
 	svc.Now = func() time.Time { return time.Now().Add(15 * 24 * time.Hour) }
-	page, err := svc.Triage(ctx, admin)
+	page, err := triage(svc, ctx, admin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -724,7 +845,7 @@ func TestTriageBuckets(t *testing.T) {
 	if page.Ready.Count != 1 || len(page.Ready.Posts) != 1 || page.Ready.Posts[0].ID != ready.ID {
 		t.Fatalf("ready bucket: %+v", page.Ready)
 	}
-	if _, err := svc.Triage(ctx, lan); err == nil {
+	if _, err := triage(svc, ctx, lan); err == nil {
 		t.Fatal("non-admin should not read triage")
 	} else {
 		assertCode(t, err, "forbidden")
@@ -746,7 +867,7 @@ func TestTriageCursorPaging(t *testing.T) {
 		}
 	}
 
-	first, err := svc.Triage(ctx, admin)
+	first, err := triage(svc, ctx, admin)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -817,7 +938,7 @@ func TestLanguageFollowsTheAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := len(fm.sent)
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(fm.sent) - before; got != 1 {
@@ -856,7 +977,7 @@ func TestNotificationOptOut(t *testing.T) {
 
 	// Author + voter both get the status email, and it carries an unsubscribe link.
 	before := len(fm.sent)
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(fm.sent) - before; got != 2 {
@@ -884,7 +1005,7 @@ func TestNotificationOptOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	before = len(fm.sent)
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusInProgress, ""); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusInProgress, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(fm.sent) - before; got != 1 {
@@ -899,7 +1020,7 @@ func TestNotificationOptOut(t *testing.T) {
 		}
 	}
 	before = len(fm.sent)
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, ""); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusDone, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(fm.sent) - before; got != 2 {
@@ -1136,7 +1257,7 @@ func TestTwoWayNotificationsAndWebhooks(t *testing.T) {
 	}
 
 	// Status change emits post.status_changed webhook.
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Soon!"); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusPlanned, "Soon!"); err != nil {
 		t.Fatal(err)
 	}
 	if len(fw.events) != 4 || fw.events[3].Type != "post.status_changed" {
@@ -1223,10 +1344,10 @@ func TestCategoriesSettingsAndMultiAdmin(t *testing.T) {
 	if err != nil || len(filtered.Posts) != 1 || filtered.Posts[0].ID != p1.ID {
 		t.Fatalf("filter by category: %+v err=%v", filtered, err)
 	}
-	if _, _, err := svc.SetStatus(ctx, admin, p1.ID, service.StatusPlanned, "Scheduled"); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p1.ID, service.StatusPlanned, "Scheduled"); err != nil {
 		t.Fatal(err)
 	}
-	p1, err = svc.SetPostCategory(ctx, admin, p1.ID, &cats[0].ID)
+	p1, err = setPostCategory(svc, ctx, admin, p1.ID, &cats[0].ID)
 	if err != nil || p1.Category == nil || p1.Category.ID != cats[0].ID || p1.Response != "Scheduled" {
 		t.Fatalf("recategorize should preserve response: %+v err=%v", p1, err)
 	}
@@ -1309,7 +1430,7 @@ func TestStatusesCRUDAndRemap(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p, _, err = svc.SetStatus(ctx, admin, p.ID, service.Status(next.Slug), "On the roadmap.")
+	p, _, err = setStatus(svc, ctx, admin, p.ID, service.Status(next.Slug), "On the roadmap.")
 	if err != nil || p.Status != service.Status(next.Slug) || p.StatusName != "Next quarter" ||
 		p.StatusKind != service.KindPlanned {
 		t.Fatalf("set custom status: %+v err=%v", p, err)
@@ -1423,7 +1544,7 @@ func TestCustomDoneStatusPublishesChangelog(t *testing.T) {
 		t.Fatal(err)
 	}
 	yes := true
-	p, report, err := svc.SetStatusWithPublish(ctx, admin, p.ID, service.Status(shipped.Slug), "Live now.", &yes)
+	p, report, err := setStatusWithPublish(svc, ctx, admin, p.ID, service.Status(shipped.Slug), "Live now.", &yes)
 	if err != nil || !report.ChangelogPublished || p.ChangelogPublishedAt == nil || p.StatusKind != service.KindDone {
 		t.Fatalf("publish custom done: %+v report=%+v err=%v", p, report, err)
 	}
@@ -1441,7 +1562,7 @@ func TestCustomDoneStatusPublishesChangelog(t *testing.T) {
 	if err != nil || len(changelog.Posts) != 1 || changelog.Posts[0].Status != service.Status(shipped.Slug) {
 		t.Fatalf("changelog after remap: %+v err=%v", changelog, err)
 	}
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDeclined, ""); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusDeclined, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.SetChangelogPublished(ctx, admin, p.ID, true); err == nil {
@@ -1625,7 +1746,7 @@ func TestStatusChangeReportsEmailDelivery(t *testing.T) {
 	}
 
 	fm.setDown(true)
-	moved, report, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Soon!")
+	moved, report, err := setStatus(svc, ctx, admin, p.ID, service.StatusPlanned, "Soon!")
 	if err != nil {
 		t.Fatalf("set status with failing mail: %v", err)
 	}
@@ -1637,7 +1758,7 @@ func TestStatusChangeReportsEmailDelivery(t *testing.T) {
 	}
 
 	fm.setDown(false)
-	_, report, err = svc.SetStatus(ctx, admin, p.ID, service.StatusInProgress, "")
+	_, report, err = setStatus(svc, ctx, admin, p.ID, service.StatusInProgress, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1668,7 +1789,7 @@ func TestChangelogPublishesOnlyShippedIdeas(t *testing.T) {
 	}
 
 	// Done alone is not enough: a public entry needs a release note.
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, ""); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusDone, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.SetChangelogPublished(ctx, admin, p.ID, true); err == nil {
@@ -1676,7 +1797,7 @@ func TestChangelogPublishesOnlyShippedIdeas(t *testing.T) {
 	} else {
 		assertCode(t, err, "empty_response")
 	}
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, "Shipped in v1.2."); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusDone, "Shipped in v1.2."); err != nil {
 		t.Fatal(err)
 	}
 	published, err := svc.SetChangelogPublished(ctx, admin, p.ID, true)
@@ -1707,7 +1828,7 @@ func TestChangelogPublishesOnlyShippedIdeas(t *testing.T) {
 	}
 
 	// Reopening an idea removes it from the public list and clears its timestamp.
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := svc.GetPost(ctx, admin, p.ID); err != nil || got.ChangelogPublishedAt != nil {
@@ -1784,7 +1905,7 @@ func TestFollowAndInAppNotifications(t *testing.T) {
 	}
 
 	// A status change reaches the author, voters, and followers in-app.
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Starting in Q1."); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusPlanned, "Starting in Q1."); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -1879,7 +2000,7 @@ func TestNotificationCleanupAndMergeFollowers(t *testing.T) {
 
 	// Deleting a post removes its inbox rows at the database level, not just
 	// from the API's posts join.
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusPlanned, ""); err != nil {
 		t.Fatal(err)
 	}
 	var beforeDelete int
@@ -1910,7 +2031,7 @@ func TestNotificationCleanupAndMergeFollowers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.SetStatus(ctx, admin, source.ID, service.StatusDone, "Shipped in v1.0."); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, source.ID, service.StatusDone, "Shipped in v1.0."); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.SetChangelogPublished(ctx, admin, source.ID, true); err != nil {
@@ -1990,7 +2111,7 @@ func TestRoadmapDoneIsRecentAndShort(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDone, ""); err != nil {
+		if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusDone, ""); err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, p.ID)

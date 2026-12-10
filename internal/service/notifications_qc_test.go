@@ -47,7 +47,7 @@ func TestCreateStatusNotificationsContinuesAfterOneFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	svc.createStatusNotifications(ctx, &User{ID: 999}, 10, store.Status{Slug: "planned", Kind: "planned"})
+	svc.createPostNotifications(ctx, &User{ID: 999}, 10, "planned")
 
 	for _, id := range ids[1:] {
 		n, err := st.CountUnreadNotifications(ctx, id)

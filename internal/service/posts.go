@@ -300,7 +300,9 @@ func (s *Service) Changelog(ctx context.Context) (*ChangelogPage, error) {
 }
 
 func (s *Service) SetChangelogPublished(ctx context.Context, admin *User, id int64, published bool) (*Post, error) {
-	return s.adminPostTx(ctx, admin, id, func(q *store.Queries, meta store.PostMeta) error {
+	var wasPublished bool
+	p, err := s.adminPostTx(ctx, admin, id, func(q *store.Queries, meta store.PostMeta) error {
+		wasPublished = meta.ChangelogPublishedAt.Valid
 		if !published {
 			return q.UnpublishPostChangelog(ctx, id)
 		}
@@ -315,6 +317,15 @@ func (s *Service) SetChangelogPublished(ctx context.Context, admin *User, id int
 		}
 		return q.PublishPostChangelog(ctx, s.Now().Unix(), id)
 	})
+	if err != nil {
+		return nil, err
+	}
+	if published && !wasPublished {
+		notifyCtx, cancel := detach(ctx)
+		defer cancel()
+		s.announceChangelog(notifyCtx, admin, p.ID, p.Title, p.Response, p.Status)
+	}
+	return p, nil
 }
 
 func validatePost(title, body string) (string, string, error) {
@@ -564,14 +575,6 @@ type StatusUpdate struct {
 	ExpectedUpdatedAt int64
 }
 
-func (s *Service) SetStatus(ctx context.Context, admin *User, id int64, status Status, response string) (*Post, NotifyReport, error) {
-	return s.UpdateStatus(ctx, admin, id, StatusUpdate{Status: status, Response: response})
-}
-
-func (s *Service) SetStatusWithPublish(ctx context.Context, admin *User, id int64, status Status, response string, publish *bool) (*Post, NotifyReport, error) {
-	return s.UpdateStatus(ctx, admin, id, StatusUpdate{Status: status, Response: response, PublishChangelog: publish})
-}
-
 func (s *Service) UpdateStatus(ctx context.Context, admin *User, id int64, in StatusUpdate) (*Post, NotifyReport, error) {
 	if err := requireAdmin(admin); err != nil {
 		return nil, NotifyReport{}, err
@@ -584,6 +587,7 @@ func (s *Service) UpdateStatus(ctx context.Context, admin *User, id int64, in St
 		meta                           store.PostMeta
 		status                         store.Status
 		statusChanged, responseChanged bool
+		publishedNow                   bool
 	)
 	if err := s.store.Tx(ctx, func(q *store.Queries) error {
 		var err error
@@ -640,6 +644,7 @@ func (s *Service) UpdateStatus(ctx context.Context, admin *User, id int64, in St
 			return q.UnpublishPostChangelog(ctx, id)
 		}
 		if in.PublishChangelog != nil && *in.PublishChangelog {
+			publishedNow = !meta.ChangelogPublishedAt.Valid
 			return q.PublishPostChangelog(ctx, s.Now().Unix(), id)
 		}
 		return nil
@@ -665,27 +670,20 @@ func (s *Service) UpdateStatus(ctx context.Context, admin *User, id int64, in St
 			return responseEmail(l, site, meta.Title, response, link, unsub)
 		})
 	}
+	if publishedNow {
+		// A status or response change already emailed subscribers; only the
+		// changelog event is missing. Otherwise announce the publish itself.
+		if statusChanged || (responseChanged && response != "") {
+			s.emitChangelogWebhook(notifyCtx, admin, id, meta.Title, response)
+		} else {
+			s.announceChangelog(notifyCtx, admin, id, meta.Title, response, Status(status.Slug))
+		}
+	}
 	p, err := s.GetPost(ctx, admin, id)
 	if err == nil {
 		report.ChangelogPublished = p.ChangelogPublishedAt != nil
 	}
 	return p, report, err
-}
-
-func (s *Service) SetPostCategory(ctx context.Context, admin *User, id int64, categoryID *int64) (*Post, error) {
-	return s.adminPostTx(ctx, admin, id, func(q *store.Queries, meta store.PostMeta) error {
-		if meta.MergedIntoID.Valid {
-			return ErrPostMerged
-		}
-		catID, err := s.resolveCategoryID(ctx, q, categoryID)
-		if err != nil {
-			return err
-		}
-		if catID != meta.CategoryID {
-			return q.SetPostCategory(ctx, catID, id)
-		}
-		return nil
-	})
 }
 
 func (s *Service) MergePost(ctx context.Context, admin *User, sourceID, targetID int64) (*Post, error) {
@@ -843,6 +841,21 @@ func (s *Service) notifySubscribers(ctx context.Context, admin *User, id int64, 
 		msgs = append(msgs, mailer.Message{To: sub.Email, Subject: subject, Body: body})
 	}
 	return s.sendMailBatch(ctx, msgs)
+}
+
+func (s *Service) announceChangelog(ctx context.Context, admin *User, id int64, title, response string, status Status) {
+	s.createPostNotifications(ctx, admin, id, string(status))
+	s.notifySubscribers(ctx, admin, id, title, func(l lang, site, link, unsub string) (string, string) {
+		return changelogEmail(l, site, title, response, s.opts.BaseURL+"/changelog", link, unsub)
+	})
+	s.emitChangelogWebhook(ctx, admin, id, title, response)
+}
+
+func (s *Service) emitChangelogWebhook(ctx context.Context, admin *User, id int64, title, response string) {
+	postURL := fmt.Sprintf("%s/p/%d-%s", s.opts.BaseURL, id, Slug(title))
+	s.emitWebhook(ctx, "changelog.published", postURL,
+		fmt.Sprintf("[%s] What's new: %s", s.SiteNameCtx(ctx), title),
+		&webhook.PostPayload{ID: id, Title: title, Status: string(KindDone), Response: response, Author: displayName(admin.Name)}, nil)
 }
 
 type RoadmapCounts struct {
@@ -1306,10 +1319,6 @@ func (s *Service) MarkNotificationsRead(ctx context.Context, u *User) error {
 		return err
 	}
 	return s.store.MarkNotificationsRead(ctx, u.ID)
-}
-
-func (s *Service) createStatusNotifications(ctx context.Context, actor *User, postID int64, status store.Status) {
-	s.createPostNotifications(ctx, actor, postID, status.Slug)
 }
 
 func (s *Service) createPostNotifications(ctx context.Context, actor *User, postID int64, status string) {

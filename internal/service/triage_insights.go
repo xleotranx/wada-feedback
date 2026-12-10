@@ -64,10 +64,6 @@ func encodeTriageCursor(bucket string, cursor *store.TriageCursor) string {
 	return fmt.Sprintf("%s:%d:%d", bucket, cursor.UpdatedAt, cursor.ID)
 }
 
-func (s *Service) Triage(ctx context.Context, admin *User) (*TriagePage, error) {
-	return s.TriagePage(ctx, admin, TriageQuery{})
-}
-
 func (s *Service) TriagePage(ctx context.Context, admin *User, q TriageQuery) (*TriagePage, error) {
 	if err := requireAdmin(admin); err != nil {
 		return nil, err

@@ -126,7 +126,7 @@ func TestEmailToneAndSignInCodePlacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusDeclined, "Out of scope."); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusDeclined, "Out of scope."); err != nil {
 		t.Fatal(err)
 	}
 	declinedMail := fm.sent[len(fm.sent)-1]

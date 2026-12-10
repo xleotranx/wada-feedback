@@ -15,13 +15,13 @@ file. No Redis, no queue, no external services.
 - **Vote & Discuss** — one vote per member per idea with optimistic UI updates (a vote clicked while signed out is cast after sign-in), plus flat comments with optional image attachments; authors can edit a comment for 15 minutes after posting. Post bodies, comments, and official responses support a safe Markdown subset (bold, italic, links, lists, quotes, code, fenced code blocks).
 - **Follow & in-app inbox** — follow an idea without voting; replies, official responses, and status changes land in a notification inbox with an unread badge in the header.
 - **Roadmap** — ideas grouped into Planned / In progress / Done (newest shipped first); admins move a card between columns in place, and each column links to the full list on the board.
-- **Changelog** — admins publish shipped ideas to a public **What's new** page; each entry shows the official response, images, and a link back to the idea. The embed widget has a matching tab.
+- **Changelog** — admins publish shipped ideas to a public **What's new** page; each entry shows the official response, images, and a link back to the idea. Publishing emails the author and voters and emits a `changelog.published` webhook. The embed widget has a matching tab.
 - **Passwordless sign-in** — email a one-time magic link, plus a 6-digit code for when the link opens in another app; no passwords, no OAuth setup. The link and code only work in the browser that requested them (codes allow 5 wrong tries each and 20 per email per day, after which only the link works), and the token travels in the URL fragment so it never reaches server logs. Supports multiple admins (`ADMIN_EMAIL` comma-separated or promoted in `/admin/settings`), optional email-domain allowlists, and "sign out everywhere".
-- **Two-way notifications & webhooks** — email alerts for admins on new posts, authors/commenters on replies, and voters on official responses and status changes (unsubscribe opens a confirmation page). Emails are queued durably in SQLite and retried after SMTP failures or restarts. Plus HMAC-signed JSON webhooks (`post.created`, `comment.created`, `post.status_changed`) for Slack, Discord, Teams, or n8n. The signature covers a timestamp header (`X-Webhook-Timestamp` + `.` + body) and private-network targets are blocked unless `WEBHOOK_ALLOW_PRIVATE=true`.
+- **Two-way notifications & webhooks** — email alerts for admins on new posts, authors/commenters on replies, and voters on official responses and status changes (unsubscribe opens a confirmation page). Emails are queued durably in SQLite and retried after SMTP failures or restarts. Plus HMAC-signed JSON webhooks (`post.created`, `comment.created`, `post.status_changed`, `changelog.published`) for Slack, Discord, Teams, or n8n. The signature covers a timestamp header (`X-Webhook-Timestamp` + `.` + body) and private-network targets are blocked unless `WEBHOOK_ALLOW_PRIVATE=true`.
 - **Triage queue (`/admin`)** — new ideas, ideas with comments and no official response, stale planned work, and shipped ideas waiting for a release note in one queue; one save sets the status/response (and emails the author and voters when either changes), and can publish the changelog. Publishing requires an official response, which becomes the release note. The app sends members a receipt if they have status emails turned on.
 - **Workspace settings (`/admin/settings`)** — customize site name, board hero copy, accent colour and logo (each card saves on its own), manage topics/categories and statuses, configure webhooks & private-board/domain rules, turn on a weekly admin summary email, see outgoing email and webhook deliveries (with "Retry now" for queued mail), create API tokens, export ideas and comments as CSV, promote admins, and copy the embed widget snippet.
 - **Insights (`/admin/insights`)** — new ideas, votes, comments and members over the last 30 days against the 30 before, weekly charts for the last 12 weeks, the most wanted open ideas, and the ideas waiting longest for a reply.
-- **API tokens** — admins create named read-only or read-and-write tokens for scripts and integrations (`Authorization: Bearer wfk_…`). A token acts as the admin who created it, is stored only as a hash, shows when it was last used, and can be revoked. Tokens cannot reach sign-in routes or manage other tokens.
+- **API tokens** — admins create named read-only or read-and-write tokens for scripts and integrations (`Authorization: Bearer wfk_…`). A token acts as the admin who created it, is stored only as a hash, shows when it was last used, and can be revoked. Tokens cannot reach sign-in routes, manage other tokens, or read admin PII (users, settings, exports, and delivery logs are session-only).
 - **Sharing & SEO** — idea, roadmap and changelog pages get their own title, description and Open Graph tags for link previews; `/robots.txt` and `/sitemap.xml` are served (private workspaces are `noindex` and expose no sitemap).
 - **Embeddable widget** — drop `<script src="…/widget.js" defer></script>` on any site to open `/embed` in a modal (guarded by configured `embedOrigins` CSP `frame-ancestors`). Cross-site host pages sign in through a popup, because the iframe cannot receive the session cookie.
 - **Triage tools** — merge duplicate posts (transferring unique votes and linking the duplicate) and post on behalf of a customer so they receive status updates.
@@ -179,9 +179,9 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie (the embed widg
 |---|---|---|---|
 | `GET` | `/api/me` | public | Current user (or `null`) |
 | `POST` | `/api/auth/magic-link` | public | Send a sign-in link (`lang` picks its language) |
-| `GET` | `/api/auth/verify?token=…` | public | Consume link, set session, redirect |
+| `POST` | `/api/auth/verify` | public | Consume the link `token` from the body (same browser), set session |
 | `POST` | `/api/auth/verify-code` | public | Sign in with `email` + 6-digit `code` from the email (same browser) |
-| `GET` | `/api/unsubscribe?u=…&token=…` | public | Opt out of status emails, redirect |
+| `POST` | `/api/unsubscribe` | public | Opt out of status emails (`u`, `token` in the body) |
 | `POST` | `/api/auth/logout` | public | Clear session |
 | `POST` | `/api/auth/embed-token` | member | Short-lived bearer token for the embed widget |
 | `GET` | `/api/posts` | public | List ideas (`sort=top\|new\|trending`, `status`, `statusKind`, `q`, `mine=1`, `cursor`) |
@@ -227,7 +227,8 @@ JSON over `/api`; authentication is an `HttpOnly` session cookie (the embed widg
 | `PATCH` / `DELETE` | `/api/admin/statuses/{slug}` | admin | Rename a status, or delete it with `moveTo` to remap ideas |
 | `POST` | `/api/admin/import/preview` | admin | Parse ideas/comments CSV; report counts, status mapping, and rows to skip |
 | `POST` | `/api/admin/import` | admin | Import valid CSV rows in one transaction |
-| `GET` / `PATCH` | `/api/admin/users` | admin | List users and promote/demote admins |
+| `GET` | `/api/admin/users` | admin | List users (session only) |
+| `PATCH` | `/api/admin/users/{id}/role` | admin | Promote/demote an admin (session only) |
 
 `*` Public routes return `401` when **Private workspace** is enabled in `/admin/settings`.
 

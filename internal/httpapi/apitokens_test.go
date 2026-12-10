@@ -78,6 +78,20 @@ func TestAPITokens(t *testing.T) {
 	if code, me := call(plain, "GET", "/api/me", readTok, nil); code != 200 || me["user"] == nil {
 		t.Fatalf("read me: %d %v", code, me)
 	}
+	// Tokens cannot reach admin endpoints that expose PII, settings or exports.
+	for _, path := range []string{
+		"/api/admin/users", "/api/admin/settings", "/api/admin/export?kind=ideas", "/api/admin/deliveries",
+	} {
+		if code, body := call(plain, "GET", path, readTok, nil); code != http.StatusForbidden {
+			t.Fatalf("read token reached %s: %d %v", path, code, body)
+		}
+		if code, _ := call(plain, "GET", path, writeTok, nil); code != http.StatusForbidden {
+			t.Fatalf("write token reached %s: %d", path, code)
+		}
+	}
+	if code, _ := call(plain, "GET", "/api/admin/insights", readTok, nil); code != http.StatusOK {
+		t.Fatalf("read token lost insights: %d", code)
+	}
 	if code, _ := call(plain, "POST", "/api/posts", readTok, map[string]string{"title": "From a script"}); code != http.StatusForbidden {
 		t.Fatalf("read token wrote: %d", code)
 	}

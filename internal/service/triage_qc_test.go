@@ -29,14 +29,14 @@ func TestTriageUsesStatusKindsAndHidesMerged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.SetStatus(ctx, admin, fresh.ID, service.Status(customOpen.Slug), ""); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, fresh.ID, service.Status(customOpen.Slug), ""); err != nil {
 		t.Fatal(err)
 	}
 	reply, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Custom open with a comment"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.SetStatus(ctx, admin, reply.ID, service.Status(customOpen.Slug), ""); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, reply.ID, service.Status(customOpen.Slug), ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.CreateComment(ctx, minh, reply.ID, "Any update?", nil); err != nil {
@@ -46,7 +46,7 @@ func TestTriageUsesStatusKindsAndHidesMerged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.SetStatus(ctx, admin, ready.ID, service.Status(customDone.Slug), ""); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, ready.ID, service.Status(customDone.Slug), ""); err != nil {
 		t.Fatal(err)
 	}
 	dupe, err := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Duplicate of the fresh idea"})
@@ -57,7 +57,7 @@ func TestTriageUsesStatusKindsAndHidesMerged(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page, err := svc.Triage(ctx, admin)
+	page, err := triage(svc, ctx, admin)
 	if err != nil {
 		t.Fatal(err)
 	}

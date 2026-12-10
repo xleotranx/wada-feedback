@@ -93,7 +93,7 @@ func TestAdminEditsAnyIdea(t *testing.T) {
 	lan := signIn(t, svc, fm, "lan@example.com")
 	minh := signIn(t, svc, fm, "minh@example.com")
 	p, _ := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "dakr mode pls"})
-	if _, _, err := svc.SetStatus(ctx, admin, p.ID, service.StatusPlanned, "Soon"); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, p.ID, service.StatusPlanned, "Soon"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := svc.UpdatePost(ctx, admin, p.ID, service.UpdatePostInput{Title: "Dark mode"})
@@ -112,7 +112,7 @@ func TestBulkSetStatusKeepsResponses(t *testing.T) {
 	lan := signIn(t, svc, fm, "lan@example.com")
 	a, _ := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Idea A"})
 	b, _ := svc.CreatePost(ctx, lan, service.CreatePostInput{Title: "Idea B"})
-	if _, _, err := svc.SetStatus(ctx, admin, a.ID, service.StatusOpen, "Keep me"); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, a.ID, service.StatusOpen, "Keep me"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.BulkSetStatus(ctx, lan, []int64{a.ID}, service.StatusPlanned); err == nil {
@@ -141,7 +141,7 @@ func TestInsights(t *testing.T) {
 	if _, err := svc.ToggleVote(ctx, admin, b.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := svc.SetStatus(ctx, admin, b.ID, service.StatusOpen, "Thanks!"); err != nil {
+	if _, _, err := setStatus(svc, ctx, admin, b.ID, service.StatusOpen, "Thanks!"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Insights(ctx, lan); err == nil {
