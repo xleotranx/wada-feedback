@@ -182,8 +182,8 @@ func TestQCMigrationsIdempotent(t *testing.T) {
 		if err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
-		if n != 1 {
-			t.Fatalf("open #%d: migrations = %d, want 1", i+1, n)
+		if n != 2 {
+			t.Fatalf("open #%d: migrations = %d, want 2", i+1, n)
 		}
 		_ = st.Close()
 	}

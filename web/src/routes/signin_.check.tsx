@@ -5,13 +5,15 @@ import { Button, buttonClass } from '../components/Button'
 import { ArrowLeftIcon, MailIcon } from '../components/Icons'
 import { toast } from '../components/Toast'
 import { getLang, useT } from '../i18n'
-import { buildUrl, parseFragment, useDocumentTitle, useSearchParams } from '../router'
+import { buildUrl, parseFragment, safeRedirect, useDocumentTitle, useSearchParams } from '../router'
 import s from './auth.module.css'
 
 export function CheckInbox() {
   const t = useT()
   const { email, redirect, intent } = useSearchParams()
   const [link] = useState(() => parseFragment(window.location.hash))
+  const recoveryRedirect = safeRedirect(link.redirect ?? redirect)
+  const recoveryIntent = recoveryRedirect === '/new?resume=1' ? 'idea' : intent
   const token = link.token
   const [state, setState] = useState<'idle' | 'verifying' | 'error'>(token ? 'verifying' : 'idle')
   const started = useRef(false)
@@ -37,7 +39,7 @@ export function CheckInbox() {
           {state === 'error' && (
             <>
               <p className={s.note}>{t('check.sameBrowser')}</p>
-              <div className={s.actions}><Link href={buildUrl('/signin', { redirect, intent })} className={buttonClass('primary', true)}>{t('signin.submit')}</Link></div>
+              <div className={s.actions}><Link href={buildUrl('/signin', { email, redirect: recoveryRedirect, intent: recoveryIntent })} className={buttonClass('primary', true)}>{t('signin.submit')}</Link></div>
             </>
           )}
         </div>
@@ -54,6 +56,7 @@ export function CheckInbox() {
           <h1 className={s.title}>{t('check.pageTitle')}</h1>
           <p className="lead">{t('check.leadPrefix')} <strong>{email || t('check.yourEmail')}</strong>{t('check.leadSuffix')}</p>
         </header>
+        {intent === 'idea' && <p className={s.note}>{t('check.draftCode')}</p>}
         {email && <CodeForm email={email} redirect={redirect} />}
         <p className={s.note}>{t('check.note')}</p>
         <div className={s.actions}>

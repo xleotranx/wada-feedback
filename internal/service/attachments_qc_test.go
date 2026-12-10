@@ -142,6 +142,32 @@ func TestDeleteAttachmentRejectsNilUser(t *testing.T) {
 	}
 }
 
+func TestCreatePostSubmissionReplay(t *testing.T) {
+	svc, fm := newTestService(t)
+	ctx := context.Background()
+	author := signIn(t, svc, fm, "author@example.com")
+	other := signIn(t, svc, fm, "other@example.com")
+	att, err := svc.UploadAttachment(ctx, author, "screen.png", makeTestPNG(t, 20, 20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := service.CreatePostInput{Title: "An idea with a screenshot", SubmissionID: "same-attempt", AttachmentIDs: []int64{att.ID}}
+	post, err := svc.CreatePost(ctx, author, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(fm.sent)
+	replayed, err := svc.CreatePost(ctx, author, in)
+	if err != nil || replayed.ID != post.ID || len(replayed.Attachments) != 1 || replayed.Votes != 1 || len(fm.sent) != before {
+		t.Fatalf("replay changed the post or notification side effects: %+v, %v", replayed, err)
+	}
+	in.AttachmentIDs = nil
+	otherPost, err := svc.CreatePost(ctx, other, in)
+	if err != nil || otherPost.ID == post.ID {
+		t.Fatalf("submission ID must be scoped to the actor: %+v, %v", otherPost, err)
+	}
+}
+
 func TestOrphanCleanupRechecksAttachmentAfterScan(t *testing.T) {
 	fm := &fakeMail{}
 	svc, st := newTestServiceWithStore(t, fm)

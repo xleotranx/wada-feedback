@@ -196,6 +196,7 @@ describe('unsubscribed', () => {
 describe('check inbox', () => {
   afterEach(() => {
     cleanup()
+    vi.unstubAllGlobals()
     window.history.pushState({}, '', '/')
   })
 
@@ -217,6 +218,15 @@ describe('check inbox', () => {
     expect(params.get('email')).toBe('lan@example.com')
     expect(params.get('redirect')).toBe('/p/42-dark-mode')
     expect(params.get('intent')).toBe('comment')
+  })
+
+  it('keeps the draft destination when verification from an email link fails', async () => {
+    window.history.pushState({}, '', '/signin/check#token=expired&redirect=%2Fnew%3Fresume%3D1')
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 400 })))
+    render(<CheckInbox />)
+    const link = await screen.findByRole('link', { name: 'Email me a sign-in link' })
+    expect(link.getAttribute('href')).toBe('/signin?redirect=%2Fnew%3Fresume%3D1&intent=idea')
+    expect(window.location.hash).toBe('')
   })
 })
 
@@ -1680,7 +1690,7 @@ describe('Vote + SignInModal + PendingVote integration', () => {
   })
 })
 
-describe('NewIdea autosubmit and AdminPage hash routing', () => {
+describe('Legacy draft links and AdminPage hash routing', () => {
   afterEach(() => {
     cleanup()
     vi.unstubAllGlobals()
@@ -1688,8 +1698,8 @@ describe('NewIdea autosubmit and AdminPage hash routing', () => {
     window.history.pushState({}, '', '/')
   })
 
-  it('does not autosubmit when typing from empty draft, and prefers guest draft over old user draft', async () => {
-    let createdTitles: string[] = []
+  it('requires review for legacy links and keeps the same submission ID when retrying after reload', async () => {
+    const requests: { title: string; submissionId: string }[] = []
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, init?: RequestInit) => {
@@ -1702,8 +1712,9 @@ describe('NewIdea autosubmit and AdminPage hash routing', () => {
           })
         }
         if (url === '/api/posts' && init?.method === 'POST') {
-          const body = JSON.parse(String(init.body)) as { title: string }
-          createdTitles.push(body.title)
+          const body = JSON.parse(String(init.body)) as (typeof requests)[number]
+          requests.push(body)
+          if (requests.length === 1) throw new Error('lost response')
           return json({ id: 10, slug: 'fresh-guest', title: body.title, status: 'open', votes: 1, comments: 0, voted: true, author: { id: 7, name: 'User' }, createdAt: '2026-01-01T00:00:00Z' })
         }
         if (url.startsWith('/api/posts/similar')) return json({ posts: [] })
@@ -1711,32 +1722,27 @@ describe('NewIdea autosubmit and AdminPage hash routing', () => {
       }),
     )
 
-    // Case 1: Empty storage + ?resume=1&autosubmit=1 -> typing 5 chars must NOT autosubmit.
     window.history.pushState({}, '', '/new?resume=1&autosubmit=1')
-    const first = render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <Suspense fallback={<p>loading</p>}>
-          <NewIdea />
-        </Suspense>
-      </QueryClientProvider>,
-    )
-    const titleInput = await within(first.container).findByLabelText('Title')
-    fireEvent.change(titleInput, { target: { value: 'Hello' } })
-    await new Promise((r) => setTimeout(r, 30))
-    expect(createdTitles).toEqual([])
-    first.unmount()
-
-    // Case 2: Both old user draft and fresh guest draft exist -> fresh guest draft autosubmits once.
     localStorage.setItem('wada_new_draft:7', JSON.stringify({ title: 'Old stale draft', body: '', categoryId: '' }))
     localStorage.setItem('wada_new_draft', JSON.stringify({ title: 'Fresh guest idea', body: '', categoryId: '' }))
-    render(
+    const showComposer = () => render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <Suspense fallback={<p>loading</p>}>
           <NewIdea />
         </Suspense>
       </QueryClientProvider>,
     )
-    await waitFor(() => expect(createdTitles).toEqual(['Fresh guest idea']))
+    const first = showComposer()
+    expect((await screen.findByLabelText<HTMLInputElement>('Title')).value).toBe('Fresh guest idea')
+    expect(requests).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Post idea' }))
+    await screen.findByRole('button', { name: 'Retry post' })
+    expect(requests[0]?.submissionId).toMatch(/^[a-f0-9]{32}$/)
+    first.unmount()
+    showComposer()
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry post' }))
+    await waitFor(() => expect(requests).toHaveLength(2))
+    expect(requests[1]).toEqual(requests[0])
   })
 
   it('opens the Integrations & Data tab when loaded with #integrations', async () => {

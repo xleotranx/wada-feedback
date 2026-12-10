@@ -88,7 +88,7 @@ export const useDeleteAttachment = () => useMut((id: number) => api.del<void>(`/
 export const mintEmbedToken = () => api.post<{ token: string; expiresAt: number }>('/auth/embed-token', {})
 
 export const useCreatePost = () => useMut(
-  (input: { title: string; body: string; categoryId?: number | null; attachmentIds?: number[]; onBehalfOfEmail?: string; onBehalfOfName?: string }) => api.post<Post>('/posts', input),
+  (input: { title: string; body: string; categoryId?: number | null; attachmentIds?: number[]; onBehalfOfEmail?: string; onBehalfOfName?: string; submissionId?: string }) => api.post<Post>('/posts', input),
   [['posts'], ['activity'], ['admin', 'triage']], (qc, p) => qc.setQueryData(['post', p.id], p),
 )
 export const useUpdatePost = (id: number) => useMut(

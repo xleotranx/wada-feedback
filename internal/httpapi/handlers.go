@@ -204,6 +204,7 @@ type postInput struct {
 	AttachmentIDs   *[]int64   `json:"attachmentIds"`
 	OnBehalfOfEmail string     `json:"onBehalfOfEmail"`
 	OnBehalfOfName  string     `json:"onBehalfOfName"`
+	SubmissionID    string     `json:"submissionId"`
 }
 
 func (h *Handler) CreatePost(w http.ResponseWriter, r *http.Request) {
@@ -215,6 +216,7 @@ func (h *Handler) CreatePost(w http.ResponseWriter, r *http.Request) {
 		return h.svc.CreatePost(r.Context(), currentUser(r), service.CreatePostInput{
 			Title: in.Title, Body: in.Body, CategoryID: in.CategoryID.Value,
 			AttachmentIDs: attIDs, OnBehalfOfEmail: in.OnBehalfOfEmail, OnBehalfOfName: in.OnBehalfOfName,
+			SubmissionID: in.SubmissionID,
 		})
 	})
 }

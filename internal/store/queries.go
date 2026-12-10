@@ -357,6 +357,14 @@ func (q *Queries) DeleteStatus(ctx context.Context, slug string) error {
 
 // ---- posts & votes ----
 
+func (q *Queries) GetPostSubmission(ctx context.Context, actorID int64, submissionID string) (sql.NullInt64, error) {
+	return scalar[sql.NullInt64](ctx, q.q, `SELECT post_id FROM post_submissions WHERE actor_id = ? AND submission_id = ?`, actorID, submissionID)
+}
+
+func (q *Queries) RecordPostSubmission(ctx context.Context, actorID int64, submissionID string, postID int64) error {
+	return exec(ctx, q.q, `INSERT INTO post_submissions (actor_id, submission_id, post_id) VALUES (?, ?, ?)`, actorID, submissionID, postID)
+}
+
 func (q *Queries) CreatePost(ctx context.Context, authorID int64, categoryID sql.NullInt64, title, body, status, statusKey string) (int64, error) {
 	return scalar[int64](ctx, q.q, `INSERT INTO posts (author_id, category_id, title, body, status, status_key) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
 		authorID, categoryID, title, body, status, statusKey)

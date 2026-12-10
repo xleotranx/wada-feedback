@@ -64,6 +64,7 @@ type Post struct {
 
 type CreatePostInput struct {
 	Title, Body, OnBehalfOfEmail, OnBehalfOfName string
+	SubmissionID                                 string
 	CategoryID                                   *int64
 	AttachmentIDs                                []int64
 }
@@ -343,6 +344,9 @@ func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (
 	if err := requireUser(u); err != nil {
 		return nil, err
 	}
+	if len(in.SubmissionID) > 64 {
+		return nil, invalid("invalid_submission_id", "Invalid submission ID.")
+	}
 	title, body, err := validatePost(in.Title, in.Body)
 	if err != nil {
 		return nil, err
@@ -360,7 +364,21 @@ func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (
 		}
 	}
 	var id int64
+	var replay bool
 	if err := s.store.Tx(ctx, func(q *store.Queries) error {
+		if in.SubmissionID != "" {
+			existing, err := q.GetPostSubmission(ctx, u.ID, in.SubmissionID)
+			if err == nil {
+				if !existing.Valid {
+					return ErrPostNotFound
+				}
+				id, replay = existing.Int64, true
+				return nil
+			}
+			if !isNoRows(err) {
+				return err
+			}
+		}
 		if !u.Admin() {
 			if n, err := q.CountPostsByAuthorSince(ctx, u.ID, s.Now().Add(-time.Hour).Unix()); err != nil {
 				return err
@@ -404,14 +422,19 @@ func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (
 		if _, err = q.InsertVote(ctx, id, authorID); err != nil {
 			return err
 		}
-		_, err = q.AddVoteCount(ctx, 1, id)
-		return err
+		if _, err = q.AddVoteCount(ctx, 1, id); err != nil {
+			return err
+		}
+		if in.SubmissionID != "" {
+			return q.RecordPostSubmission(ctx, u.ID, in.SubmissionID, id)
+		}
+		return nil
 	}); err != nil {
 		return nil, err
 	}
 	post, err := s.GetPost(ctx, u, id)
-	if err != nil {
-		return nil, err
+	if err != nil || replay {
+		return post, err
 	}
 	sideCtx, cancel := detach(ctx)
 	defer cancel()

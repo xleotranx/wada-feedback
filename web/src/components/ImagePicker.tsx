@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from
 import { useDeleteAttachment, useUploadAttachment } from '../api/queries'
 import type { Attachment } from '../api/types'
 import { useT } from '../i18n'
+import { Button } from './Button'
 import { ImageIcon, XIcon } from './Icons'
 import { toast } from './Toast'
 import s from './ImagePicker.module.css'
@@ -17,28 +18,35 @@ export function extractClipboardImages(e: ClipboardEvent): File[] {
 export function useImageUpload(items: Attachment[], onChange: (next: Attachment[]) => void, max: number) {
   const t = useT()
   const [uploading, setUploading] = useState(0)
+  const [failed, setFailed] = useState<{ file: File; message: string }[]>([])
   const upload = useUploadAttachment(), itemsRef = useRef(items), pendingRef = useRef(0)
   useEffect(() => { itemsRef.current = items }, [items])
   const replaceItems = (next: Attachment[]) => { itemsRef.current = next; onChange(next) }
   const removeItem = (att: Attachment) => replaceItems(itemsRef.current.filter((x) => x.id !== att.id))
+  const removeFailure = (file: File) => setFailed((current) => current.filter((entry) => entry.file !== file))
 
-  async function addFiles(list: FileList | File[]) {
-    const files = Array.from(list).filter((f) => f.type.startsWith('image/'))
-    if (!files.length) return
-    const room = Math.max(0, max - itemsRef.current.length - pendingRef.current)
-    if (room === 0) { toast.error(t('images.maxReached', { n: max })); return }
-    if (files.length > room) toast.error(t('images.maxReached', { n: max }))
-    const slice = files.slice(0, room)
-    pendingRef.current += slice.length; setUploading((n) => n + slice.length)
-    for (const file of slice) {
+  async function uploadFiles(files: File[]) {
+    pendingRef.current += files.length; setUploading((n) => n + files.length)
+    for (const file of files) {
       try { const saved = await upload.mutateAsync(file); replaceItems([...itemsRef.current, saved]) }
-      catch (err) { toast.error(err instanceof Error ? err.message : t('error.unknown')) }
+      catch (err) { setFailed((current) => [...current, { file, message: err instanceof Error ? err.message : t('error.unknown') }]) }
       finally { pendingRef.current -= 1; setUploading((n) => Math.max(0, n - 1)) }
     }
   }
 
+  function addFiles(list: FileList | File[]) {
+    const files = Array.from(list).filter((f) => f.type.startsWith('image/'))
+    if (!files.length) return
+    const room = Math.max(0, max - itemsRef.current.length - failed.length - pendingRef.current)
+    if (room === 0) { toast.error(t('images.maxReached', { n: max })); return }
+    if (files.length > room) toast.error(t('images.maxReached', { n: max }))
+    void uploadFiles(files.slice(0, room))
+  }
+
   return {
-    addFiles, removeItem, uploading, remaining: Math.max(0, max - items.length - uploading), full: items.length >= max,
+    addFiles, removeItem, uploading, failed, removeFailure, clearFailures: () => setFailed([]),
+    retry: (file: File) => { removeFailure(file); void uploadFiles([file]) },
+    remaining: Math.max(0, max - items.length - failed.length - uploading), full: items.length + failed.length >= max,
     onPaste: (e: ClipboardEvent) => { const f = extractClipboardImages(e); if (f.length) { e.preventDefault(); void addFiles(f) } },
   }
 }
@@ -50,7 +58,7 @@ export function ImagePicker({ upload, items, max, compact = false, deferDelete =
 }) {
   const t = useT()
   const inputRef = useRef<HTMLInputElement>(null), [dragging, setDragging] = useState(false), del = useDeleteAttachment()
-  const { addFiles, removeItem, uploading, remaining, full } = upload
+  const { addFiles, removeItem, uploading, remaining, full, failed, removeFailure, retry } = upload
   return (
     <div className={s.wrap}>
       {items.length > 0 && (
@@ -64,6 +72,15 @@ export function ImagePicker({ upload, items, max, compact = false, deferDelete =
           ))}
         </div>
       )}
+      {failed.map(({ file, message }, i) => (
+        <div className="stack" key={`${file.name}-${i}`}>
+          <p className="error-text small" role="alert">{file.name}: {message}</p>
+          <div className="row">
+            <Button variant="secondary" size="sm" disabled={uploading > 0} onClick={() => retry(file)}>{t('images.retry')}</Button>
+            <Button variant="ghost" size="sm" onClick={() => removeFailure(file)}>{t('images.remove')}</Button>
+          </div>
+        </div>
+      ))}
       {!full && (
         <button type="button" className={`${s.dropzone} ${dragging ? s.dropzoneActive : ''} ${uploading > 0 ? s.dropzoneDisabled : ''}`}
           onClick={() => inputRef.current?.click()} onDragOver={(e) => { e.preventDefault(); setDragging(true) }}

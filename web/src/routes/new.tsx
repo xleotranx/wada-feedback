@@ -1,6 +1,7 @@
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Redirect, useLocation } from 'wouter'
+import { ApiError } from '../api/client'
 import { meQuery, similarQuery, useCreatePost, useRequestLink } from '../api/queries'
 import type { Attachment, Me } from '../api/types'
 import { Button } from '../components/Button'
@@ -41,34 +42,37 @@ function IdeaForm({ me }: { me: Me }) {
       draft,
       categoryId: category ? String(category.id) : '',
       fromGuest: Boolean(guest),
-      autoSubmit: Boolean(guest && params.autosubmit === '1' && guest.title.trim().length >= 5),
     }
   })
   const [title, setTitle] = useState(initial.draft?.title ?? '')
   const [body, setBody] = useState(initial.draft?.body ?? '')
   const [categoryId, setCategoryId] = useState(initial.categoryId)
-  const [restored, setRestored] = useState(Boolean(initial.draft && !initial.autoSubmit))
+  const [restored, setRestored] = useState(Boolean(initial.draft))
+  const [unsaved, setUnsaved] = useState(false)
+  const [unconfirmed, setUnconfirmed] = useState(Boolean(initial.draft?.submissionId))
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [email, setEmail] = useState('')
   const [onBehalfEmail, setOnBehalfEmail] = useState('')
   const [onBehalfName, setOnBehalfName] = useState('')
-  const [attachments, setAttachments] = useState<Attachment[]>([])
+  const [attachments, setAttachments] = useState<Attachment[]>(initial.draft?.attachments ?? [])
   const [debounced, setDebounced] = useState('')
   const imageUpload = useImageUpload(attachments, setAttachments, 3)
-  const autoSubmitted = useRef(false)
+  const submissionId = useRef(initial.draft?.submissionId)
   const moveGuestDraft = useRef(initial.fromGuest)
   const extrasRef = useRef<HTMLDetailsElement>(null)
   const busy = create.isPending || requestLink.isPending
 
   useDocumentTitle(t('new.pageTitle'))
-  useUnsavedChanges(attachments.length > 0 || imageUpload.uploading > 0 || Boolean(onBehalfEmail || onBehalfName), t('common.unsavedLeave'))
+  useUnsavedChanges(unsaved || imageUpload.uploading > 0 || imageUpload.failed.length > 0 || Boolean(onBehalfEmail || onBehalfName), t('common.unsavedLeave'))
 
   useEffect(() => {
-    if (saveDraft(key, { title, body, categoryId }) && moveGuestDraft.current) {
+    const saved = saveDraft(key, { title, body, categoryId, attachments, submissionId: submissionId.current })
+    setUnsaved(!saved && Boolean(title || body || categoryId || attachments.length))
+    if (saved && moveGuestDraft.current) {
       clearDraft(DRAFT_KEY)
       moveGuestDraft.current = false
     }
-  }, [key, title, body, categoryId])
+  }, [key, title, body, categoryId, attachments])
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(title.trim()), 250)
     return () => clearTimeout(timer)
@@ -77,41 +81,39 @@ function IdeaForm({ me }: { me: Me }) {
     if (categoryId && !categories.some((cat) => String(cat.id) === categoryId)) setCategoryId('')
   }, [categoryId, categories])
   useEffect(() => {
-    if (extrasRef.current && (initial.categoryId || attachments.length > 0)) extrasRef.current.open = true
-  }, [initial.categoryId, attachments.length])
-  useEffect(() => {
-    // Links sent by the previous board composer can still post their saved draft.
-    if (autoSubmitted.current || !initial.autoSubmit || !initial.draft) return
-    autoSubmitted.current = true
-    create.mutate({ title: initial.draft.title, body: initial.draft.body, categoryId: Number(initial.categoryId) || null }, {
-      onSuccess: (post) => {
-        clearDraft(key)
-        toast.info(t('new.posted'))
-        navigate(`/p/${postParam(post)}`, { replace: true })
-      },
-    })
-  }, [initial, create, key, navigate, t])
+    if (extrasRef.current && (initial.categoryId || attachments.length > 0 || imageUpload.failed.length > 0)) extrasRef.current.open = true
+  }, [initial.categoryId, attachments.length, imageUpload.failed.length])
 
   const { data: similar = [] } = useQuery(similarQuery(debounced))
-  const extrasLabel = categories.length > 0 ? 'new.topicAndImages' : 'new.images'
+  const extrasLabel = !me.user ? 'new.topic' : categories.length > 0 ? 'new.topicAndImages' : 'new.images'
+  const blockedByImages = imageUpload.uploading > 0 || imageUpload.failed.length > 0
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (busy || title.trim().length < 5 || imageUpload.uploading > 0) return
+    if (busy || title.trim().length < 5 || blockedByImages) return
     if (!me.user) {
-      saveDraft(key, { title, body, categoryId })
+      if (!saveDraft(key, { title, body, categoryId })) {
+        setUnsaved(true)
+        return
+      }
+      setUnsaved(false)
       requestLink.mutate({ email, redirect: '/new?resume=1', lang: getLang() },
         { onSuccess: () => navigate(buildUrl('/signin/check', { email, redirect: '/new?resume=1', intent: 'idea' })) })
       return
     }
+    const id = submissionId.current ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    setUnsaved(!saveDraft(key, { title, body, categoryId, attachments, submissionId: id }))
     create.mutate({
-      title, body, categoryId: categoryId ? Number(categoryId) : null, attachmentIds: attachments.map((a) => a.id),
+      title, body, categoryId: categoryId ? Number(categoryId) : null, attachmentIds: attachments.map((a) => a.id), submissionId: id,
       ...(onBehalfEmail.trim() ? { onBehalfOfEmail: onBehalfEmail.trim(), onBehalfOfName: onBehalfName.trim() } : {}),
     }, {
       onSuccess: (post) => {
         clearDraft(key)
         toast.info(t('new.posted'))
         navigate(`/p/${postParam(post)}`, { replace: true })
+      },
+      onError: (error) => {
+        if (!(error instanceof ApiError) || error.status === 0 || error.status >= 500 || error.code === 'invalid_response') setUnconfirmed(true)
       },
     })
   }
@@ -129,10 +131,14 @@ function IdeaForm({ me }: { me: Me }) {
                 <div className="row">
                   <Button variant="danger" size="sm" disabled={imageUpload.uploading > 0} onClick={() => {
                     clearDraft(key)
+                    submissionId.current = undefined
+                    setUnconfirmed(false)
+                    create.reset()
                     setTitle('')
                     setBody('')
                     setCategoryId('')
                     setAttachments([])
+                    imageUpload.clearFailures()
                     setOnBehalfEmail('')
                     setOnBehalfName('')
                     setRestored(false)
@@ -170,7 +176,7 @@ function IdeaForm({ me }: { me: Me }) {
               </ul>
             </aside>
           )}
-          <details className={s.extras} ref={extrasRef}>
+          {(me.user || categories.length > 0) && <details className={s.extras} ref={extrasRef}>
             <summary><ChevronDownIcon size={16} />{t(extrasLabel)}</summary>
             <div className="stack">
               {categories.length > 0 && (
@@ -180,11 +186,15 @@ function IdeaForm({ me }: { me: Me }) {
                     <option value="">{t('new.categoryNone')}</option>
                     {categories.map((cat) => <option key={cat.id} value={String(cat.id)}>{cat.name}</option>)}
                   </select>
-                </div>
+              </div>
               )}
-              {me.user ? <ImagePicker upload={imageUpload} items={attachments} max={3} compact /> : <p className="small muted">{t('new.imagesNeedSignIn')}</p>}
+              {me.user && <>
+                {/* A saved draft can still be open in another tab after its screenshots have been posted. */}
+                <ImagePicker upload={imageUpload} items={attachments} max={3} compact deferDelete />
+                {attachments.length > 0 && <p className="small muted">{t('new.draftImages')}</p>}
+              </>}
             </div>
-          </details>
+          </details>}
           {me.user?.isAdmin && (
             <details className={s.extras}>
               <summary><ChevronDownIcon size={16} />{t('new.onBehalfSummary')}</summary>
@@ -194,12 +204,15 @@ function IdeaForm({ me }: { me: Me }) {
               </div>
             </details>
           )}
+          {unsaved && <p className="error-text" role="alert">{t(me.user ? 'new.draftUnsaved' : 'new.guestDraftUnsaved')}</p>}
           {me.user ? (
             <>
-              {create.error && <p className="error-text" role="alert">{create.error.message}</p>}
+              {unconfirmed && <p className="error-text" role="alert">{t('new.postUnconfirmed')}</p>}
+              {create.error && (!unconfirmed || (create.error instanceof ApiError && create.error.status >= 400 && create.error.status < 500)) &&
+                <p className="error-text" role="alert">{create.error.message}</p>}
               <div className={s.actions}>
-                <Button type="submit" loading={create.isPending} disabled={title.trim().length < 5 || imageUpload.uploading > 0}>
-                  {t(imageUpload.uploading > 0 ? 'images.uploading' : 'new.submit')}
+                <Button type="submit" loading={create.isPending} disabled={title.trim().length < 5 || blockedByImages}>
+                  {t(imageUpload.uploading > 0 ? 'images.uploading' : unconfirmed ? 'new.retryPost' : 'new.submit')}
                 </Button>
               </div>
             </>
