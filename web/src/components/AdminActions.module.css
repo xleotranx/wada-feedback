@@ -4,6 +4,11 @@
 .publish > span { display: flex; flex-direction: column; gap: var(--sp-1); }
 .publish input { margin-top: var(--sp-1); accent-color: var(--accent); }
 .published { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.history { margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--border); font-size: var(--fs-sm); }
+.historySummary { color: var(--muted); cursor: pointer; user-select: none; }
+.historyList { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; list-style: none; }
+.historyItem { display: flex; flex-direction: column; gap: 2px; }
+.historyMeta { font-size: var(--fs-xs); color: var(--subtle); }
 .mergeBox { margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--sp-3); }
 .mergeList { display: flex; flex-direction: column; gap: var(--sp-1); }
 .mergeItem { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); font-size: var(--fs-sm); }

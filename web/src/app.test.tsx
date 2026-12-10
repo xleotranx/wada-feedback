@@ -1303,6 +1303,37 @@ describe('AdminActions', () => {
     expect(putBody).not.toHaveProperty('publishChangelog')
   })
 
+  it('loads the decision history when opened', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/posts/1/events') {
+        return new Response(JSON.stringify({
+          events: [
+            { id: 1, kind: 'created', toStatus: 'open', toKind: 'open', actorName: 'Boss', createdAt: '2026-01-01T00:00:00Z' },
+            { id: 2, kind: 'status', fromStatus: 'open', fromKind: 'open', toStatus: 'done', toKind: 'done', actorName: 'Boss', createdAt: '2026-01-02T00:00:00Z' },
+          ],
+          hasMore: false,
+        }), { status: 200 })
+      }
+      throw new Error(`unexpected GET ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(view(<AdminActions post={post} categories={[]} />))
+    fireEvent.click(screen.getByText('Decision history'))
+
+    expect(await screen.findByText('Idea created')).toBeTruthy()
+    expect(screen.getByText('Status: Open → Done')).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalled()
+  })
+
+  it('shows only the history for a merged duplicate', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ events: [], hasMore: false }), { status: 200 })))
+    render(view(<AdminActions post={{ ...post, mergedInto: { id: 2, slug: 'target', title: 'Target' } }} categories={[]} />))
+    expect(screen.queryByRole('button', { name: 'Save status' })).toBeNull()
+    fireEvent.click(screen.getByText('Decision history'))
+    expect(await screen.findByText('No history yet.')).toBeTruthy()
+  })
+
   it('defaults publish on once Done has a response', async () => {
     render(
       view(

@@ -51,6 +51,14 @@ function Insights() {
         <BarChart title={t('insights.weeklyVotes')} labels={weeks} values={data.weeklyVotes} unit="insights.nVotes" one="insights.oneVote" />
         <BarChart title={t('insights.weeklyIdeas')} labels={weeks} values={data.weeklyIdeas} unit="insights.nIdeas" one="insights.oneIdea" />
       </div>
+      <section className={s.speedBlock}>
+        <h2 className={s.listTitle}>{t('insights.speedTitle')}</h2>
+        <div className={s.speed}>
+          <SpeedTile label={t('insights.responseMedian')} hours={data.responseMedianHours} samples={data.responseSamples} />
+          <SpeedTile label={t('insights.shipMedian')} hours={data.shipMedianDays * 24} samples={data.shipSamples} />
+        </div>
+        <p className={s.speedNote}>{t('insights.speedNote')}</p>
+      </section>
       <div className={s.lists}>
         <IdeaList title={t('insights.topOpen')} empty={t('insights.topOpenEmpty')} posts={data.topOpen ?? []}
           meta={(p) => t(p.votes === 1 ? 'insights.oneVote' : 'insights.nVotes', { n: p.votes })} />
@@ -72,6 +80,25 @@ function Tile({ label, value, previous }: { label: string; value: number; previo
       <div className={s.tileLabel}>{label}</div>
       <div className={s.tileValue}>{value.toLocaleString()}</div>
       <div className={s.tileChange}>{diff !== 0 && previous !== 0 && <span aria-hidden className={s.arrow}>{diff > 0 ? '↑' : '↓'}</span>}{change}</div>
+    </div>
+  )
+}
+
+export function SpeedTile({ label, hours, samples }: { label: string; hours: number; samples: number }) {
+  const t = useT()
+  const value = samples === 0 || !Number.isFinite(hours)
+    ? '—'
+    : hours < 1
+      ? t('insights.underHour')
+      : hours < 24
+        ? t('insights.hours', { n: Math.round(hours) })
+        : t('insights.days', { n: Math.round(hours / 24) })
+  const sample = samples === 1 ? t('insights.sampleOne') : t('insights.samples', { n: samples })
+  return (
+    <div className={s.tile}>
+      <div className={s.tileLabel}>{label}</div>
+      <div className={s.tileValue}>{value}</div>
+      <div className={s.tileChange}>{samples === 0 ? t('insights.noHistory') : sample}</div>
     </div>
   )
 }

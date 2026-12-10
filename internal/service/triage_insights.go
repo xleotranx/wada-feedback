@@ -166,13 +166,17 @@ type InsightCounts struct {
 }
 
 type Insights struct {
-	Current     InsightCounts `json:"current"`
-	Previous    InsightCounts `json:"previous"`
-	WeekStarts  []time.Time   `json:"weekStarts"`
-	WeeklyVotes []int64       `json:"weeklyVotes"`
-	WeeklyIdeas []int64       `json:"weeklyIdeas"`
-	TopOpen     []Post        `json:"topOpen"`
-	Waiting     []Post        `json:"waiting"`
+	Current             InsightCounts `json:"current"`
+	Previous            InsightCounts `json:"previous"`
+	WeekStarts          []time.Time   `json:"weekStarts"`
+	WeeklyVotes         []int64       `json:"weeklyVotes"`
+	WeeklyIdeas         []int64       `json:"weeklyIdeas"`
+	TopOpen             []Post        `json:"topOpen"`
+	Waiting             []Post        `json:"waiting"`
+	ResponseMedianHours float64       `json:"responseMedianHours"`
+	ResponseSamples     int           `json:"responseSamples"`
+	ShipMedianDays      float64       `json:"shipMedianDays"`
+	ShipSamples         int           `json:"shipSamples"`
 }
 
 func (s *Service) Insights(ctx context.Context, admin *User) (*Insights, error) {
@@ -180,7 +184,7 @@ func (s *Service) Insights(ctx context.Context, admin *User) (*Insights, error) 
 		return nil, err
 	}
 	end := s.Now().Unix()
-	return cachedGet(s, fmt.Sprintf("ins:%d:%d", admin.ID, end), func() (*Insights, error) {
+	return cachedGet(s, fmt.Sprintf("ins:%d:%d", admin.ID, end/60), func() (*Insights, error) {
 		period := int64(insightsPeriod / time.Second)
 		cur, err := s.store.ActivityBetween(ctx, end-period, end+1)
 		if err != nil {
@@ -206,9 +210,21 @@ func (s *Service) Insights(ctx context.Context, admin *User) (*Insights, error) 
 		if err != nil {
 			return nil, err
 		}
+		responseDurations, err := s.store.FirstResponseDurations(ctx)
+		if err != nil {
+			return nil, err
+		}
+		shipDurations, err := s.store.ShipDurations(ctx)
+		if err != nil {
+			return nil, err
+		}
 		return &Insights{
 			Current: InsightCounts(cur), Previous: InsightCounts(prev), WeekStarts: starts,
 			WeeklyVotes: votes, WeeklyIdeas: ideas, TopOpen: fromSummaries(top), Waiting: fromSummaries(waiting),
+			ResponseMedianHours: medianSeconds(responseDurations) / 3600,
+			ResponseSamples:     len(responseDurations),
+			ShipMedianDays:      medianSeconds(shipDurations) / 86400,
+			ShipSamples:         len(shipDurations),
 		}, nil
 	})
 }

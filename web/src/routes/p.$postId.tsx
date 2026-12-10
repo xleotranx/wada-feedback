@@ -144,9 +144,7 @@ export function PostDetail() {
           )}
         </article>
       )}
-      {user?.isAdmin && !post.mergedInto && (
-        <AdminBox post={post} categories={categories} statuses={statuses} />
-      )}
+      {user?.isAdmin && <AdminBox post={post} categories={categories} statuses={statuses} />}
       <section className={s.comments} aria-label={t('post.commentsAria')}>
         <div className={s.commentsHeader}>
           <h2 className={s.commentsTitle}>
@@ -254,6 +252,9 @@ function EditForm({ post, categories, onDone }: { post: Post; categories: Catego
 
 function AdminBox({ post, categories, statuses }: { post: Post; categories: Category[]; statuses: StatusDef[] }) {
   const t = useT()
+  if (post.mergedInto) {
+    return <div className={s.adminForm}><AdminActions key={post.id} post={post} categories={categories} statuses={statuses} /></div>
+  }
   return (
     <details className={s.admin}>
       <summary className={s.adminSummary}>

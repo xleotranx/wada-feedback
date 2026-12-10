@@ -99,6 +99,14 @@ func TestAPITokens(t *testing.T) {
 	if code, p := call(plain, "POST", "/api/posts", writeTok, map[string]string{"title": "From a script"}); code != http.StatusCreated && code != 200 {
 		t.Fatalf("write token create post: %d %v", code, p)
 	}
+	if code, page := call(browser, "GET", "/api/posts/1/events", "", nil); code != 200 || page["events"] == nil || page["hasMore"] != false {
+		t.Fatalf("admin timeline: %d %v", code, page)
+	} else if events, _ := page["events"].([]any); len(events) != 1 {
+		t.Fatalf("admin timeline events: %v", page)
+	}
+	if code, _ := call(browser, "GET", "/api/posts/999999/events", "", nil); code != http.StatusNotFound {
+		t.Fatalf("missing timeline post: %d", code)
+	}
 	if code, _ := call(plain, "POST", "/api/admin/api-tokens", writeTok, map[string]string{"name": "x", "scope": "write"}); code != http.StatusForbidden {
 		t.Fatalf("token minted a token: %d", code)
 	}

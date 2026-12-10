@@ -117,6 +117,12 @@ type Subscriber struct {
 	Email, Lang string
 }
 
+type PostEventRow struct {
+	ID, PostID, CreatedAt                                  int64
+	ActorID                                                sql.NullInt64
+	Kind, FromStatus, FromKind, ToStatus, ToKind, ActorName string
+}
+
 type ExportIdeaRow struct {
 	ID, VoteCount, CreatedAt                                             int64
 	Title, Body, Status, Category, AuthorEmail, AuthorName, Response string
@@ -471,6 +477,59 @@ func (q *Queries) DeleteVote(ctx context.Context, postID, userID int64) (int64, 
 func (q *Queries) ListSubscribers(ctx context.Context, postID int64) ([]Subscriber, error) {
 	return queryRows(ctx, q.q, scanSubscriber, `SELECT DISTINCT u.id, u.email, u.lang FROM users u
 		WHERE u.notify_status = 1 AND (u.id = (SELECT author_id FROM posts WHERE id = ?) OR u.id IN (SELECT user_id FROM votes WHERE post_id = ?))`, postID, postID)
+}
+
+// ---- post events ----
+
+func (q *Queries) InsertPostEvent(ctx context.Context, postID, actorID int64, kind, fromStatus, fromKind, toStatus, toKind string, at int64) error {
+	return exec(ctx, q.q, `INSERT INTO post_events (post_id, actor_id, kind, from_status, from_kind, to_status, to_kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		postID, actorID, kind, fromStatus, fromKind, toStatus, toKind, at)
+}
+
+// InsertCreatedEvent stamps the event with the post's own created_at so the
+// timeline and the idea cannot disagree about when it started.
+func (q *Queries) InsertCreatedEvent(ctx context.Context, postID, actorID int64, toStatus, toKind string) error {
+	return exec(ctx, q.q, `INSERT INTO post_events (post_id, actor_id, kind, to_status, to_kind, created_at)
+		SELECT id, ?, 'created', ?, ?, created_at FROM posts WHERE id = ?`, actorID, toStatus, toKind, postID)
+}
+
+// InsertStatusMoveEvents records a bulk remap (deleting a status) without
+// pretending each idea was shipped again.
+func (q *Queries) InsertStatusMoveEvents(ctx context.Context, actorID int64, fromStatus, fromKind, toStatus, toKind string, at int64) error {
+	return exec(ctx, q.q, `INSERT INTO post_events (post_id, actor_id, kind, from_status, from_kind, to_status, to_kind, created_at)
+		SELECT id, ?, 'status_moved', ?, ?, ?, ?, ? FROM posts WHERE status_key = ?`,
+		actorID, fromStatus, fromKind, toStatus, toKind, at, fromStatus)
+}
+
+func (q *Queries) ListPostEvents(ctx context.Context, postID, limit int64) ([]PostEventRow, error) {
+	return queryRows(ctx, q.q, func(r scannable) (PostEventRow, error) {
+		var e PostEventRow
+		return e, r.Scan(&e.ID, &e.PostID, &e.ActorID, &e.Kind, &e.FromStatus, &e.FromKind, &e.ToStatus, &e.ToKind, &e.CreatedAt, &e.ActorName)
+	}, `SELECT e.id, e.post_id, e.actor_id, e.kind, e.from_status, e.from_kind, e.to_status, e.to_kind, e.created_at, COALESCE(u.name, '')
+		FROM post_events e LEFT JOIN users u ON u.id = e.actor_id
+		WHERE e.post_id = ? ORDER BY e.id DESC LIMIT ?`, postID, limit)
+}
+
+func (q *Queries) FirstResponseDurations(ctx context.Context) ([]int64, error) {
+	return queryRows(ctx, q.q, scanID, `
+		SELECT e.created_at - p.created_at
+		FROM post_events e JOIN posts p ON p.id = e.post_id
+		WHERE e.kind = 'response' AND p.merged_into_id IS NULL AND e.created_at >= p.created_at
+		  AND NOT EXISTS (
+			SELECT 1 FROM post_events e2
+			WHERE e2.post_id = e.post_id AND e2.kind = 'response' AND e2.id < e.id
+		  )`)
+}
+
+func (q *Queries) ShipDurations(ctx context.Context) ([]int64, error) {
+	return queryRows(ctx, q.q, scanID, `
+		SELECT e.created_at - p.created_at
+		FROM post_events e JOIN posts p ON p.id = e.post_id
+		WHERE e.kind = 'status' AND e.to_kind = 'done' AND p.merged_into_id IS NULL AND e.created_at >= p.created_at
+		  AND NOT EXISTS (
+			SELECT 1 FROM post_events e2
+			WHERE e2.post_id = e.post_id AND e2.kind = 'status' AND e2.to_kind = 'done' AND e2.id < e.id
+		  )`)
 }
 
 // ---- comments ----

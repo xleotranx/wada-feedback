@@ -24,6 +24,14 @@ export interface Post {
 
 export interface ChangelogPage { posts: Post[]; hasMore: boolean }
 export interface PostPage { posts: Post[]; nextCursor?: string }
+export interface PostEvent {
+  id: number
+  kind: 'created' | 'status' | 'status_moved' | 'response' | 'response_cleared' | 'merge' | 'changelog'
+  fromStatus?: string; fromKind?: StatusKind
+  toStatus?: string; toKind?: StatusKind
+  actorName?: string; createdAt: string
+}
+export interface PostEventPage { events: PostEvent[]; hasMore: boolean }
 export interface StatusResult extends Post { notified: number; failed: number; changelogPublished: boolean }
 
 export interface ImportReport {
@@ -62,6 +70,10 @@ export interface Notification {
 }
 export interface NotificationPage { notifications: Notification[]; unread: number; next?: string }
 export interface InsightCounts { ideas: number; votes: number; comments: number; members: number }
-export interface Insights { current: InsightCounts; previous: InsightCounts; weekStarts: string[]; weeklyVotes: number[]; weeklyIdeas: number[]; topOpen: Post[] | null; waiting: Post[] | null }
+export interface Insights {
+  current: InsightCounts; previous: InsightCounts; weekStarts: string[]; weeklyVotes: number[]; weeklyIdeas: number[]
+  topOpen: Post[] | null; waiting: Post[] | null
+  responseMedianHours: number; responseSamples: number; shipMedianDays: number; shipSamples: number
+}
 export interface ApiToken { id: number; name: string; prefix: string; scope: 'read' | 'write'; createdBy: string; createdAt: string; lastUsedAt?: string }
 export interface CreatedApiToken extends ApiToken { token: string }

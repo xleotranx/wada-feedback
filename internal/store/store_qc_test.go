@@ -182,8 +182,8 @@ func TestQCMigrationsIdempotent(t *testing.T) {
 		if err := st.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
-		if n != 2 {
-			t.Fatalf("open #%d: migrations = %d, want 2", i+1, n)
+		if n != 3 {
+			t.Fatalf("open #%d: migrations = %d, want 3", i+1, n)
 		}
 		_ = st.Close()
 	}
@@ -462,6 +462,10 @@ func TestQCForeignKeyCascades(t *testing.T) {
 		comment, author); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := st.DB.ExecContext(ctx,
+		`INSERT INTO post_events (post_id, actor_id, kind) VALUES (?, ?, 'created')`, post, author); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := st.DB.ExecContext(ctx, `DELETE FROM posts WHERE id = ?`, post); err != nil {
 		t.Fatal(err)
@@ -471,6 +475,7 @@ func TestQCForeignKeyCascades(t *testing.T) {
 		"comments":      `SELECT COUNT(*) FROM comments WHERE post_id = ` + fmt.Sprint(post),
 		"post_follows":  `SELECT COUNT(*) FROM post_follows WHERE post_id = ` + fmt.Sprint(post),
 		"notifications": `SELECT COUNT(*) FROM notifications WHERE post_id = ` + fmt.Sprint(post),
+		"post_events":   `SELECT COUNT(*) FROM post_events WHERE post_id = ` + fmt.Sprint(post),
 		"attachments":   `SELECT COUNT(*) FROM attachments WHERE post_id = ` + fmt.Sprint(post) + ` OR comment_id = ` + fmt.Sprint(comment),
 	} {
 		var n int

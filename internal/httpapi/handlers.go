@@ -244,6 +244,9 @@ func (h *Handler) SetChangelog(w http.ResponseWriter, r *http.Request) {
 		return h.svc.SetChangelogPublished(r.Context(), currentUser(r), id, in.Published)
 	})
 }
+func (h *Handler) PostEvents(w http.ResponseWriter, r *http.Request) {
+	h.withID(w, r, func(id int64) (any, error) { return h.svc.PostEvents(r.Context(), currentUser(r), id) })
+}
 func (h *Handler) UserActivity(w http.ResponseWriter, r *http.Request) {
 	res, err := h.svc.UserActivity(r.Context(), currentUser(r))
 	h.send(w, r, http.StatusOK, res, err)

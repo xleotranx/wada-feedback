@@ -93,6 +93,13 @@ func viewerID(u *User) int64 {
 	return u.ID
 }
 
+func postStatusSlug(m store.PostMeta) string {
+	if m.StatusKey.Valid {
+		return m.StatusKey.String
+	}
+	return m.Status
+}
+
 func nullInt(v int64) sql.NullInt64 { return sql.NullInt64{Int64: v, Valid: true} }
 
 func optCat(id sql.NullInt64, slug, name string) *Category {
@@ -302,9 +309,16 @@ func (s *Service) Changelog(ctx context.Context) (*ChangelogPage, error) {
 func (s *Service) SetChangelogPublished(ctx context.Context, admin *User, id int64, published bool) (*Post, error) {
 	var wasPublished bool
 	p, err := s.adminPostTx(ctx, admin, id, func(q *store.Queries, meta store.PostMeta) error {
+		now := s.Now().Unix()
 		wasPublished = meta.ChangelogPublishedAt.Valid
 		if !published {
-			return q.UnpublishPostChangelog(ctx, id)
+			if !wasPublished {
+				return nil
+			}
+			if err := q.UnpublishPostChangelog(ctx, id); err != nil {
+				return err
+			}
+			return q.InsertPostEvent(ctx, id, admin.ID, "changelog", "", "", "unpublished", "", now)
 		}
 		if meta.MergedIntoID.Valid {
 			return ErrPostMerged
@@ -315,7 +329,13 @@ func (s *Service) SetChangelogPublished(ctx context.Context, admin *User, id int
 		if cleanText(meta.Response) == "" {
 			return invalid("empty_response", "Add an official response before publishing to the changelog.")
 		}
-		return q.PublishPostChangelog(ctx, s.Now().Unix(), id)
+		if wasPublished {
+			return nil
+		}
+		if err := q.PublishPostChangelog(ctx, now, id); err != nil {
+			return err
+		}
+		return q.InsertPostEvent(ctx, id, admin.ID, "changelog", "", "", "published", "", now)
 	})
 	if err != nil {
 		return nil, err
@@ -425,6 +445,9 @@ func (s *Service) CreatePost(ctx context.Context, u *User, in CreatePostInput) (
 			return err
 		}
 		if id, err = q.CreatePost(ctx, authorID, catID, title, body, status.Kind, status.Slug); err != nil {
+			return err
+		}
+		if err := q.InsertCreatedEvent(ctx, id, u.ID, status.Slug, status.Kind); err != nil {
 			return err
 		}
 		if err := attachIDsToPost(ctx, q, id, u.ID, in.AttachmentIDs); err != nil {
@@ -590,6 +613,7 @@ func (s *Service) UpdateStatus(ctx context.Context, admin *User, id int64, in St
 		publishedNow                   bool
 	)
 	if err := s.store.Tx(ctx, func(q *store.Queries) error {
+		now := s.Now().Unix()
 		var err error
 		if meta, err = loadPostMeta(ctx, q, id); err != nil {
 			return err
@@ -612,10 +636,7 @@ func (s *Service) UpdateStatus(ctx context.Context, admin *User, id int64, in St
 		if kind == KindDone && response == "" && (meta.ChangelogPublishedAt.Valid || (in.PublishChangelog != nil && *in.PublishChangelog)) {
 			return invalid("empty_response", "Add an official response before publishing to the changelog.")
 		}
-		curKey := meta.Status
-		if meta.StatusKey.Valid {
-			curKey = meta.StatusKey.String
-		}
+		curKey := postStatusSlug(meta)
 		statusChanged, responseChanged = curKey != status.Slug, meta.Response != response
 		if in.CategorySet {
 			catID, err := s.resolveCategoryID(ctx, q, in.CategoryID)
@@ -639,13 +660,37 @@ func (s *Service) UpdateStatus(ctx context.Context, admin *User, id int64, in St
 			if err := q.SetPostStatus(ctx, string(kind), status.Slug, response, responseBy, id); err != nil {
 				return err
 			}
+			if statusChanged {
+				if err := q.InsertPostEvent(ctx, id, admin.ID, "status", curKey, meta.Status, status.Slug, status.Kind, now); err != nil {
+					return err
+				}
+			}
+			if responseChanged {
+				eventKind := "response"
+				if response == "" {
+					eventKind = "response_cleared"
+				}
+				if err := q.InsertPostEvent(ctx, id, admin.ID, eventKind, "", "", "", "", now); err != nil {
+					return err
+				}
+			}
 		}
 		if kind != KindDone {
+			if meta.ChangelogPublishedAt.Valid {
+				if err := q.InsertPostEvent(ctx, id, admin.ID, "changelog", "", "", "unpublished", "", now); err != nil {
+					return err
+				}
+			}
 			return q.UnpublishPostChangelog(ctx, id)
 		}
 		if in.PublishChangelog != nil && *in.PublishChangelog {
 			publishedNow = !meta.ChangelogPublishedAt.Valid
-			return q.PublishPostChangelog(ctx, s.Now().Unix(), id)
+			if err := q.PublishPostChangelog(ctx, now, id); err != nil {
+				return err
+			}
+			if publishedNow {
+				return q.InsertPostEvent(ctx, id, admin.ID, "changelog", "", "", "published", "", now)
+			}
 		}
 		return nil
 	}); err != nil {
@@ -694,6 +739,7 @@ func (s *Service) MergePost(ctx context.Context, admin *User, sourceID, targetID
 		return nil, invalid("cannot_merge_self", "You cannot merge an idea into itself.")
 	}
 	if err := s.store.Tx(ctx, func(q *store.Queries) error {
+		now := s.Now().Unix()
 		src, err := loadPostMeta(ctx, q, sourceID)
 		if err != nil {
 			return err
@@ -730,7 +776,12 @@ func (s *Service) MergePost(ctx context.Context, admin *User, sourceID, targetID
 				return err
 			}
 		}
-		return nil
+		if src.ChangelogPublishedAt.Valid {
+			if err := q.InsertPostEvent(ctx, sourceID, admin.ID, "changelog", "", "", "unpublished", "", now); err != nil {
+				return err
+			}
+		}
+		return q.InsertPostEvent(ctx, sourceID, admin.ID, "merge", postStatusSlug(src), src.Status, "", "", now)
 	}); err != nil {
 		return nil, err
 	}

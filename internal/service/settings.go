@@ -646,6 +646,9 @@ func (s *Service) DeleteStatus(ctx context.Context, admin *User, slug, moveTo st
 		if target.Kind != source.Kind {
 			return invalid("status_move_kind", "Ideas must move to a different status of the same stage.")
 		}
+		if err := q.InsertStatusMoveEvents(ctx, admin.ID, source.Slug, source.Kind, target.Slug, target.Kind, s.Now().Unix()); err != nil {
+			return err
+		}
 		if err := q.MoveStatusPosts(ctx, target.Kind, target.Slug, source.Slug); err != nil {
 			return err
 		}

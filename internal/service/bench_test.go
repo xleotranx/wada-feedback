@@ -206,14 +206,26 @@ func BenchmarkInsightsAtScale(b *testing.B) {
 	if testing.Short() {
 		b.Skip("50k-row setup")
 	}
-	svc, _, _, _, boss := benchmarkSetup(b, 50000)
+	svc, _, st, _, boss := benchmarkSetup(b, 50000)
 	ctx := context.Background()
+	for _, q := range []string{
+		`INSERT INTO post_events (post_id, actor_id, kind, to_status, to_kind, created_at)
+		 SELECT id, author_id, 'created', COALESCE(status_key, status), status, created_at FROM posts`,
+		`INSERT INTO post_events (post_id, actor_id, kind, created_at)
+		 SELECT id, author_id, 'response', created_at + 3600 FROM posts WHERE id % 5 = 0`,
+		`INSERT INTO post_events (post_id, actor_id, kind, from_status, from_kind, to_status, to_kind, created_at)
+		 SELECT id, author_id, 'status', COALESCE(status_key, status), status, 'done', 'done', created_at + 86400 FROM posts WHERE id % 10 = 0`,
+	} {
+		if _, err := st.DB.ExecContext(ctx, q); err != nil {
+			b.Fatal(err)
+		}
+	}
 	now := time.Now().UTC()
 	warmCacheFull(ctx, svc)
 	b.ResetTimer()
 	b.ReportAllocs()
 	for i := range b.N {
-		svc.Now = func() time.Time { return now.Add(time.Duration(i+1) * time.Second) }
+		svc.Now = func() time.Time { return now.Add(time.Duration(i+1) * time.Minute) }
 		if _, err := svc.Insights(ctx, boss); err != nil {
 			b.Fatal(err)
 		}

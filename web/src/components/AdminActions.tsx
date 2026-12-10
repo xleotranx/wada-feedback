@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { similarQuery, useMergePost, useRefreshPost, useSetChangelogPublished, useSetStatus } from '../api/queries'
-import { DEFAULT_STATUSES, isStatusKind, type Category, type Post, type Status, type StatusDef, type StatusResult } from '../api/types'
+import { postEventsQuery, similarQuery, useMergePost, useRefreshPost, useSetChangelogPublished, useSetStatus } from '../api/queries'
+import { DEFAULT_STATUSES, isStatusKind, type Category, type Post, type PostEvent, type Status, type StatusDef, type StatusResult } from '../api/types'
 import { useT } from '../i18n'
 import { useUnsavedChanges } from '../useUnsavedChanges'
 import { Button } from './Button'
 import { fieldClass, Input, Textarea } from './Field'
+import { timeAgo } from './text'
 import { toast } from './Toast'
 import s from './AdminActions.module.css'
 
@@ -47,6 +48,8 @@ export function AdminActions({ post, categories, statuses, submitLabel, defaultP
     if (!canPublish) { setPublish(false); return }
     if (!publishTouched.current) setPublish(Boolean(defaultPublish))
   }, [isDone, published, defaultPublish, canPublish])
+
+  if (post.mergedInto) return <DecisionHistory postId={post.id} statuses={statuses} />
 
   function onSubmit(e: FormEvent) {
     e.preventDefault(); if (save.isPending) return
@@ -106,6 +109,7 @@ export function AdminActions({ post, categories, statuses, submitLabel, defaultP
         {save.error && <p className="error-text" role="alert">{save.error.message}</p>}
         <div className={s.actions}><Button type="submit" loading={save.isPending}>{submitLabel ?? t('admin.saveStatus')}</Button></div>
       </form>
+      <DecisionHistory postId={post.id} statuses={statuses} />
       {!post.mergedInto && (
         <div className={s.mergeBox}>
           <Input label={t('admin.mergeLabel')} placeholder={t('admin.mergePlaceholder')} value={mergeQuery} onChange={(e) => setMergeQuery(e.target.value)} maxLength={120} />
@@ -134,5 +138,74 @@ export function AdminActions({ post, categories, statuses, submitLabel, defaultP
         </div>
       )}
     </>
+  )
+}
+
+function DecisionHistory({ postId, statuses }: { postId: number; statuses?: StatusDef[] }) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  const history = useQuery({ ...postEventsQuery(postId), enabled: open })
+  const events = history.data?.events ?? []
+
+  function statusName(slug?: string, kind?: string) {
+    if (!slug) return ''
+    const found = statuses?.find((st) => st.slug === slug)
+    if (found) return found.name.trim() || t(`status.${found.kind}`)
+    if (isStatusKind(kind)) return t(`status.${kind}`)
+    return t('admin.statusGone')
+  }
+
+  function eventLabel(ev: PostEvent) {
+    switch (ev.kind) {
+      case 'created':
+        return t('admin.eventCreated')
+      case 'status':
+      case 'status_moved':
+        return ev.fromStatus
+          ? t('admin.eventStatus', { from: statusName(ev.fromStatus, ev.fromKind), to: statusName(ev.toStatus, ev.toKind) })
+          : t('admin.eventStatusNew', { to: statusName(ev.toStatus, ev.toKind) })
+      case 'response':
+        return t('admin.eventResponse')
+      case 'response_cleared':
+        return t('admin.eventResponseCleared')
+      case 'merge':
+        return t('admin.eventMerge')
+      case 'changelog':
+        return ev.toStatus === 'published' ? t('admin.eventChangelogPublished') : t('admin.eventChangelogUnpublished')
+      default:
+        return t('admin.eventUnknown')
+    }
+  }
+
+  return (
+    <details className={s.history} onToggle={(ev) => setOpen(ev.currentTarget.open)}>
+      <summary className={s.historySummary}>{t('admin.history')}</summary>
+      {open && history.isPending && <p className="small muted">{t('common.loading')}</p>}
+      {open && history.isError && (
+        <div>
+          <p className="error-text" role="alert">{t('admin.historyError')}</p>
+          <Button type="button" variant="ghost" size="sm" loading={history.isFetching} onClick={() => { void history.refetch() }}>
+            {t('errorBoundary.retry')}
+          </Button>
+        </div>
+      )}
+      {open && history.isSuccess && events.length === 0 && <p className="small muted">{t('admin.historyEmpty')}</p>}
+      {open && events.length > 0 && (
+        <>
+          <ol className={s.historyList}>
+            {events.map((ev) => (
+              <li key={ev.id} className={s.historyItem}>
+                <span>{eventLabel(ev)}</span>
+                <span className={s.historyMeta}>
+                  {ev.actorName || t('admin.system')} ·{' '}
+                  <time dateTime={ev.createdAt} title={new Date(ev.createdAt).toLocaleString()}>{timeAgo(ev.createdAt)}</time>
+                </span>
+              </li>
+            ))}
+          </ol>
+          {history.data?.hasMore && <p className="small muted">{t('admin.historyTruncated')}</p>}
+        </>
+      )}
+    </details>
   )
 }

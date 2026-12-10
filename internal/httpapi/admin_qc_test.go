@@ -42,6 +42,7 @@ func TestAdminRoutesRequireAdmin(t *testing.T) {
 	routes := []route{
 		{"PUT", "/api/posts/1/status", `{"status":"done","response":"x"}`},
 		{"PUT", "/api/posts/1/changelog", `{"published":true}`},
+		{"GET", "/api/posts/1/events", ""},
 		{"POST", "/api/posts/1/merge", `{"targetId":2}`},
 		{"GET", "/api/admin/triage", ""},
 		{"GET", "/api/admin/triage?bucket=new", ""},

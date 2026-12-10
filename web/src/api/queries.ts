@@ -4,7 +4,7 @@ import { api, ApiError } from './client'
 import type {
   Activity, AdminSettings, AdminUser, ApiToken, Attachment, BoardSearch, Category, ChangelogPage,
   Comment, CommentPage, CreatedApiToken, Deliveries, FollowResult, ImportReport, Insights, Me,
-  NotificationPage, Post, PostPage, Roadmap, Status, StatusDef, StatusKind, StatusResult,
+  NotificationPage, Post, PostEventPage, PostPage, Roadmap, Status, StatusDef, StatusKind, StatusResult,
   TriageBucket, TriageBucketKey, VoteResult,
 } from './types'
 
@@ -19,6 +19,9 @@ export const postsQuery = (s: BoardSearch) => infiniteQueryOptions({
   initialPageParam: undefined as string | undefined, getNextPageParam: (last) => last.nextCursor,
 })
 export const postQuery = (id: number) => queryOptions({ queryKey: ['post', id], queryFn: () => api.get<Post>(`/posts/${id}`) })
+export const postEventsQuery = (id: number) => queryOptions({
+  queryKey: ['post-events', id], queryFn: () => api.get<PostEventPage>(`/posts/${id}/events`),
+})
 export const commentsQuery = (postId: number) => infiniteQueryOptions({
   queryKey: ['comments', postId], queryFn: ({ pageParam }) => api.get<CommentPage>(`/posts/${postId}/comments`, { before: pageParam }),
   initialPageParam: undefined as string | undefined, getNextPageParam: (last) => last.next,
@@ -97,23 +100,26 @@ export const useUpdatePost = (id: number) => useMut(
 )
 export const useDeletePost = () => useMut(
   (id: number) => api.del<void>(`/posts/${id}`),
-  [['posts'], ['roadmap'], ['changelog'], ['notifications'], ['activity'], ['admin', 'triage']], (qc, _r, id) => qc.removeQueries({ queryKey: ['post', id] }),
+  [['posts'], ['roadmap'], ['changelog'], ['notifications'], ['activity'], ['admin', 'triage']], (qc, _r, id) => {
+    qc.removeQueries({ queryKey: ['post', id] })
+    qc.removeQueries({ queryKey: ['post-events', id] })
+  },
 )
 export const useSetStatus = (id: number) => useMut(
   (input: { status: Status; response: string; categoryId?: number | null; publishChangelog?: boolean; expectedUpdatedAt?: number }) => api.put<StatusResult>(`/posts/${id}/status`, input),
-  [['posts'], ['roadmap'], ['changelog'], ['activity'], ['admin', 'triage']], (qc, p) => qc.setQueryData(['post', id], p),
+  [['posts'], ['roadmap'], ['changelog'], ['activity'], ['admin', 'triage'], ['admin', 'insights'], ['post-events', id]], (qc, p) => qc.setQueryData(['post', id], p),
 )
 export function useRefreshPost() {
   const qc = useQueryClient()
-  return (id: number) => inv(qc, [['post', id], ['roadmap'], ['admin', 'triage']])
+  return (id: number) => inv(qc, [['post', id], ['roadmap'], ['admin', 'triage'], ['post-events', id]])
 }
 export const useSetChangelogPublished = (id: number) => useMut(
   (published: boolean) => api.put<Post>(`/posts/${id}/changelog`, { published }),
-  [['changelog'], ['admin', 'triage']], (qc, p) => qc.setQueryData(['post', id], p),
+  [['changelog'], ['admin', 'triage'], ['admin', 'insights'], ['post-events', id]], (qc, p) => qc.setQueryData(['post', id], p),
 )
 export const useMergePost = (id: number) => useMut(
   (targetId: number) => api.post<Post>(`/posts/${id}/merge`, { targetId }),
-  [['posts'], ['roadmap'], ['changelog'], ['activity'], ['admin', 'triage']], (qc, p, tid) => { qc.setQueryData(['post', id], p); void qc.invalidateQueries({ queryKey: ['post', tid] }) },
+  [['posts'], ['roadmap'], ['changelog'], ['activity'], ['admin', 'triage'], ['admin', 'insights'], ['post-events', id]], (qc, p, tid) => { qc.setQueryData(['post', id], p); void qc.invalidateQueries({ queryKey: ['post', tid] }) },
 )
 
 const mapComments = (qc: QueryClient, postId: number, fn: (cs: Comment[]) => Comment[]) =>
@@ -203,6 +209,6 @@ export function useBulkSetStatus() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (body: { ids: number[]; status: string }) => api.post<{ updated: number[]; failed: number[]; notified: number }>('/admin/posts/bulk-status', body),
-    onSettled: () => inv(qc, [['admin', 'triage'], ['posts'], ['post'], ['roadmap']]),
+    onSettled: () => inv(qc, [['admin', 'triage'], ['admin', 'insights'], ['posts'], ['post'], ['roadmap'], ['changelog'], ['post-events']]),
   })
 }

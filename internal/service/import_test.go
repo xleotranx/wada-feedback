@@ -104,6 +104,11 @@ func TestImportIdeasAndComments(t *testing.T) {
 	if !ok || csv.StatusKind != service.KindDone || csv.Votes != 3 || csv.Category == nil || csv.Category.Name != "Billing" {
 		t.Fatalf("csv export = %+v", csv)
 	}
+	// Imported status and response are current state, not invented decisions.
+	csvEvents, err := svc.PostEvents(ctx, admin, csv.ID)
+	if err != nil || len(csvEvents.Events) != 1 || csvEvents.Events[0].Kind != "created" {
+		t.Fatalf("imported events = %+v err=%v, want only created", csvEvents, err)
+	}
 	odd, ok := byTitle["Odd request"]
 	if !ok || odd.StatusKind != service.KindOpen || odd.Status != service.StatusOpen || odd.Author.Name != "Imported feedback" {
 		t.Fatalf("odd request = %+v", odd)

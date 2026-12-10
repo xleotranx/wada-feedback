@@ -174,6 +174,7 @@ func NewRouter(o Options) http.Handler {
 				r.Use(middleware.Timeout(60*time.Second), h.RequireAdmin)
 				r.Put("/posts/{id}/status", h.SetStatus)
 				r.Put("/posts/{id}/changelog", h.SetChangelog)
+				r.Get("/posts/{id}/events", h.PostEvents)
 				r.Post("/posts/{id}/merge", h.MergePost)
 				r.Get("/admin/triage", h.Triage)
 				r.Get("/admin/insights", h.Insights)

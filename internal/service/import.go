@@ -615,6 +615,11 @@ func (s *Service) Import(ctx context.Context, admin *User, in ImportInput) (*Imp
 			if err != nil {
 				return err
 			}
+			// The creation time is real; the imported status and response are
+			// current state, not historical decisions.
+			if err := q.InsertCreatedEvent(ctx, id, admin.ID, "", ""); err != nil {
+				return err
+			}
 			key := importTitleKey(idea.title)
 			ids[key], postTimes[key] = id, idea.createdAt
 			rep.Ideas++
