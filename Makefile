@@ -1,4 +1,4 @@
-.PHONY: dev build test seed clean check
+.PHONY: dev build test seed clean check tear
 
 # Run the Go API on :8080 and the Vite dev server on :5173 (proxies /api → :8080).
 dev:
@@ -21,6 +21,11 @@ test:
 	./deploy/provision_test.sh
 
 check: test
+
+# Model tests drive a real server through its HTTP API; needs Bun and
+# `npm install` in test/tear. See test/tear/README.md.
+tear:
+	cd test/tear && npx tear test --runs 50
 
 # Seed demo posts into DATABASE_PATH (default: feedback.db) if empty.
 seed:

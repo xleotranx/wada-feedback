@@ -243,7 +243,7 @@ func (s *Store) Tx(ctx context.Context, fn func(q *Queries) error) error {
 type PostSummary struct {
 	ID, VoteCount, CommentCount, CreatedAt, UpdatedAt          int64
 	Title, StatusKey, StatusName, StatusKind, AuthorName       string
-	Voted                                                      bool
+	Voted, IsFollowing                                         bool
 	CategoryID                                                 sql.NullInt64
 	CategorySlug, CategoryName, Response                       string
 }
@@ -265,6 +265,13 @@ func appendPostSelect(b *strings.Builder, args *[]any, viewerID int64, includeRe
 		p.vote_count, p.comment_count, p.created_at, COALESCE(a.name, ''), `)
 	if viewerID > 0 {
 		b.WriteString(`EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?)`)
+		*args = append(*args, viewerID)
+	} else {
+		b.WriteString(`0`)
+	}
+	b.WriteString(`, `)
+	if viewerID > 0 {
+		b.WriteString(`EXISTS (SELECT 1 FROM post_follows f WHERE f.post_id = p.id AND f.user_id = ?)`)
 		*args = append(*args, viewerID)
 	} else {
 		b.WriteString(`0`)
@@ -431,8 +438,10 @@ func (s *Store) ListSubmittedPosts(ctx context.Context, userID int64, limit int)
 
 func (s *Store) ListVotedPosts(ctx context.Context, userID int64, limit int) ([]PostSummary, error) {
 	return s.queryPosts(ctx, s.DB, `SELECT p.id, p.title, COALESCE(p.status_key, p.status), COALESCE(st.name, ''), p.status,
-		p.vote_count, p.comment_count, p.created_at, COALESCE(a.name, ''), 1, p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, ''), p.updated_at, ''
-		FROM votes v JOIN posts p ON p.id = v.post_id`+postJoins+` WHERE v.user_id = ? AND p.merged_into_id IS NULL ORDER BY v.created_at DESC, p.id DESC LIMIT ?`, userID, limit)
+		p.vote_count, p.comment_count, p.created_at, COALESCE(a.name, ''), 1,
+		EXISTS (SELECT 1 FROM post_follows f WHERE f.post_id = p.id AND f.user_id = ?),
+		p.category_id, COALESCE(c.slug, ''), COALESCE(c.name, ''), p.updated_at, ''
+		FROM votes v JOIN posts p ON p.id = v.post_id`+postJoins+` WHERE v.user_id = ? AND p.merged_into_id IS NULL ORDER BY v.created_at DESC, p.id DESC LIMIT ?`, userID, userID, limit)
 }
 
 func (s *Store) WaitingIdeas(ctx context.Context, viewerID int64, limit int) ([]PostSummary, error) {
@@ -447,7 +456,7 @@ func (s *Store) queryPosts(ctx context.Context, q Queryer, query string, args ..
 	return queryRows(ctx, q, func(r scannable) (PostSummary, error) {
 		var p PostSummary
 		return p, r.Scan(&p.ID, &p.Title, &p.StatusKey, &p.StatusName, &p.StatusKind,
-			&p.VoteCount, &p.CommentCount, &p.CreatedAt, &p.AuthorName, &p.Voted,
+			&p.VoteCount, &p.CommentCount, &p.CreatedAt, &p.AuthorName, &p.Voted, &p.IsFollowing,
 			&p.CategoryID, &p.CategorySlug, &p.CategoryName, &p.UpdatedAt, &p.Response)
 	}, query, args...)
 }

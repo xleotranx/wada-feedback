@@ -1,0 +1,11 @@
+{
+  "name": "wada-feedback-tear",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "tear test --runs 50"
+  },
+  "devDependencies": {
+    "@anomaly/tear": "0.3.1"
+  }
+}

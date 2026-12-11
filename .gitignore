@@ -4,6 +4,8 @@
 /web/node_modules/
 /web/dist/*
 !/web/dist/.gitkeep
+/test/tear/node_modules/
+/test/tear/.tear-failures/
 .DS_Store
 .env
 /tenants/

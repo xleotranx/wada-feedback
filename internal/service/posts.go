@@ -113,7 +113,7 @@ func fromSummary(p store.PostSummary) Post {
 	return Post{
 		ID: p.ID, Slug: Slug(p.Title), Title: p.Title, Status: Status(p.StatusKey), StatusName: p.StatusName,
 		StatusKind: StatusKind(p.StatusKind), Category: optCat(p.CategoryID, p.CategorySlug, p.CategoryName),
-		Response: p.Response, Votes: p.VoteCount, Comments: p.CommentCount, Voted: p.Voted,
+		Response: p.Response, Votes: p.VoteCount, Comments: p.CommentCount, Voted: p.Voted, Following: p.IsFollowing,
 		Author: Author{Name: displayName(p.AuthorName)}, CreatedAt: unix(p.CreatedAt), UpdatedAt: unix(p.UpdatedAt),
 	}
 }
